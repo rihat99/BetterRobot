@@ -123,6 +123,12 @@ uv run python benchmarks/speed.py run --device cpu --dtype float64 --robots pand
 - The documentation starts at [docs/index.md](docs/index.md); `uv run mkdocs serve` serves it as a site.
 - [examples/](examples/) holds short programs, from batched inverse kinematics to dynamics and the viewer.
 - [BetterHuman](https://github.com/rihat99/BetterHuman) builds SMPL-family human body models on BetterRobot.
+- [BetterVideoReconstruction](https://github.com/rihat99/BetterVideoReconstruction) reconstructs human motion,
+  contacts and forces from video with BetterRobot's optimisation and inverse dynamics.
+  [PACT](https://github.com/rihat99/PACT), a model that estimates human pose, contacts and contact forces from video,
+  trains on those reconstructions and computes the physics terms of its loss with BetterRobot. Earlier in PACT's
+  tool chain, [BetterParsing](https://github.com/rihat99/BetterParsing) finds the videos and cuts them into clips,
+  and [BetterContactAnnotator](https://github.com/rihat99/BetterContactAnnotator) labels contacts by hand.
 
 ## Licence
 
