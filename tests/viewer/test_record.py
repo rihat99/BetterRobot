@@ -274,6 +274,60 @@ def test_a_page_devtools_keeps_refusing_names_devtools_answer_not_the_viser_vers
     assert "viser" not in str(error.value)
 
 
+class _Attached(Exception):
+    """Ends a stand-in DevTools session where the recorder attaches to a target; carries the target's id."""
+
+
+def test_a_page_the_browser_lists_late_is_awaited(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Chrome 153, unlike its headless shell, answers the first ``Target.getTargets`` with no target and lists its
+    page about 0.2 s later beside its own ``browser_ui`` targets; the recorder raised ``StopIteration``."""
+    answers = iter([[], [{"type": "browser_ui", "targetId": "ui"}, {"type": "page", "targetId": "page"}]])
+
+    def devtools(method: str, **params: object) -> dict:
+        if method == "Target.attachToTarget":
+            raise _Attached(params["targetId"])
+        return {"targetInfos": next(answers)}
+
+    page = recorder._Page(Viewer(server=FakeServer()), (64, 64), _CAMERA, 0.7, None)
+    monkeypatch.setattr(page, "_send", devtools)
+    with pytest.raises(_Attached, match="^page$"):
+        page._open()
+    page.__exit__()
+
+
+def test_a_browser_that_lists_no_page_says_so_at_the_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = iter(range(1_000_000))  # a second per reading: the wait's 60 s pass at once
+    monkeypatch.setattr(recorder, "time", SimpleNamespace(monotonic=lambda: float(next(clock)), sleep=lambda _: None))
+    page = recorder._Page(Viewer(server=FakeServer()), (64, 64), _CAMERA, 0.7, None)
+    monkeypatch.setattr(page, "_send", lambda method, **params: {"targetInfos": [{"type": "browser_ui"}]})
+    with pytest.raises(OptionalDependencyError, match="listed no page for 60 s"):
+        page._open()
+    page.__exit__()
+
+
+def test_closing_the_page_ends_the_browsers_helpers_before_it_removes_the_profile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Chrome 153's helper processes outlive its main process by a moment and write into the profile: removing the
+    profile failed with "Directory not empty" after every still a full Chrome recorded."""
+    browser = tmp_path / "browser"  # a stand-in whose helper writes into the profile until it is killed
+    browser.write_text(
+        "#!/bin/sh\nfor arg; do case $arg in --user-data-dir=*) profile=${arg#*=};; esac; done\n"
+        '(for i in $(seq 500); do mkdir -p "$profile" && touch "$profile/helper"; sleep 0.01; done) &\nexec sleep 60\n'
+    )
+    browser.chmod(0o755)
+    monkeypatch.setenv("BETTER_ROBOT_CHROME", str(browser))
+    monkeypatch.setattr(recorder._Page, "_open", lambda page: None)
+    with recorder._Page(Viewer(server=FakeServer()), (64, 64), _CAMERA, 0.7, None) as page:
+        profile = Path(page._profile.name)
+        for _ in range(500):
+            if (profile / "helper").exists():
+                break
+            time.sleep(0.01)
+    time.sleep(0.1)  # ten of the helper's periods
+    assert not profile.exists()
+
+
 def test_gpu_index_maps_to_its_pci_bus_and_the_browser_is_found_on_it(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(recorder, "glob", lambda pattern: ["VkLayer_MESA_device_select.json"])
     monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/nvidia-smi")
@@ -370,6 +424,20 @@ def test_a_still_has_the_exact_size_the_step_and_the_light_backdrop(tmp_path: Pa
     assert image.shape == (181, 321, 3)
     assert _step_of(image[90, 160].tolist()) == 4
     np.testing.assert_array_equal(image[2, 2], _backdrop_top(LIGHT))
+
+
+@pytest.mark.slow
+def test_a_still_lower_than_chromes_toolbar_has_its_size(tmp_path: Path) -> None:
+    """A full Chrome 153's window also holds its 143 px toolbar: a 64 px window left the page no height, viser's client
+    never started, and record said after a minute that the page could not load (at 1920x1080 it wrote 1596x937)."""
+    viewer = _ball_viewer(LIGHT)
+    try:
+        path = viewer.record(tmp_path / "still.png", size=(64, 64), camera=_CAMERA)
+    finally:
+        viewer.server.stop()
+    image = np.asarray(Image.open(io.BytesIO(path.read_bytes())).convert("RGB"))
+    assert image.shape == (64, 64, 3)
+    assert _step_of(image[32, 32].tolist()) == 0
 
 
 @pytest.mark.slow

@@ -22,6 +22,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import struct
 import subprocess
 import tempfile
@@ -313,6 +314,7 @@ class _Page:
             stdout=from_chrome[1],
             stderr=subprocess.DEVNULL,
             env=environment,
+            start_new_session=True,  # a group of its own, which __exit__ kills whole
         )
         os.close(to_chrome[0])
         os.close(from_chrome[1])
@@ -325,9 +327,9 @@ class _Page:
         return self
 
     def __exit__(self, *exc: object) -> None:
-        """Kill the browser and remove its profile."""
+        """Kill the browser and its helpers, which outlive it by a moment and write into the profile, then remove it."""
         if self._process is not None and self._process.poll() is None:
-            self._process.kill()
+            os.killpg(self._process.pid, signal.SIGKILL)
             self._process.wait()
         if self._pipes is not None:
             for fd in self._pipes:
@@ -337,10 +339,26 @@ class _Page:
 
     def _open(self) -> None:
         """Attach to the page, wait for viser's client and check its internals, install the recorder, pin the canvas."""
-        targets = self._send("Target.getTargets")["targetInfos"]
-        page = next(target for target in targets if target["type"] == "page")
-        self._session = self._send("Target.attachToTarget", targetId=page["targetId"], flatten=True)["sessionId"]
         deadline = time.monotonic() + 60.0
+        # Chrome, unlike its headless shell, may list no target on the first answer and its page a moment later.
+        while not (pages := [t for t in self._send("Target.getTargets")["targetInfos"] if t["type"] == "page"]):
+            if time.monotonic() > deadline:
+                raise OptionalDependencyError(
+                    "a headless Chromium that opens a page (this one listed no page for 60 s)",
+                    install="npx playwright install chromium-headless-shell, then point BETTER_ROBOT_CHROME at it",
+                )
+            time.sleep(0.05)
+        self._session = self._send("Target.attachToTarget", targetId=pages[0]["targetId"], flatten=True)["sessionId"]
+        # A full Chrome's window also holds its toolbar, so the page gets the output size itself, not the window's rest.
+        width, height = self.size
+        self._send(
+            "Emulation.setDeviceMetricsOverride",
+            width=width,
+            height=height,
+            deviceScaleFactor=1,
+            mobile=False,
+            session=self._session,
+        )
         while (missing := self.eval(PROBE, check=False)) != []:
             if missing == ["window.__viserMutable"]:  # no viser client: the page may not have loaded at all
                 shown = self.eval("location.href", check=False)
