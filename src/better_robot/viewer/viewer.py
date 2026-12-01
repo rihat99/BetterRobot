@@ -391,10 +391,10 @@ class Viewer:
                 if visible:
                     entry.framed.clear()
                     self._push(entry, self.timeline.step)
-            for tag, box in self._boxes.items():
-                shown = any(layer.visible for layer in self._tagged(tag))
-                if box.value != shown:
-                    box.value = shown
+            for tag in self._boxes:
+                # Through the sidebar: viser runs a checkbox's callback for a value set from code, which would show
+                # or hide every layer of the tag, not only those this call targets.
+                self.sidebar.set_value("Layers", _label(tag), value=any(layer.visible for layer in self._tagged(tag)))
 
     def set_theme(self, theme: Theme) -> None:
         """Apply ``theme`` to the page and to every layer (``Layer.apply_theme``), as at construction."""

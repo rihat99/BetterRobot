@@ -669,6 +669,21 @@ def test_layers_section_has_a_checkbox_per_tag_once_there_are_two_and_follows_se
     assert boxes() == {} and folder.removed  # one tag left
 
 
+def test_showing_a_layer_leaves_the_other_layers_of_its_tags_hidden() -> None:
+    """viser runs a checkbox's callback when code sets it: ``set_visible(both, True)`` ticked the box of its second
+    tag "b", and that box's callback showed every layer tagged "b", the hidden ``only_b`` too."""
+    server = FakeServer()
+    viewer = Viewer(server=server, ground=False)
+    both = viewer.add(PointsLayer("both", np.zeros((1, 3))), tags=("a", "b"))
+    only_a = viewer.add(PointsLayer("only_a", np.zeros((1, 3))), tags="a")
+    only_b = viewer.add(PointsLayer("only_b", np.zeros((1, 3))), tags="b")
+    viewer.set_visible("b", False)
+    assert (both.visible, only_a.visible, only_b.visible) == (False, True, False)
+    viewer.set_visible(both, True)
+    assert (both.visible, only_a.visible, only_b.visible) == (True, True, False)
+    assert server.gui.control("A").value is True and server.gui.control("B").value is True  # "b" shows a layer
+
+
 def test_replace_puts_the_new_layer_in_the_old_ones_place_and_visibility() -> None:
     server = FakeServer()
     viewer = Viewer(server=server, ground=False)
