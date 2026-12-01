@@ -422,6 +422,49 @@ def test_a_negative_number_as_a_residual_weight_is_refused():
     assert problem.loss().dtype == torch.float64
 
 
+def _scaled_targets(layout: str, t: torch.Tensor) -> tuple[optim.Problem, str]:
+    """``t · x = 1`` per entry of ``t: (B, 2)`` on each layout of the normal equations; the arrow ones add an offset
+    shared by the knots, ``"schur"`` with ``t`` in the offset's own term, so only the shared block reads it."""
+    batch = t.shape[0]
+    if layout == "dense":
+        problem = optim.Problem({"x": torch.ones(batch, 2, dtype=torch.float64)}, data={"t": t})
+        problem.residual("fit", lambda x, t: t * x - 1.0)
+        return problem, "x"
+    variables = {"path": torch.ones(batch, 3, 2, dtype=torch.float64)}
+    if layout != "banded":
+        variables["offset"] = torch.zeros(batch, 2, dtype=torch.float64)
+    problem = optim.Problem(variables, data={"t": t}, time=("path",))
+    if layout == "banded":
+        problem.residual("fit", lambda path, t: t[:, None] * path - 1.0, window=1)
+    elif layout == "arrow":
+        problem.residual("fit", lambda path, offset, t: t[:, None] * (path + offset[:, None]) - 1.0, window=1)
+        problem.residual("anchor", lambda offset: offset)
+    else:
+        problem.residual("fit", lambda path, offset: path + offset[:, None] - 1.0, window=1)
+        problem.residual("anchor", lambda offset, t: t * offset - 0.5)
+    return problem, "path"
+
+
+@pytest.mark.parametrize("layout", ["dense", "banded", "arrow", "schur"])
+def test_solve_layer_gives_a_problem_whose_factorization_fails_no_nan_gradient(layout):
+    """Problem 0 reads a NaN, so its normal equations cannot be factored, and the loss reads problem 1 only. The
+    zero gradient of its rejected step went back through the NaN factor and came out NaN at every entry of its data
+    (on the arrow layout the shared-column check raised first). The NaN entry itself stays NaN: the caller's term
+    multiplies it by that zero."""
+    t = torch.tensor([[float("nan"), 0.5], [0.3, -0.2]], dtype=torch.float64, requires_grad=True)
+    problem, name = _scaled_targets(layout, t)
+    (grad,) = torch.autograd.grad(
+        optim.solve_layer(problem, optim.LevenbergMarquardt(), iterations=50).x[name][1].sum(), t
+    )
+    alone = t[1:].detach().clone().requires_grad_(True)
+    problem, _ = _scaled_targets(layout, alone)
+    (expected,) = torch.autograd.grad(
+        optim.solve_layer(problem, optim.LevenbergMarquardt(), iterations=50).x[name].sum(), alone
+    )
+    assert grad[0, 1] == 0.0
+    torch.testing.assert_close(grad[1:], expected, atol=1e-12, rtol=0)
+
+
 def test_solve_layer_refuses_a_scalar_term():
     scalar = optim.Problem(
         {"x": torch.zeros(2, 1, dtype=torch.float64)}, data={"a": torch.ones(2, 1, dtype=torch.float64)}
