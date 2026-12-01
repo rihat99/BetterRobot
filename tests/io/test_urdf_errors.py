@@ -58,6 +58,18 @@ def test_zero_axis_names_file_and_joint(tmp_path: Path) -> None:
         parse_urdf(path)
 
 
+@pytest.mark.parametrize("axis", ["1 0 0", "0 1 0", "0 0 -1"])
+def test_a_planar_axis_other_than_z_names_file_and_joint(tmp_path: Path, axis: str) -> None:
+    """``JointPlanar`` moves in the xy plane of its frame; an ``<axis>`` that asks for another plane raises, and z or
+    no ``<axis>`` loads (both are Pinocchio's planar joint)."""
+    joint = '<joint name="j" type="planar"><parent link="base"/><child link="tip"/>{axis}</joint>'
+    path = _write(tmp_path, TWO_LINKS.format(joint=joint.format(axis=f'<axis xyz="{axis}"/>')))
+    with pytest.raises(ModelError, match=re.escape(f"{path}: <joint name='j'>: a planar joint moves in the xy plane")):
+        parse_urdf(path)
+    for written in ('<axis xyz="0 0 2"/>', ""):
+        parse_urdf(_write(tmp_path, TWO_LINKS.format(joint=joint.format(axis=written))))
+
+
 def test_unsupported_shape_names_file_and_tag(tmp_path: Path) -> None:
     visual = '<visual><geometry><capsule radius="0.1" length="0.5"/></geometry></visual>'
     path = _write(tmp_path, f'<robot name="r"><link name="base">{visual}</link></robot>')
