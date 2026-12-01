@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -120,7 +121,8 @@ def test_the_stand_in_theme_takes_no_parameter_viser_deprecates() -> None:
 
 
 def _drive_the_sidebar(viewer: Viewer) -> None:
-    """Each kind of sidebar control, and a refused change that turns into a notification."""
+    """Each kind of sidebar control, and a refused change that turns into a notification: for every browser when code
+    set the value, for the one browser that made the choice otherwise."""
 
     def refuse(value: object) -> None:
         raise ArgumentError(f"cannot show {value}")
@@ -131,8 +133,11 @@ def _drive_the_sidebar(viewer: Viewer) -> None:
     sidebar.checkbox("Robot", "Frames", value=False, on_change=print).value = True
     sidebar.button("Robot", "Reset", on_click=print).fire()
     style = server.gui.control("Style")
-    style.value = "medium"  # refused: back to "meshes", a notification shown
+    server.clients[1] = FakeClient()
+    style.value = "medium"  # refused: back to "meshes", a notification shown in every browser (the event has no client)
     assert style.value == "meshes" and server.clients[0].notifications[0]["color"] == "red"
+    style.fire(SimpleNamespace(client_id=1, client=server.clients[1], target=style))  # browser 1's choice, refused
+    assert [len(client.notifications) for client in server.clients.values()] == [1, 2]
     robot = RobotVisual(br.load(panda_urdf()), medium=SkeletonRecipe(limits=True), frames=True)
     viewer.add(robot).set_style("minimal")  # a robot joins the Robot section made above; both its skeletons are built
     sidebar.remove("Robot")
