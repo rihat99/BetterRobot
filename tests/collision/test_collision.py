@@ -416,11 +416,12 @@ def test_capsule_capsule_gradients():
     assert all(torch.isfinite(grad).all() for grad in torch.autograd.grad(distance(*special).sum(), special))
 
 
-def test_capsule_capsule_second_derivatives_match_finite_differences():
+def test_capsule_capsule_second_derivatives_match_the_closed_form():
     """The closest-point parameters were detached, which keeps the gradient exact but drops their motion from the
-    second derivative: the Hessian was off by up to 3.3 on random segments. Oracle: central differences (step 1e-6)
-    of the float64 autograd gradient."""
-    start_a, end_a, start_b, end_b = _capsule_pairs()
+    second derivative: the Hessian was off by up to 3.3 on random segments. Oracle: segments built so that both
+    closest points are interior, where the distance is that of the two lines, ``|(a × b) · (start_b - start_a)| /
+    |a × b|``, and its autograd Hessian in float64 (atol 1e-9)."""
+    generator = torch.Generator().manual_seed(26)
     radius = torch.tensor(0.1, dtype=DT)
 
     def distance(points: torch.Tensor) -> torch.Tensor:
@@ -428,15 +429,20 @@ def test_capsule_capsule_second_derivatives_match_finite_differences():
             points[0:3], points[3:6], radius_a=radius, start_b=points[6:9], end_b=points[9:12], radius_b=radius
         )
 
-    def gradient(points: torch.Tensor) -> torch.Tensor:
-        return torch.autograd.functional.jacobian(distance, points)
+    def lines(points: torch.Tensor) -> torch.Tensor:
+        normal = torch.linalg.cross(points[3:6] - points[0:3], points[9:12] - points[6:9])
+        return (normal * (points[6:9] - points[0:3])).sum().abs() / normal.norm() - 2 * radius
 
-    step = 1e-6 * torch.eye(12, dtype=DT)
-    for k in range(9, 25):  # random segments, whose closest points are unique
-        points = torch.cat([start_a[k], end_a[k], start_b[k], end_b[k]])
+    for _ in range(8):
+        a, b, closest = torch.randn(3, 3, generator=generator, dtype=DT)
+        gap = 0.3 + torch.rand((), generator=generator, dtype=DT)  # the lines' closest points are this far apart
+        s, t = 0.2 + 0.6 * torch.rand(2, generator=generator, dtype=DT)  # where they sit on the segments
+        other = closest + gap * torch.nn.functional.normalize(torch.linalg.cross(a, b), dim=0)
+        points = torch.cat([closest - s * a, closest + (1 - s) * a, other - t * b, other + (1 - t) * b])
+        torch.testing.assert_close(distance(points), lines(points), atol=1e-12, rtol=0.0)
         hessian = torch.autograd.functional.hessian(distance, points)
-        differences = torch.stack([(gradient(points + e) - gradient(points - e)) / 2e-6 for e in step], dim=-1)
-        torch.testing.assert_close(hessian, differences, atol=1e-6, rtol=0.0)
+        torch.testing.assert_close(hessian, torch.autograd.functional.hessian(lines, points), atol=1e-9, rtol=0.0)
+    start_a, end_a, start_b, end_b = _capsule_pairs()
     for k in range(9):  # parallel, crossing and point segments: finite
         points = torch.cat([start_a[k], end_a[k], start_b[k], end_b[k]])
         assert torch.isfinite(torch.autograd.functional.hessian(distance, points)).all(), k
@@ -444,7 +450,8 @@ def test_capsule_capsule_second_derivatives_match_finite_differences():
 
 def test_capsule_capsule_keeps_float32_digits_for_near_parallel_segments():
     """``|a|²|b|² - (a.b)²`` cancelled for near-parallel axes: segments crossing at 2e-4 rad were 6.6e-5 apart in
-    float32. Oracle: the same float32 end points in float64."""
+    float32. Oracle: `_segment_distance_brute` on the same float32 end points in float64, which samples segment a
+    every 5e-5 and projects each sample onto segment b (error under 1e-8 here; atol 1e-6)."""
     angles = torch.tensor([2e-4, 1e-3, 1e-2], dtype=DT)
     tilt = so3.exp(torch.tensor([0.3, -0.7, 0.4], dtype=DT))
     direction = torch.stack([angles.cos(), angles.sin(), torch.zeros_like(angles)], dim=-1)
@@ -453,14 +460,10 @@ def test_capsule_capsule_keeps_float32_digits_for_near_parallel_segments():
     points += [middle - 0.5 * direction, middle + 0.5 * direction]  # b crosses a at its middle
     single = [(so3.act(tilt, p) + origin).float() for p in points]
     zero = torch.zeros(3)
-
-    def distance(start_a, end_a, start_b, end_b):
-        radius = zero.to(start_a.dtype)
-        return collision.capsule_capsule(start_a, end_a, radius_a=radius, start_b=start_b, end_b=end_b, radius_b=radius)
-
-    expected = distance(*(p.double() for p in single))
+    distance = collision.capsule_capsule(*single[:2], radius_a=zero, start_b=single[2], end_b=single[3], radius_b=zero)
+    expected = _segment_distance_brute(*(p.double() for p in single))
     assert expected.max() < 1e-6  # still crossing, up to the rounding of the end points
-    torch.testing.assert_close(distance(*single).double(), expected, atol=1e-6, rtol=0.0)
+    torch.testing.assert_close(distance.double(), expected, atol=1e-6, rtol=0.0)
 
 
 def test_shapes_that_touch_are_zero_apart_to_float64_precision():

@@ -445,24 +445,23 @@ def _scaled_targets(layout: str, t: torch.Tensor) -> tuple[optim.Problem, str]:
     return problem, "path"
 
 
-@pytest.mark.parametrize("layout", ["dense", "banded", "arrow", "schur"])
-def test_solve_layer_gives_a_problem_whose_factorization_fails_no_nan_gradient(layout):
+@pytest.mark.parametrize(("layout", "factor"), [("dense", -1.0), ("banded", -3.0), ("arrow", -3.0), ("schur", 1.5)])
+def test_solve_layer_gives_a_problem_whose_factorization_fails_no_nan_gradient(layout, factor):
     """Problem 0 reads a NaN, so its normal equations cannot be factored, and the loss reads problem 1 only. The
     zero gradient of its rejected step went back through the NaN factor and came out NaN at every entry of its data
     (on the arrow layout the shared-column check raised first). The NaN entry itself stays NaN: the caller's term
-    multiplies it by that zero."""
+    multiplies it by that zero.
+
+    Oracle, by hand: dense ``t x = 1`` gives ``x = 1/t`` and the loss ``Σ 1/t``; banded and arrow hold three knots at
+    ``1/t`` (the anchor keeps the offset at 0); schur has ``offset = 0.5/t`` and three knots at ``1 - 0.5/t``. So the
+    gradient of problem 1 is ``factor / t²``. ``damping=0`` leaves only the solve's floor (1e-9 of the unit diagonal),
+    which the Schur complement amplifies to about 2e-7 of the gradient; rtol 1e-6, float64."""
     t = torch.tensor([[float("nan"), 0.5], [0.3, -0.2]], dtype=torch.float64, requires_grad=True)
     problem, name = _scaled_targets(layout, t)
-    (grad,) = torch.autograd.grad(
-        optim.solve_layer(problem, optim.LevenbergMarquardt(), iterations=50).x[name][1].sum(), t
-    )
-    alone = t[1:].detach().clone().requires_grad_(True)
-    problem, _ = _scaled_targets(layout, alone)
-    (expected,) = torch.autograd.grad(
-        optim.solve_layer(problem, optim.LevenbergMarquardt(), iterations=50).x[name].sum(), alone
-    )
+    layer = optim.solve_layer(problem, optim.LevenbergMarquardt(), iterations=50, damping=0.0)
+    (grad,) = torch.autograd.grad(layer.x[name][1].sum(), t)
     assert grad[0, 1] == 0.0
-    torch.testing.assert_close(grad[1:], expected, atol=1e-12, rtol=0)
+    torch.testing.assert_close(grad[1], factor / t[1].detach() ** 2, rtol=1e-6, atol=0.0)
 
 
 def test_solve_layer_refuses_a_scalar_term():
