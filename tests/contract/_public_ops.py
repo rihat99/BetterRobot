@@ -93,7 +93,8 @@ def _lie_spatial_cases(dtype: torch.dtype, device: torch.device, scale: float) -
     rot_a, rot_b = so3.exp(twist[3:]), so3.exp(-twist[3:])
     other = scale * tensor(0.3, 0.1, 0.0, -0.1, 0.2, 0.4)
     wrench = scale * tensor(1.0, 0.0, -1.0, 0.1, 0.2, 0.3)
-    inertia = scale * tensor(1.0, 0.1, 0.0, 0.0, 0.02, 0.0, 0.0, 0.03, 0.0, 0.04)
+    # [m, c, Ixx, Iyy, Izz, Ixy, Ixz, Iyz]
+    inertia = scale * tensor(1.0, 0.1, 0.0, 0.0, 0.02, 0.03, 0.04, 0.0, 0.0, 0.0)
     axis = tensor(1.0, 2.0, 2.0) / 3.0
     angle, fraction, mass = (torch.tensor(scale * value, dtype=dtype, device=device) for value in (0.7, 0.3, 2.0))
     point, sizes = scale * tensor(0.1, -0.2, 0.3), scale * tensor(0.3, 0.2, 0.1)

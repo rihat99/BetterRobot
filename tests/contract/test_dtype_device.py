@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 import torch
 
+from better_robot import spatial
 from better_robot.exceptions import DtypeMismatchError
 from better_robot.kinematics import KinematicState, forward_kinematics
 from better_robot.model import Model
@@ -69,6 +70,14 @@ def test_the_cases_cover_every_public_function() -> None:
     """Each public kinematics, dynamics, lie and spatial function has a case or a reason it has none."""
     assert sorted(CASE_NAMES) == sorted(PUBLIC_FUNCTIONS.keys() - NOT_DRIVEN.keys())
     assert NOT_DRIVEN.keys() <= PUBLIC_FUNCTIONS.keys()
+
+
+def test_the_cases_inertia_is_a_body_in_every_variant() -> None:
+    """The cases' inertia ``[m, c, Ixx, Iyy, Izz, Ixy, Ixz, Iyz]`` is a body's: its 6x6 matrix is positive definite in
+    every variant. Written in another order, it read Iyy = Izz = 0 with products of inertia 0.03 and 0.04."""
+    for variant in range(3):
+        _, (inertia,), _ = build_case("spatial.inertia_matrix", torch.float64, torch.device("cpu"), variant=variant)
+        assert bool((torch.linalg.eigvalsh(spatial.inertia_matrix(inertia)) > 0).all()), inertia
 
 
 def _stacked(values: list[Any], batch: tuple[int, ...], model: Model | None) -> Any:
