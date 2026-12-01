@@ -8,7 +8,7 @@ import torch
 
 import better_robot as br
 from better_robot import collision, kinematics
-from better_robot.exceptions import ArgumentError, DeviceMismatchError, DtypeMismatchError, ShapeError
+from better_robot.exceptions import ArgumentError, DeviceMismatchError, DtypeMismatchError, ShapeError, UnknownNameError
 from tests.support.boundary import check_boundary
 from tests.support.cases import failures
 from tests.support.robots import panda_urdf
@@ -127,6 +127,29 @@ def test_robot_spheres_check_their_tables_at_construction() -> None:
     for change, error, match in bad_tables:
         with pytest.raises(error, match=match):
             collision.RobotSpheres(**{"frame_ids": ids, "offsets": offsets, "radii": radii, **change})
+
+
+def test_robot_capsules_check_their_frames_and_tables_as_spheres_do(panda: br.model.Model) -> None:
+    """``RobotCapsules.from_frames`` took an unknown frame that held no capsule, a bad table built without a word, and
+    a dtype mismatch told the caller to call ``capsules.to``, which ``RobotCapsules`` lacks."""
+    with pytest.raises(UnknownNameError, match="unknown frame 'does_not_exist'"):
+        collision.RobotCapsules.from_frames(panda, {"does_not_exist": []})
+    ids, points, radii = torch.tensor([1, 2]), torch.zeros(2, 3), torch.ones(2)
+    bad_tables = [
+        ({"frame_ids": ids.float()}, DtypeMismatchError, r"frame_ids\.dtype=torch\.float32 is not torch\.int64"),
+        ({"starts": torch.zeros(3, 3)}, ShapeError, r"starts must have shape \(\.\.\., 2, 3\)"),
+        ({"ends": torch.zeros(2)}, ShapeError, r"ends must have shape \(\.\.\., 2, 3\)"),
+        ({"radii": torch.ones(4, 2)}, ShapeError, r"radii must have shape \(2,\)"),
+        ({"ends": points.double()}, DtypeMismatchError, r"ends\.dtype=torch\.float64 != starts\.dtype"),
+        ({"starts": torch.zeros(2, 3, device="meta")}, DeviceMismatchError, r"starts\.device=meta != frame_ids"),
+    ]
+    for change, error, match in bad_tables:
+        with pytest.raises(error, match=match):
+            collision.RobotCapsules(**{"frame_ids": ids, "starts": points, "ends": points, "radii": radii, **change})
+    _, capsules = _robots(panda)
+    state32 = kinematics.forward_kinematics(panda.to(dtype=torch.float32), panda.q_neutral.float())
+    with pytest.raises(DtypeMismatchError, match=r"build them with RobotCapsules\.from_frames\(state\.model, \.\.\.\)"):
+        capsules.segments(state32)
 
 
 def test_self_distances_name_indices_outside_their_tables(panda: br.model.Model) -> None:
