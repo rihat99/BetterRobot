@@ -9,10 +9,11 @@ into BetterRobot's by ``perm_q`` and ``perm_v``; derivatives are its analytical 
 a configuration stepped along the tangent (``q ⊕ δ``) as Pinocchio does.
 
 Every comparison is element-wise, ``|ours - pinocchio| <= tolerance * (1 + |pinocchio|)``, and both libraries round
-in float64. Measured gaps: values at most 1.2e-14 (RNEA), derivatives at most 1.1e-13 (``∂τ/∂q``), a margin of about
-90 under ``TOLERANCE`` and ``DERIVATIVE_TOLERANCE``. ABA solves with the mass matrix, whose condition number on the
-G1 (hands of a few grams) is 1.3e5: its gap is 2.8e-12 on accelerations up to 8e3 and 1.2e-9 on ``∂q̈/∂q`` up to
-5e3, under ``ABA_TOLERANCE`` and ``ABA_DERIVATIVE_TOLERANCE``.
+in float64. Measured gaps at the test's seeds: values at most 1.2e-14 (RNEA), derivatives at most 1.1e-13
+(``∂τ/∂q``), a margin of about 90 under ``TOLERANCE`` and ``DERIVATIVE_TOLERANCE``; over eight seeds (these and seven
+others) 5.4e-14 and 1.6e-13. ABA solves with the mass matrix, whose condition number on the G1 (hands of a few grams)
+is 1.3e5: its gap at the test's seeds is 2.8e-12 on accelerations up to 8e3 and 1.2e-9 on ``∂q̈/∂q`` up to 5e3, over
+eight seeds 1.3e-11 and 2.4e-9, under ``ABA_TOLERANCE`` and ``ABA_DERIVATIVE_TOLERANCE``.
 """
 
 from __future__ import annotations
