@@ -129,9 +129,12 @@ def log_raw(q: torch.Tensor) -> torch.Tensor:
     sin_half2_safe = torch.where(use_taylor, torch.ones_like(sin_half2), sin_half2)
     sin_half = sin_half2_safe.sqrt()
 
-    theta = 2.0 * torch.atan2(sin_half, qw.clamp(min=-1.0, max=1.0))
-    factor_full = theta / sin_half.clamp(min=1e-30)
-    factor_taylor = 2.0 + sin_half2 * (2.0 / 3.0)
+    theta = 2.0 * torch.atan2(sin_half, qw)
+    factor_full = theta / sin_half
+    # The full branch is 2 atan(s / qw) / s with s = |qxyz|; its series in s / qw is 2 / (qw + s² / (3 qw)) up to
+    # O((s / qw)⁴). Both formulas are unchanged when q is scaled, so the branches agree in value and in each partial
+    # derivative at the cutoff, also for a q of norm not exactly 1.
+    factor_taylor = 6.0 * qw / torch.addcmul(sin_half2, qw, qw, value=3.0)
     factor = torch.where(use_taylor, factor_taylor, factor_full)
     return factor * qxyz
 

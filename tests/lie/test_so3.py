@@ -52,6 +52,35 @@ def test_from_matrix_round_trip(seed):
     torch.testing.assert_close(sign * q_back, q, atol=1e-12, rtol=0.0)
 
 
+def _log_and_jacobian_by_hand(q: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """``log(q) = F v`` with ``F = 2 atan2(s, w) / s``, ``v = q[:3]``, ``s = |v|``, ``w = q[3] > 0``, and its ``(3, 4)``
+    Jacobian ``[F I + s dF/ds v̂ v̂ᵀ | dF/dw v]``, written out in Python float64 (an oracle outside the library)."""
+    v, w = q[:3].tolist(), float(q[3])
+    s = math.sqrt(sum(x * x for x in v))
+    factor = 2.0 * math.atan2(s, w) / s
+    s_dfactor_ds = 2.0 * w / (s * s + w * w) - factor
+    dfactor_dw = -2.0 / (s * s + w * w)
+    jacobian = [
+        [factor * (i == j) + s_dfactor_ds * v[i] * v[j] / (s * s) for j in range(3)] + [dfactor_dw * v[i]]
+        for i in range(3)
+    ]
+    return torch.tensor([factor * x for x in v], dtype=torch.float64), torch.tensor(jacobian, dtype=torch.float64)
+
+
+@pytest.mark.parametrize("scale", [1.0, 0.5, 2.0])
+@pytest.mark.parametrize("theta", [1e-6, 3e-5, 9e-5, 2e-4])
+def test_log_and_its_jacobian_match_the_closed_form_at_small_angles(theta, scale):
+    """At angles inside and beside the float64 series region (theta < 1e-4), ``log`` and its Jacobian in all four
+    components of ``q`` equal those of ``2 atan2(|v|, w) / |v| v``, for unit and scaled ``q``. The series had the
+    wrong quadratic coefficient (relative error 7e-11 at theta = 4e-5) and ignored ``w`` (dlog/dw = 0)."""
+    generator = torch.Generator().manual_seed(0)
+    axis = torch.nn.functional.normalize(torch.randn(3, generator=generator, dtype=torch.float64), dim=0)
+    q = scale * torch.cat([math.sin(theta / 2) * axis, torch.tensor([math.cos(theta / 2)], dtype=torch.float64)])
+    expected, expected_jacobian = _log_and_jacobian_by_hand(q)
+    torch.testing.assert_close(so3.log(q), expected, atol=0.0, rtol=1e-15)
+    torch.testing.assert_close(torch.func.jacrev(so3.log)(q), expected_jacobian, atol=4e-15, rtol=0.0)
+
+
 def test_normalize():
     """normalize returns a unit quaternion."""
     q_norm = so3.normalize(torch.tensor([0.0, 0.0, 0.0, 2.0]))
