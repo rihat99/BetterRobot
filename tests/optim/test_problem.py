@@ -410,6 +410,61 @@ def test_a_weight_that_does_not_fit_its_residual_raises_naming_the_term():
         base.loss()
 
 
+def test_a_negative_number_as_a_residual_weight_is_refused():
+    """``½ · weight · Σ r²`` with ``weight=-1`` took the residual times ``(-1) ** 0.5`` and returned a complex loss."""
+    problem = optim.Problem({"x": torch.ones(1, 1, dtype=torch.float64)})
+    with pytest.raises(exceptions.ArgumentError, match="weight must be at least 0"):
+        problem.residual("fit", lambda x: x, weight=-1.0)
+    problem.residual("fit", lambda x: x)
+    with pytest.raises(exceptions.ArgumentError, match="weight must be at least 0"):
+        problem.with_(weights={"fit": -1.0})
+    problem.scalar("reward", lambda x: x.sum(-1), weight=-1.0)  # a scalar term is any loss: its sign is the caller's
+    assert problem.loss().dtype == torch.float64
+
+
+def _scaled_targets(layout: str, t: torch.Tensor) -> tuple[optim.Problem, str]:
+    """``t · x = 1`` per entry of ``t: (B, 2)`` on each layout of the normal equations; the arrow ones add an offset
+    shared by the knots, ``"schur"`` with ``t`` in the offset's own term, so only the shared block reads it."""
+    batch = t.shape[0]
+    if layout == "dense":
+        problem = optim.Problem({"x": torch.ones(batch, 2, dtype=torch.float64)}, data={"t": t})
+        problem.residual("fit", lambda x, t: t * x - 1.0)
+        return problem, "x"
+    variables = {"path": torch.ones(batch, 3, 2, dtype=torch.float64)}
+    if layout != "banded":
+        variables["offset"] = torch.zeros(batch, 2, dtype=torch.float64)
+    problem = optim.Problem(variables, data={"t": t}, time=("path",))
+    if layout == "banded":
+        problem.residual("fit", lambda path, t: t[:, None] * path - 1.0, window=1)
+    elif layout == "arrow":
+        problem.residual("fit", lambda path, offset, t: t[:, None] * (path + offset[:, None]) - 1.0, window=1)
+        problem.residual("anchor", lambda offset: offset)
+    else:
+        problem.residual("fit", lambda path, offset: path + offset[:, None] - 1.0, window=1)
+        problem.residual("anchor", lambda offset, t: t * offset - 0.5)
+    return problem, "path"
+
+
+@pytest.mark.parametrize("layout", ["dense", "banded", "arrow", "schur"])
+def test_solve_layer_gives_a_problem_whose_factorization_fails_no_nan_gradient(layout):
+    """Problem 0 reads a NaN, so its normal equations cannot be factored, and the loss reads problem 1 only. The
+    zero gradient of its rejected step went back through the NaN factor and came out NaN at every entry of its data
+    (on the arrow layout the shared-column check raised first). The NaN entry itself stays NaN: the caller's term
+    multiplies it by that zero."""
+    t = torch.tensor([[float("nan"), 0.5], [0.3, -0.2]], dtype=torch.float64, requires_grad=True)
+    problem, name = _scaled_targets(layout, t)
+    (grad,) = torch.autograd.grad(
+        optim.solve_layer(problem, optim.LevenbergMarquardt(), iterations=50).x[name][1].sum(), t
+    )
+    alone = t[1:].detach().clone().requires_grad_(True)
+    problem, _ = _scaled_targets(layout, alone)
+    (expected,) = torch.autograd.grad(
+        optim.solve_layer(problem, optim.LevenbergMarquardt(), iterations=50).x[name].sum(), alone
+    )
+    assert grad[0, 1] == 0.0
+    torch.testing.assert_close(grad[1:], expected, atol=1e-12, rtol=0)
+
+
 def test_solve_layer_refuses_a_scalar_term():
     scalar = optim.Problem(
         {"x": torch.zeros(2, 1, dtype=torch.float64)}, data={"a": torch.ones(2, 1, dtype=torch.float64)}
@@ -475,7 +530,25 @@ def test_augmented_lagrangian_reaches_the_constrained_optimum():
     torch.testing.assert_close(result.loss, 0.5 * (expected - a).square().sum(-1), atol=1e-7, rtol=0.0)
 
 
-def test_shared_columns_through_a_once_differentiable_op_fail_loudly():
+def test_augmented_lagrangian_holds_terms_that_return_value_and_info():
+    """Constraint terms that return ``(value, info)``, as any term may: the shifted term added its shift to the tuple
+    and raised ``TypeError``."""
+    a = torch.tensor([[0.9, 0.5, 0.2]], dtype=torch.float64)
+    problem = optim.Problem({"x": torch.zeros(1, 3, dtype=torch.float64)}, data={"a": a})
+    problem.residual("fit", lambda x, a: x - a)
+    problem.residual("total", lambda x: (x.sum(-1, keepdim=True) - 1.0, {"rows": 1}))
+    problem.residual("cap", lambda x: (x[:, :1] - 0.2, {"rows": 1}))
+    result = optim.solve_constrained(
+        problem, optim.LevenbergMarquardt(), equalities=("total",), inequalities=("cap",), outer=20, tolerance=1e-9
+    )
+    # The cap is active (x0 = 0.2) and the other two share the remaining 0.8 equally above their targets.
+    torch.testing.assert_close(result.x["x"], torch.tensor([[0.2, 0.55, 0.25]], dtype=torch.float64), atol=1e-7, rtol=0)
+
+
+def test_check_jacobian_flags_shared_columns_through_a_once_differentiable_op():
+    """The columns of a variable without a time axis come from a derivative of a backward pass, from which an op whose
+    backward is not differentiable drops out: here all of them, so the whole camera block of ``H`` is missing."""
+
     class Once(torch.autograd.Function):
         @staticmethod
         def forward(ctx, value):
@@ -487,14 +560,17 @@ def test_shared_columns_through_a_once_differentiable_op_fail_loudly():
             with torch.no_grad():
                 return grad * ctx.saved_tensors[0].cos()
 
-    path = torch.linspace(0.1, 1.0, 12, dtype=torch.float64).reshape(1, 4, 3)
-    problem = optim.Problem({"path": path, "cam": torch.full((1, 3), 0.4, dtype=torch.float64)}, time=("path",))
-    problem.residual("view", lambda path, cam: path.cos() * Once.apply(cam)[:, None], window=1)
-    with pytest.raises(ValueError, match="differentiated twice"):
-        problem.linearize()
+    def problem(shared):
+        path = torch.linspace(0.1, 1.0, 12, dtype=torch.float64).reshape(1, 4, 3)
+        problem = optim.Problem({"path": path, "cam": torch.full((1, 3), 0.4, dtype=torch.float64)}, time=("path",))
+        problem.residual("view", lambda path, cam: path.cos() * shared(cam)[:, None], window=1)
+        return problem
+
+    assert optim.check_jacobian(problem(Once.apply))["view"] > 0.5
+    assert optim.check_jacobian(problem(torch.sin))["view"] < 1e-12
 
 
-def test_shared_column_check_allows_round_off_at_a_converged_optimum():
+def test_check_jacobian_flags_a_partly_dropped_shared_column_at_a_converged_optimum():
     class Once(torch.autograd.Function):
         @staticmethod
         def forward(ctx, value):
@@ -518,13 +594,14 @@ def test_shared_column_check_allows_round_off_at_a_converged_optimum():
         problem.residual("smooth", lambda path: 0.5 * (path[:, 1:] - path[:, :-1]), window=2)
         return problem
 
-    # The fit residuals stay nonzero at the optimum, so the offset gradient is a sum of products that
-    # cancel to round-off; this solve raised while the check ignored the size of those products.
+    # The fit residuals stay nonzero at the optimum, so the offset gradient is a sum of products that cancel to
+    # round-off there; the check compares H and g, not that gradient.
     solver = optim.LevenbergMarquardt(gradient_tolerance=0.0, loss_tolerance=0.0, step_tolerance=0.0)
     result = optim.solve(arrow(lambda offset: offset), solver, iterations=400)
-    # Half of the offset path missing from the double backward is still caught at the same point.
-    with pytest.raises(exceptions.ArgumentError, match="differentiated twice"):
-        arrow(lambda offset: 0.5 * offset + 0.5 * Once.apply(offset)).linearize(result.x)
+    assert optim.check_jacobian(arrow(lambda offset: offset), result.x)["fit"] < 1e-12
+    # Half of the offset path missing from the double backward: the offset block of H is a quarter of its size.
+    broken = arrow(lambda offset: 0.5 * offset + 0.5 * Once.apply(offset))
+    assert optim.check_jacobian(broken, result.x)["fit"] > 0.5
 
 
 def test_cached_returns_its_name_and_unknown_cached_read_fails_at_registration():

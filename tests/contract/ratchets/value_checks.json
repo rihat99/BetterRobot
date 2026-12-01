@@ -2,9 +2,5 @@
   "src/better_robot/model/model.py::Model.random_configuration": {
     "count": 1,
     "reason": "reads the sample to find joints without finite limits; record 0021 makes that a static fact of the model"
-  },
-  "src/better_robot/optim/linearization.py::_windowed_pieces": {
-    "count": 1,
-    "reason": "compares the batched autodiff Jacobian with one backward pass on every linearization; belongs behind the switch or an opt-in check"
   }
 }

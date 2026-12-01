@@ -74,6 +74,26 @@ def test_equality_rows_alone_are_a_linear_solve() -> None:
         assert (dual > 0.1).any() and (dual < -0.1).any()
 
 
+def test_rows_held_at_zero_are_exact_after_one_cold_call() -> None:
+    """Two equalities ``rows x = 0`` on five variables. The row test of the active-set point was relative to the row
+    values alone, which are rounding there, so 91 of 100 elements came back inexact, up to 0.06 from the minimiser."""
+    generator = torch.Generator().manual_seed(0)
+    root = torch.randn(100, 5, 5, generator=generator, dtype=torch.float64)
+    H = root.mT @ root + torch.eye(5, dtype=torch.float64)
+    g = torch.randn(100, 5, generator=generator, dtype=torch.float64)
+    rows = torch.randn(100, 2, 5, generator=generator, dtype=torch.float64)
+    zero = torch.zeros(100, 2, dtype=torch.float64)
+    solution = solve_qp(H, g, rows=rows, lower=zero, upper=zero)
+    # The closed form: the KKT system [[H, rows'], [rows, 0]] [x; dual] = [-g; 0]. The active-set step holds its rows
+    # by a stiff penalty, which leaves x within 1e-8 of it and dual within 1e-7 (largest |dual| 5.6).
+    zeros = torch.zeros(100, 2, 2, dtype=torch.float64)
+    kkt = torch.cat([torch.cat([H, rows.mT], -1), torch.cat([rows, zeros], -1)], -2)
+    expected = torch.linalg.solve(kkt, torch.cat([-g, zero], -1))
+    assert solution.exact.all()
+    torch.testing.assert_close(solution.x, expected[:, :5], atol=1e-8, rtol=0)
+    torch.testing.assert_close(solution.dual, expected[:, 5:], atol=1e-7, rtol=0)
+
+
 def test_warm_calls_reach_the_optimality_conditions() -> None:
     """Repeated warm calls land every element on its KKT point: rows, stationarity, signs, complementarity."""
     problem = _problems(64, 6, 14, seed=0)

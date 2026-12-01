@@ -197,8 +197,9 @@ class LevenbergMarquardt(Solver):
         accept = (decrease > 0) & torch.isfinite(loss_new) & ~state.done
         ratio = decrease / normal.predicted_decrease(delta).clamp_min(1e-30)
         shrink = (1.0 - (2.0 * ratio - 1.0) ** 3).clamp(min=1.0 / 3.0, max=1.0)
-        new_damping = torch.where(accept, damping * shrink, damping * growth).clamp(1e-12, 1e12)
-        new_growth = torch.where(accept, torch.full_like(growth, 2.0), growth * 2.0)
+        # A done problem keeps its damping and growth, so a warm start from it does not begin at a limit.
+        new_damping = (damping * torch.where(accept, shrink, torch.where(state.done, 1.0, growth))).clamp(1e-12, 1e12)
+        new_growth = torch.where(accept, 2.0, torch.where(state.done, growth, growth * 2.0))
         gradient_tolerance, loss_tolerance, step_tolerance = _tolerances(
             state.loss.dtype, self.gradient_tolerance, self.loss_tolerance, self.step_tolerance
         )
@@ -593,8 +594,13 @@ def _excess(rows: Rows, value: torch.Tensor) -> torch.Tensor:
 
 
 def _damped(normal: Normal, damping: torch.Tensor) -> torch.Tensor:
-    """``H + damping · diag(H)``, ``(B, N, N)``: the matrix `Normal.solve` factorizes, for `solve_qp`."""
-    return normal.H + torch.diag_embed(damping.unsqueeze(-1) * normal.H.diagonal(dim1=-2, dim2=-1))
+    """``H + damping · D``, ``(B, N, N)``, for `solve_qp`. ``D`` is the diagonal of ``H``, and 1 where that is 0 but
+    the gradient ``g`` is not: there the model is a slope with no curvature (a scalar term, whose curvature ``H`` leaves
+    out), whose step runs to the box unless damped, as `Normal.solve` damps it. Where both are 0 the model is flat and
+    the step is the rows' alone, at no cost."""
+    diagonal = normal.H.diagonal(dim1=-2, dim2=-1)
+    scale = torch.where(diagonal > 0, diagonal, normal.g != 0)  # the bool promotes to 1.0 or 0.0
+    return normal.H + torch.diag_embed(damping.unsqueeze(-1) * scale)
 
 
 def _no_step(
@@ -731,7 +737,8 @@ class LBFGS(Solver):
         s_new = torch.where(keep[:, None, None], pushed(s, best_step), s)
         y_new = torch.where(keep[:, None, None], pushed(y, change), y)
         rho_new = torch.where(keep[:, None], pushed(rho, 1.0 / curvature.clamp_min(1e-30)), rho)
-        rho_new = torch.where(found[:, None], rho_new, torch.zeros_like(rho_new))  # failed search: forget history
+        # failed search: forget history; a done problem searched nothing and keeps its pairs
+        rho_new = torch.where((found | state.done)[:, None], rho_new, torch.zeros_like(rho_new))
         gradient_tolerance, _, _ = _tolerances(g.dtype, self.gradient_tolerance, None, None)
         grad_norm = _projected(g_new, problem.step_bounds(best_x)).abs().amax(-1)  # at the new point
         done = state.done | (grad_norm < gradient_tolerance) | (first_step & ~found)

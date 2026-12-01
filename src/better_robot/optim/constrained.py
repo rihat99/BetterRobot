@@ -15,11 +15,15 @@ from .solvers import Solver
 
 
 def _shifted(term: Term, shift_name: str, *, inequality: bool) -> Term:
-    """The term ``c + shift`` (clamped at 0 from below for ``c <= 0``), reading the shift from data."""
+    """The term ``c + shift`` (clamped at 0 from below for ``c <= 0``), reading the shift from data; a term that
+    returns ``(value, info)`` keeps its ``info``."""
 
     def fn(*args):
-        value = term.fn(*args[:-1]) + args[-1]
-        return value.clamp_min(0.0) if inequality else value
+        output = term.fn(*args[:-1])
+        value, info = output if isinstance(output, tuple) else (output, None)
+        value = value + args[-1]
+        value = value.clamp_min(0.0) if inequality else value
+        return value if info is None else (value, info)
 
     jacobian = None
     if term.jacobian is not None and not inequality:

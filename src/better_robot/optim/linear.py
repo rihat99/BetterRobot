@@ -42,6 +42,15 @@ def factored_solve(factor: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     )
 
 
+def _cut(right: torch.Tensor, failed: torch.Tensor) -> torch.Tensor:
+    """``right: (B, ...)`` with no gradient path where the factorization failed (``failed: (B,)`` nonzero): back
+    through a factor of NaN even the zero gradient of a rejected step turns NaN, which would reach the caller's
+    tensors."""
+    if not right.requires_grad:  # a solver's step: no graph to cut, and no operator added
+        return right
+    return torch.where(failed.reshape(-1, *[1] * (right.ndim - 1)) != 0, right.detach(), right)
+
+
 def _usable_step(
     delta: torch.Tensor,
     solved: torch.Tensor,
@@ -103,6 +112,7 @@ class Normal:
         g = (self.g if g is None else g).double()
         scale, scaled = unit_diagonal(self.H.double(), damping, floor)
         factor, info = torch.linalg.cholesky_ex(scaled)
+        g = _cut(g, info)
         delta = factored_solve(factor, -(g * scale).unsqueeze(-1)).squeeze(-1) * scale
         return _usable_step(delta, info == 0, self.g.dtype, self.lower, self.upper)
 
@@ -193,6 +203,7 @@ class BandedNormal:
         """
         g = self.g if g is None else g
         scale, factorization, failed = self._factor(damping, floor)
+        g = _cut(g, failed)
         rhs = -self._to_band(g.double()) * scale
         delta = self._from_band(self._substitute(factorization, rhs.unsqueeze(-1)).squeeze(-1) * scale)
         return _usable_step(delta, ~failed, self.g.dtype, self.lower, self.upper_bound)
@@ -305,6 +316,7 @@ class ArrowNormal:
         g = (self.g if g is None else g).double()
         layout = self.band.layout
         scale, factorization, failed = self.band._factor(damping, floor)
+        g = _cut(g, failed)
         scale_shared, corner = unit_diagonal(self.corner.double(), damping, floor)
         border = self.border.double() * scale.unsqueeze(-1) * scale_shared[:, None, None]
         rhs_time = -self.band._to_band(g[:, layout.time_columns]) * scale
@@ -313,9 +325,10 @@ class ArrowNormal:
         flat_border, solved = border.flatten(1, 2), solved.flatten(1, 2)  # (B, K·S, Ns), (B, K·S, Ns + 1)
         schur = corner - flat_border.mT @ solved[..., :-1]
         factor, info = torch.linalg.cholesky_ex(schur)
-        right = rhs_shared.unsqueeze(-1) - flat_border.mT @ solved[..., -1:]
+        column, rhs_shared = _cut(solved[..., -1:], info), _cut(rhs_shared, info)
+        right = rhs_shared.unsqueeze(-1) - flat_border.mT @ column
         shared = factored_solve(factor, right)  # (B, Ns, 1)
-        time = (solved[..., -1:] - solved[..., :-1] @ shared).view_as(rhs_time) * scale
+        time = (column - solved[..., :-1] @ shared).view_as(rhs_time) * scale
         delta = g.new_zeros(g.shape)
         delta = delta.index_copy(1, layout.time_columns, self.band._from_band(time))
         delta = delta.index_copy(1, layout.shared_columns, shared.squeeze(-1) * scale_shared)

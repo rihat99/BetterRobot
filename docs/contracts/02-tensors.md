@@ -79,12 +79,9 @@ if step_norm.item() < tol: break
 
 Enforcement: `tests/contract/test_hot_path_lint.py` (ast scan of every hot path; a line marked `# bench-ok` is
 exempt, e.g. once-per-model plan building in `src/better_robot/kinematics/_fk.py` or once-per-mesh topology in
-`src/better_robot/spatial/mesh.py`). In `optim` two reads are exempt: the `LBFGS` line search in
+`src/better_robot/spatial/mesh.py`). In `optim` one read is exempt: the `LBFGS` line search in
 `src/better_robot/optim/solvers.py` reads one flag per trial, to stop once every problem has its step instead of
-evaluating the loss at the remaining step sizes; and
-`src/better_robot/optim/linearization.py::_windowed_pieces` reads one flag per linearization of a time-local
-autodiff term over variables without a time axis, a value check of the `value_checks` ratchet until an opt-in check
-replaces it.
+evaluating the loss at the remaining step sizes.
 
 ## C-TENS-5 Optimisation variables carry exactly one batch axis (MUST)
 
