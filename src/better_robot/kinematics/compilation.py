@@ -115,7 +115,9 @@ def compiled(fn: Callable[_P, _R], *, mode: Literal["default", "reduce-overhead"
         raise ArgumentError(f"mode must be one of {_MODES}, got {mode!r}")
     graphs: dict[Hashable, Callable[_P, _R]] = {}  # each key's own torch.compile, made by its eager first call
     warmed: dict[Hashable, weakref.WeakSet[Model]] = {}  # the model arguments each key's eager calls warmed
-    ready: dict[Hashable, Callable[_P, _R]] = {}  # (key, shapes) that ran its graph once: no compile ahead
+    # (key, shapes) that ran its graph once, no compile ahead, to the graph and the key's warmed models: a warm call
+    # hashes its key once, and a big robot's structure takes microseconds to hash.
+    ready: dict[Hashable, tuple[Callable[_P, _R], weakref.WeakSet[Model]]] = {}
     lock = threading.Lock()
 
     def run(graph: Callable[_P, _R], /, *args: _P.args, **kwargs: _P.kwargs) -> _R:
@@ -134,9 +136,9 @@ def compiled(fn: Callable[_P, _R], *, mode: Literal["default", "reduce-overhead"
         if kwargs:
             key += (_signature(kwargs, shapes, models),)
         seen = (key, *shapes)
-        graph = ready.get(seen)
-        if graph is not None and (not models or warmed[key].issuperset(models)):
-            return run(graph, *args, **kwargs)
+        hit = ready.get(seen)
+        if hit is not None and (not models or hit[1].issuperset(models)):
+            return run(hit[0], *args, **kwargs)
         with lock:
             if key not in graphs or not warmed[key].issuperset(models):
                 if torch.is_inference_mode_enabled():  # memoise under the no-grad key, the one a compiled call reads
@@ -159,7 +161,7 @@ def compiled(fn: Callable[_P, _R], *, mode: Literal["default", "reduce-overhead"
                 # its own class. Not after the graph ran once: a run-time failure there would repeat fn's side effects.
                 fn(*args, **kwargs)
                 raise
-            ready[seen] = graphs[key]
+            ready[seen] = graphs[key], warmed[key]
             return result
 
     return call
