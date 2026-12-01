@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, final
 
 import torch
 
-from ..exceptions import ShapeError
+from ..exceptions import ArgumentError, ShapeError
 
 from .evaluation import (
     CONSTRAINTS,
@@ -27,6 +27,7 @@ from .evaluation import (
     evaluate,
     irls,
     residual_loss,
+    term_output,
     weight_of,
     weighted,
     zero_loss,
@@ -387,8 +388,8 @@ def _windowed_pieces(
             pulled[:, columns], probe, eye[:, None].expand(-1, batch, -1), is_grads_batched=True, retain_graph=True
         )
         block = block.permute(1, 2, 3, 0)  # (B, T_out, m, ns)
-        # An op whose backward is not itself differentiable (a custom Function, a compiled kernel) silently drops out
-        # of this product; check_jacobian compares it with plain autodiff, on the caller's request.
+        # A custom Function whose backward autograd cannot differentiate drops out of this product without an error;
+        # require_twice_differentiable refuses such a term when Problem.residual registers it.
         pieces.append(_Piece(columns.expand(rows, -1), block, True))
     for name in sorted(read_variables & set(problem.time)):
         span = slices[name]
@@ -400,6 +401,73 @@ def _windowed_pieces(
             columns = _window_columns(problem, name, rows, offset, delta.device)
             pieces.append(_Piece(columns, block.permute(2, 0, 1, 3), False))
     return pieces
+
+
+def require_twice_differentiable(problem: Problem, term: Term) -> None:
+    """Raise ``ArgumentError`` when a custom ``torch.autograd.Function`` on the path from a variable without a time
+    axis to the time-local residual ``term`` (``window=``, no ``jacobian``) has a backward that autograd cannot
+    differentiate.
+
+    `_windowed_pieces` takes the columns of those variables as a derivative of a backward pass, from which such a
+    backward drops out without an error. ``Problem.residual`` calls this once, when it registers the term: one
+    backward pass at the problem's variables, from the variables without a time axis alone, that keeps its graph and
+    watches each custom ``Function`` it runs. A gradient it returns that does not hang off the incoming gradient in
+    that graph (its backward runs under ``torch.no_grad``, detaches its result or is ``once_differentiable``) is
+    found. The check reads graph structure, never a tensor value, so a batch element that is not finite changes
+    nothing.
+    """
+    shared = sorted(depends(problem, term.reads) - set(problem.time))
+    if not shared:
+        return
+    slices = problem.slices()
+    dropped: set[str] = set()
+    with torch.enable_grad():
+        zeros = zero_loss(problem)
+        delta = zeros.new_zeros(zeros.shape[0], problem.tangent_dim, requires_grad=True)
+        # Only the variables without a time axis move, so the pass below runs only the nodes on their paths.
+        x = {name: value.detach() for name, value in problem.variables.items()}
+        for name in shared:
+            x[name] = problem.manifolds[name].retract(x[name], delta[:, slices[name]])
+        rows = term_output(term, Evaluation(problem, x))
+        if not rows.requires_grad:
+            return
+        # Under create_graph every gradient of the pass hangs off the probe, as _windowed_pieces' does.
+        probe = torch.zeros_like(rows, requires_grad=True)
+        root = torch.autograd.graph.get_gradient_edge(probe).node
+        handles = []
+        for node in _nodes(rows.grad_fn):
+            if not isinstance(node, torch.autograd.function.BackwardCFunction):
+                continue
+
+            def watch(gradients: tuple, incoming: tuple, node: torch.autograd.graph.Node = node) -> None:
+                if any(g is not None and g.requires_grad for g in incoming) and any(
+                    g is not None and (not g.requires_grad or root not in _nodes(g.grad_fn)) for g in gradients
+                ):
+                    dropped.add(type(node).__name__.removesuffix("Backward"))
+
+            handles.append(node.register_hook(watch))
+        try:
+            torch.autograd.grad(rows, delta, probe, create_graph=True, allow_unused=True)
+        finally:
+            for handle in handles:
+                handle.remove()
+    if dropped:
+        raise ArgumentError(
+            f"residual {term.name!r}: the backward of {sorted(dropped)} on its path from {shared}, variables without a "
+            "time axis, cannot be differentiated, so window= would drop it from the Jacobian without an error; give "
+            "the term an analytic jacobian=, or make that backward differentiable"
+        )
+
+
+def _nodes(root: torch.autograd.graph.Node | None) -> set[torch.autograd.graph.Node]:
+    """Every node of the autograd graph at and below ``root``."""
+    seen, stack = set(), [root]
+    while stack:
+        node = stack.pop()
+        if node is not None and node not in seen:
+            seen.add(node)
+            stack.extend(child for child, _ in node.next_functions)
+    return seen
 
 
 def check_jacobian(problem: Problem, x: Values | None = None) -> dict[str, float]:
@@ -427,4 +495,4 @@ def check_jacobian(problem: Problem, x: Values | None = None) -> dict[str, float
     return errors
 
 
-__all__ = ["Rows", "check_jacobian", "free_mask", "gradient", "linearize"]
+__all__ = ["Rows", "check_jacobian", "free_mask", "gradient", "linearize", "require_twice_differentiable"]

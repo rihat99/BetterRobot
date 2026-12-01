@@ -22,7 +22,7 @@ from ..exceptions import ArgumentError, DeviceMismatchError, DtypeMismatchError,
 from .evaluation import CONSTRAINTS, Values, evaluate, residuals
 from .kernels import RobustKernel
 from .linear import ArrowNormal, BandedNormal, Normal
-from .linearization import gradient, linearize
+from .linearization import gradient, linearize, require_twice_differentiable
 from .manifold import Euclidean, Manifold
 
 
@@ -284,9 +284,12 @@ class Problem:
         ``k · m`` backward passes instead of one per row, and an analytic ``jacobian`` returns blocks
         ``(B, T - k + 1, m, k, n)`` per time variable and ``(B, T - k + 1, m, n)`` per variable
         without a time axis. The declaration is trusted: a row that reads outside its window
-        gives a wrong Jacobian, and so does an operation that cannot be differentiated twice (a custom
-        ``autograd.Function``, a compiled kernel) on the path to a variable without a time axis, whose
-        columns come from a derivative of a backward pass. ``check_jacobian`` tests both.
+        gives a wrong Jacobian, which ``check_jacobian`` finds. Without ``jacobian``, the columns of a variable
+        without a time axis come from a derivative of a backward pass, so registration runs the term once at the
+        problem's variables and raises ``ArgumentError`` when a custom ``autograd.Function`` on their path has a
+        backward that autograd cannot differentiate (it runs under ``torch.no_grad``, detaches its result or is
+        ``once_differentiable``). A ``torch.compile``d function in a time-local term without ``jacobian`` raises
+        torch's ``RuntimeError`` at the first linearization, whose batched backward passes it cannot run.
         """
         self._add(name, fn, "residual", weight, kernel, jacobian, reads, window)
 
@@ -491,7 +494,7 @@ class Problem:
         if name in self._terms:
             raise ArgumentError(f"a term named {name!r} already exists")
         reads = self._resolve_reads(name, fn, reads)
-        self._terms[name] = Term(
+        term = Term(
             name,
             fn,
             kind=kind,
@@ -503,6 +506,9 @@ class Problem:
             lower=lower,
             upper=upper,
         )
+        if window is not None and jacobian is None:
+            require_twice_differentiable(self, term)
+        self._terms[name] = term
 
     def _copy(self) -> Problem:
         """A sealed problem sharing this one's tensors, with registries of its own."""
