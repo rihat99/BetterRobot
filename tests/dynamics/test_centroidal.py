@@ -77,13 +77,21 @@ def test_centroidal_g1_free_flyer():
     )
 
 
-def test_centroidal_momentum_broadcasts_v_to_the_state_batch_and_raises_shape_error_otherwise():
-    """``v`` aligns with the state batch as in `inverse_dynamics`: a shared ``(nv,)`` broadcasts, and a ``(5, nv)``
-    against a state of batch ``(3,)`` raises `ShapeError`, not a raw torch error."""
+def test_centroidal_momentum_broadcasts_v_with_the_state_batch_and_raises_shape_error_otherwise():
+    """``v`` broadcasts with the state batch both ways, as in `frame_jacobian_time_variation`: a shared ``(nv,)`` and a
+    ``(5, 3, nv)`` (five velocities per configuration of a batch ``(3,)``) give each element's ``A_g(q) v``, computed
+    one configuration at a time; a ``(5, nv)`` against the batch ``(3,)`` raises `ShapeError`, not a raw torch
+    error."""
     model = _panda()
-    state = forward_kinematics(model, _sample_q(model, 3, seed=2))
-    v = torch.randn(model.nv, generator=torch.Generator().manual_seed(3), dtype=torch.float64)
-    expected = centroidal_map(model, state) @ v
-    torch.testing.assert_close(centroidal_momentum(model, state, v=v), expected, rtol=0.0, atol=1e-12)
-    with pytest.raises(ShapeError, match=r"cannot broadcast v \(5, 8\) to batch \(3,\)"):
+    q = _sample_q(model, 3, seed=2)
+    state = forward_kinematics(model, q)
+    maps = [centroidal_map(model, forward_kinematics(model, q[j])) for j in range(3)]
+    generator = torch.Generator().manual_seed(3)
+    shared = torch.randn(model.nv, generator=generator, dtype=torch.float64)
+    expected = torch.stack([maps[j] @ shared for j in range(3)])
+    torch.testing.assert_close(centroidal_momentum(model, state, v=shared), expected, rtol=0.0, atol=1e-12)
+    per_element = torch.randn(5, 3, model.nv, generator=generator, dtype=torch.float64)
+    expected = torch.stack([torch.stack([maps[j] @ per_element[i, j] for j in range(3)]) for i in range(5)])
+    torch.testing.assert_close(centroidal_momentum(model, state, v=per_element), expected, rtol=0.0, atol=1e-12)
+    with pytest.raises(ShapeError, match=r"state has batch axes \(3,\) and v \(5,\), which do not broadcast"):
         centroidal_momentum(model, state, v=torch.zeros(5, model.nv, dtype=torch.float64))
