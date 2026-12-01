@@ -101,6 +101,8 @@ def compiled(fn: Callable[_P, _R], *, mode: Literal["default", "reduce-overhead"
     global variable, such as a frame name) takes a graph of its key each time it changes: pass it as an argument. A
     Python number argument that changes on every call (an iteration count) compiles once per value, up to torch's
     256 graphs per function: pass it as a tensor. Calls that may compile (a new key or shape) run one at a time.
+    ``fn`` must not call another compiled function: that call runs in the eager first call and raises torch's
+    ``Unsupported`` in every later one, so call the inner function uncompiled.
 
     ``mode="reduce-overhead"`` replays CUDA graphs on CUDA, which removes the launch cost of small batches; every
     CUDA tensor of the result, at any depth of tuples, lists, dicts and dataclasses, is a clone, valid after the next
