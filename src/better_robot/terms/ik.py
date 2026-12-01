@@ -145,9 +145,9 @@ def solve_ik(
     if seeds == 1:
         return result
     # the flat index of each target's best start, seed-major: start s of target b is row s * B + b. argmin takes a NaN
-    # for the least loss, so a start that diverged becomes the worst.
+    # for the least loss, so a start that diverged becomes the worst. add with alpha forms b + B s in one operator.
     losses = result.loss.view(seeds, batch).nan_to_num(nan=torch.inf)
-    best = losses.argmin(0) * batch + torch.arange(batch, device=q0.device)
+    best = torch.arange(batch, device=q0.device).add(losses.argmin(0), alpha=batch)
     return Result(
         x={"q": result.x["q"][best]},
         loss=result.loss[best],
