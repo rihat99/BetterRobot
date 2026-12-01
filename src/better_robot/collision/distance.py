@@ -18,7 +18,9 @@ from ..lie.checks import check_tensor, check_tensors
 
 
 def _norm(vector: torch.Tensor) -> torch.Tensor:
-    return vector.square().sum(-1).clamp_min(1e-24).sqrt()
+    # The smallest normal number keeps the gradient at a zero vector zero and adds at most 1e-19 (float32), 1e-154
+    # (float64) to the norm; 1e-24 added 1e-12 to every distance between touching shapes.
+    return vector.square().sum(-1).clamp_min(torch.finfo(vector.dtype).tiny).sqrt()
 
 
 def sphere_sphere(
@@ -66,16 +68,25 @@ def _closest_parameters(
 
     ``offset = start_a - start_b``. Ericson (*Real-Time Collision Detection* 5.1.9) without branches: ``s`` from the
     infinite lines, ``t`` closest to that point, ``s`` closest to the clamped ``t``. A zero denominator (a point, or
-    parallel segments) gives a clamped arbitrary value that the next step makes exact.
+    parallel segments) gives 0, which the next step makes exact, with a zero derivative.
     """
-    tiny = torch.finfo(offset.dtype).tiny
+    axis_a, axis_b, offset = torch.broadcast_tensors(axis_a, axis_b, offset)  # linalg.cross does not broadcast ranks
     length_a, length_b = axis_a.square().sum(-1), axis_b.square().sum(-1)
     cross, along_a, along_b = (axis_a * axis_b).sum(-1), (axis_a * offset).sum(-1), (axis_b * offset).sum(-1)
-    denominator = (length_a * length_b - cross.square()).clamp_min(tiny)
-    s = ((cross * along_b - along_a * length_b) / denominator).clamp(0.0, 1.0)
-    t = ((cross * s + along_b) / length_b.clamp_min(tiny)).clamp(0.0, 1.0)
-    s = ((cross * t - along_a) / length_a.clamp_min(tiny)).clamp(0.0, 1.0)
+    # |a x b|² and (a x b).(b x offset), not their equals |a|²|b|² - (a.b)² and (a.b)(b.offset) - (a.offset)|b|²,
+    # which cancel to rounding noise for near-parallel axes (float32 put crossing segments 1e-4 apart).
+    normal = torch.linalg.cross(axis_a, axis_b)
+    s = _divide((normal * torch.linalg.cross(axis_b, offset)).sum(-1), normal.square().sum(-1)).clamp(0.0, 1.0)
+    t = _divide(cross * s + along_b, length_b).clamp(0.0, 1.0)
+    s = _divide(cross * t - along_a, length_a).clamp(0.0, 1.0)
     return s, t
+
+
+def _divide(numerator: torch.Tensor, denominator: torch.Tensor) -> torch.Tensor:
+    """``numerator / denominator``, and 0 where the denominator is below the smallest normal number, with a zero
+    derivative there: dividing by that number instead overflows the derivative of a parameter that sits on a bound."""
+    usable = denominator > torch.finfo(denominator.dtype).tiny
+    return torch.where(usable, numerator / torch.where(usable, denominator, 1.0), 0.0)
 
 
 def capsule_capsule(
@@ -89,7 +100,8 @@ def capsule_capsule(
 ) -> torch.Tensor:
     """Distance between the capsules around segments ``start_*, end_*: (..., 3)`` with radii ``radius_*: (...)``.
 
-    A zero-length segment is a sphere; parallel segments use one of their closest pairs. Returns ``(...)``.
+    A zero-length segment is a sphere; parallel segments use one of their closest pairs. The first and second
+    derivatives are those of the distance. Returns ``(...)``.
     """
     check_tensors(
         start_a=(start_a, (3,)),
@@ -113,10 +125,14 @@ def capsule_capsule_raw(
 ) -> torch.Tensor:
     """`capsule_capsule` without input checks, for checked inputs: segments ``(..., 3)``, radii ``(...) → (...)``."""
     axis_a, axis_b, offset = end_a - start_a, end_b - start_b, start_a - start_b
-    # The distance is stationary in s and t at the closest points, so detached parameters give its exact gradient
-    # and keep the near-parallel division out of every derivative.
-    s, t = _closest_parameters(axis_a.detach(), axis_b.detach(), offset.detach())
-    return _norm(offset + s[..., None] * axis_a - t[..., None] * axis_b) - radius_a - radius_b
+    s, t = _closest_parameters(axis_a, axis_b, offset)
+    fixed_s, fixed_t = s.detach(), t.detach()
+    # The distance is stationary in s and t at the closest points (or they sit on a bound), so fixed parameters give
+    # its exact gradient and keep the near-parallel division out of it. Their motion adds -|J Δ|² / (2 distance) with
+    # J Δ = Δs axis_a - Δt axis_b: zero in value and in gradient, it carries what they add to the second derivative.
+    distance = _norm(offset + fixed_s[..., None] * axis_a - fixed_t[..., None] * axis_b)
+    shift = (s - fixed_s)[..., None] * axis_a - (t - fixed_t)[..., None] * axis_b
+    return distance - 0.5 * shift.square().sum(-1) / distance - radius_a - radius_b
 
 
 def sphere_halfspace(

@@ -164,8 +164,8 @@ def self_clearance(
 
         delta = gather(centers, first) - gather(centers, second)  # (B..., keep, 3)
         # The gradient of collision's clamped norm: zero, not NaN, for coincident centres.
-        length = delta.square().sum(-1, keepdim=True)
-        normal = torch.where(length > 1e-24, delta / length.clamp_min(1e-24).sqrt(), 0.0)
+        length, tiny = delta.square().sum(-1, keepdim=True), torch.finfo(delta.dtype).tiny
+        normal = torch.where(length > tiny, delta / length.clamp_min(tiny).sqrt(), 0.0)
         rows = (normal.unsqueeze(-2) @ (gather(points, first) - gather(points, second))).squeeze(-2)
         if hinge:
             rows = smooth_hinge_slope(gap(distance, index), banded(index))[..., None] * rows
