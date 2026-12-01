@@ -24,7 +24,7 @@ from ..exceptions import ArgumentError, ShapeError
 from ..lie.checks import broadcast_batch, check_tensor
 from ..model.model import Model
 from ._plans import jacobian_plan
-from .configuration import reduced_columns
+from .configuration import full_tangent, reduced_columns
 from .forward import KinematicState, check_state
 
 _Reference = Literal["world", "local", "local_world_aligned"]
@@ -152,15 +152,15 @@ def _world_time_variation(
     """World ``J`` and ``J̇`` of ``joint``, ``(B..., 6, nv)`` each, by transport of the shared column table."""
     plan = jacobian_plan(model, dtype=state.q.dtype, device=state.q.device)
     columns = state.jacobian_columns  # (B..., 6, nv_full)
-    jacobians = reduced_columns(model, columns.unsqueeze(-3) * plan.support_mask)  # (B..., njoints, 6, nv)
-    velocities = torch.einsum("...jck,...k->...jc", jacobians, v)  # world spatial velocity of every joint
+    # The world spatial velocity of each column's owner, J_owner v, sums the columns that support it, weighted by v:
+    # one (6, nv_full) product, not a Jacobian per joint.
+    owner = ((columns * full_tangent(model, v).unsqueeze(-2)) @ plan.owner_support).transpose(-1, -2)
     # Each full-width column drifts with its owner's twist: ad([u; w]) = [[ŵ, û], [0, ŵ]], one cross per block.
-    owner = velocities.index_select(-2, plan.column_owner)  # (B..., nv_full, 6)
-    column = columns.transpose(-1, -2)  # (B..., nv_full, 6)
+    column = columns.transpose(-1, -2)  # (B..., nv_full, 6), as owner
     linear = _cross(owner[..., 3:], column[..., :3]) + _cross(owner[..., :3], column[..., 3:])
     angular = _cross(owner[..., 3:], column[..., 3:])
     variation = torch.cat((linear, angular), dim=-1).transpose(-1, -2)  # (B..., 6, nv_full)
-    return jacobians[..., joint, :, :], reduced_columns(model, variation * plan.support_mask[joint])
+    return _world_jacobian(model, state, joint), reduced_columns(model, variation * plan.support_mask[joint])
 
 
 def _express(world: torch.Tensor, translation: torch.Tensor, rotation: torch.Tensor, reference: str) -> torch.Tensor:
