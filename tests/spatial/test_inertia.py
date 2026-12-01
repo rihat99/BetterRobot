@@ -130,6 +130,20 @@ def test_shape_limits_reduce_to_the_sphere() -> None:
     torch.testing.assert_close(cube[4:7], torch.full((3,), 3.0 * 8.0 / 12.0, dtype=F64))
 
 
+def test_a_capsule_of_radius_zero_is_a_rod_and_of_both_zero_a_point() -> None:
+    """Radius 0: the thin rod ``I = m L^2 / 12`` across the axis and 0 along it, with a finite radius gradient
+    (it was 0 / 0 in the volume split); radius and length 0: a point mass with zero moments."""
+    mass, length = torch.tensor(3.0, dtype=F64), torch.tensor(2.0, dtype=F64)
+    radius = torch.tensor(0.0, dtype=F64, requires_grad=True)
+    rod = inertia_of_capsule(mass, radius=radius, length=length)
+    expected = torch.tensor([3.0, 0, 0, 0, 1.0, 1.0, 0, 0, 0, 0], dtype=F64)  # 3 * 2^2 / 12 = 1
+    torch.testing.assert_close(rod.detach(), expected, rtol=0.0, atol=1e-15)
+    (gradient,) = torch.autograd.grad(rod.sum(), radius)
+    assert torch.isfinite(gradient)
+    point = inertia_of_capsule(mass, radius=torch.tensor(0.0, dtype=F64), length=torch.tensor(0.0, dtype=F64))
+    torch.testing.assert_close(point, torch.tensor([3.0, 0, 0, 0, 0, 0, 0, 0, 0, 0], dtype=F64), rtol=0.0, atol=0.0)
+
+
 def test_shapes_broadcast_and_keep_the_dtype() -> None:
     mass = torch.tensor([1.0, 2.0])
     assert inertia_of_sphere(mass, radius=torch.tensor(0.5)).shape == (2, 10)
