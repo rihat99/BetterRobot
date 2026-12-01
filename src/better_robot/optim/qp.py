@@ -124,7 +124,8 @@ def _active_set_step(
     force = torch.clamp(asked, lowest, highest)
     gap, slope, ahead = problem.measure(y, value, force)
     strict = torch.where(yields & (gap * dual > 0), nothing, gap)
-    reach = torch.maximum(value.abs().amax(-1), torch.clamp(value, problem.lower, problem.upper).abs().amax(-1))
+    # A row value is as precise as the products it sums: rows held at 0 have values of rounding size.
+    reach = torch.bmm(y.abs(), problem.A.abs().mT).amax((-2, -1))  # largest Σⱼ |A_ij y_j|
     allowed = ((asked == force) | (stiff == 0)).all(-1)
     exact = (info == 0) & allowed & (strict.abs().amax(-1) <= _EXACT * reach) & (ahead <= _EXACT)
     return y, force, gap, slope, exact
@@ -184,10 +185,10 @@ def solve_qp(
     A call runs ``iterations`` steps, each moving ``x`` towards the rows and ``dual`` towards the multipliers, then
     solves the rows the multipliers press on as equalities. That point is returned, with ``exact`` set, where it
     puts every row where its multiplier holds it and makes the gradient vanish, both to a relative ``1e-6`` (of the
-    largest row value and of the largest term of the gradient), and where no row it holds asks for a multiplier of
-    the wrong sign or beyond the cap (below); a point that would need such a multiplier cut is refused. Elsewhere the
-    last step is returned with ``exact`` unset, and ``primal_residual`` and ``dual_residual`` say how far it still
-    is, in the caller's units. Small residuals bound the gap in the objective, not the distance to the minimiser
+    largest sum ``Σⱼ |rows_ij x_j|``, the precision of a row value, so rows held at 0 count too, and of the largest
+    term of the gradient), and where no row it holds asks for a multiplier of the wrong sign or beyond the cap
+    (below); a point that would need such a multiplier cut is refused. Elsewhere the last step is returned with
+    ``exact`` unset, and ``primal_residual`` and ``dual_residual`` say how far it still is, in the caller's units. Small residuals bound the gap in the objective, not the distance to the minimiser
     along weak curvature: ``exact`` is the sign that a step is the minimiser, and where rows give way the only one.
 
     One call is a step, not a solve: accuracy comes from calling again with ``warm=`` set to the last solution, not
