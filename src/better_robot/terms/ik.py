@@ -110,7 +110,8 @@ def solve_ik(
     ``seeds`` starts per target are solved as one batch of ``seeds * B`` problems: the first is ``q0``, the others
     are random configurations (``random_start``) drawn with ``generator``, required when ``seeds > 1``; each target
     must then broadcast to one pose per row of ``q0`` (``ShapeError`` otherwise). Each target keeps the start that
-    reached the lowest loss; that is what gets past the local minima of a single start. The solve runs exactly
+    reached the lowest loss, a NaN loss counting as the highest; that is what gets past the local minima of a single
+    start. The solve runs exactly
     ``iterations`` steps and reads nothing back from the device on the way (``Phase`` with ``stop_every=0``).
     ``step`` replaces ``solver.step``, for a compiled one (``Phase``), and is the step of the ``solver`` passed here:
     ``kinematics.compiled(lambda problem, state: solver.step(problem, state))`` with ``solver=solver`` (with no
@@ -143,8 +144,10 @@ def solve_ik(
     result = run(problem, [Phase(solver, iterations, stop_every=0, step=step or solver.step)])
     if seeds == 1:
         return result
-    # the flat index of each target's best start, seed-major: start s of target b is row s * B + b
-    best = result.loss.view(seeds, batch).argmin(0) * batch + torch.arange(batch, device=q0.device)
+    # the flat index of each target's best start, seed-major: start s of target b is row s * B + b. argmin takes a NaN
+    # for the least loss, so a start that diverged becomes the worst. add with alpha forms b + B s in one operator.
+    losses = result.loss.view(seeds, batch).nan_to_num(nan=torch.inf)
+    best = torch.arange(batch, device=q0.device).add(losses.argmin(0), alpha=batch)
     return Result(
         x={"q": result.x["q"][best]},
         loss=result.loss[best],

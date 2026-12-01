@@ -7,6 +7,7 @@ import better_robot as br
 from better_robot import collision, optim, terms
 from better_robot.exceptions import ArgumentError, ShapeError, UnknownNameError
 from better_robot.kinematics import forward_kinematics
+from better_robot.lie import so3
 from tests.support.robots import g1_urdf, panda_urdf
 
 DT = torch.float64
@@ -413,6 +414,67 @@ def test_capsule_capsule_gradients():
     assert all(torch.allclose(reverse, forward) for reverse, forward in zip(*jacobians))
     special = tuple(p.clone().requires_grad_() for p in (start_a, end_a, start_b, end_b))  # parallel, crossing, points
     assert all(torch.isfinite(grad).all() for grad in torch.autograd.grad(distance(*special).sum(), special))
+
+
+def test_capsule_capsule_second_derivatives_match_finite_differences():
+    """The closest-point parameters were detached, which keeps the gradient exact but drops their motion from the
+    second derivative: the Hessian was off by up to 3.3 on random segments. Oracle: central differences (step 1e-6)
+    of the float64 autograd gradient."""
+    start_a, end_a, start_b, end_b = _capsule_pairs()
+    radius = torch.tensor(0.1, dtype=DT)
+
+    def distance(points: torch.Tensor) -> torch.Tensor:
+        return collision.capsule_capsule(
+            points[0:3], points[3:6], radius_a=radius, start_b=points[6:9], end_b=points[9:12], radius_b=radius
+        )
+
+    def gradient(points: torch.Tensor) -> torch.Tensor:
+        return torch.autograd.functional.jacobian(distance, points)
+
+    step = 1e-6 * torch.eye(12, dtype=DT)
+    for k in range(9, 25):  # random segments, whose closest points are unique
+        points = torch.cat([start_a[k], end_a[k], start_b[k], end_b[k]])
+        hessian = torch.autograd.functional.hessian(distance, points)
+        differences = torch.stack([(gradient(points + e) - gradient(points - e)) / 2e-6 for e in step], dim=-1)
+        torch.testing.assert_close(hessian, differences, atol=1e-6, rtol=0.0)
+    for k in range(9):  # parallel, crossing and point segments: finite
+        points = torch.cat([start_a[k], end_a[k], start_b[k], end_b[k]])
+        assert torch.isfinite(torch.autograd.functional.hessian(distance, points)).all(), k
+
+
+def test_capsule_capsule_keeps_float32_digits_for_near_parallel_segments():
+    """``|a|²|b|² - (a.b)²`` cancelled for near-parallel axes: segments crossing at 2e-4 rad were 6.6e-5 apart in
+    float32. Oracle: the same float32 end points in float64."""
+    angles = torch.tensor([2e-4, 1e-3, 1e-2], dtype=DT)
+    tilt = so3.exp(torch.tensor([0.3, -0.7, 0.4], dtype=DT))
+    direction = torch.stack([angles.cos(), angles.sin(), torch.zeros_like(angles)], dim=-1)
+    middle, origin = torch.tensor([0.5, 0.0, 0.0], dtype=DT), torch.tensor([0.3, -0.2, 0.7], dtype=DT)
+    points = [torch.zeros(3, 3, dtype=DT), torch.eye(3, dtype=DT)[0].expand(3, 3)]
+    points += [middle - 0.5 * direction, middle + 0.5 * direction]  # b crosses a at its middle
+    single = [(so3.act(tilt, p) + origin).float() for p in points]
+    zero = torch.zeros(3)
+
+    def distance(start_a, end_a, start_b, end_b):
+        radius = zero.to(start_a.dtype)
+        return collision.capsule_capsule(start_a, end_a, radius_a=radius, start_b=start_b, end_b=end_b, radius_b=radius)
+
+    expected = distance(*(p.double() for p in single))
+    assert expected.max() < 1e-6  # still crossing, up to the rounding of the end points
+    torch.testing.assert_close(distance(*single).double(), expected, atol=1e-6, rtol=0.0)
+
+
+def test_shapes_that_touch_are_zero_apart_to_float64_precision():
+    """The norm's floor ``sqrt(1e-24)`` put touching shapes 1e-12 apart: a sphere at a box's centre read
+    -0.999999999999 for its unit half-extents, and crossing segments 1e-12."""
+    zero, eye = torch.zeros(3, dtype=DT), torch.eye(3, dtype=DT)
+    radius = torch.tensor(0.0, dtype=DT)
+    inside = collision.sphere_box(zero, radius, box_center=zero, box_rotation=eye, half_extents=torch.ones(3, dtype=DT))
+    assert inside.item() == -1.0
+    crossing = collision.capsule_capsule(
+        -eye[0], eye[0], radius_a=radius, start_b=-eye[1], end_b=eye[1], radius_b=radius
+    )
+    coincident = collision.sphere_sphere(zero, radius, center_b=zero, radius_b=radius)
+    assert 0.0 <= crossing.item() < 1e-150 and 0.0 <= coincident.item() < 1e-150
 
 
 G1_CAPSULES = {  # a subset of mjlab's G1 collision capsules, torso geoms moved into the URDF torso frame (-10 mm)

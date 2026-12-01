@@ -13,8 +13,9 @@ from typing import final, override
 
 import torch
 
+from ..exceptions import ShapeError
 from ..kinematics import KinematicState
-from ..lie.checks import check_index_tensor
+from ..lie.checks import check_index_tensor, check_tensor
 from ..model.model import Model
 from .distance import capsule_capsule_raw
 from .robot_spheres import _check_attached
@@ -40,6 +41,16 @@ class RobotCapsules:
     ends: torch.Tensor
     radii: torch.Tensor
 
+    def __post_init__(self) -> None:
+        """Check the four tables' types, dtypes, devices and shapes (one id, two end points and a radius per capsule)."""
+        check_index_tensor("frame_ids", self.frame_ids, shape=("C",))
+        count = self.frame_ids.shape[0]
+        check_tensor("starts", self.starts, shape=(count, 3), device=self.frame_ids.device, owner="frame_ids")
+        for name, table, shape in (("ends", self.ends, (count, 3)), ("radii", self.radii, (count,))):
+            check_tensor(name, table, shape=shape, dtype=self.starts.dtype, device=self.starts.device, owner="starts")
+        if self.radii.ndim != 1:
+            raise ShapeError(f"radii must have shape ({count},), one radius per capsule, got {tuple(self.radii.shape)}")
+
     @override
     def __repr__(self) -> str:
         dtype = str(self.radii.dtype).removeprefix("torch.")
@@ -55,8 +66,9 @@ class RobotCapsules:
         """
         frame_ids, starts, ends, radii = [], [], [], []
         for frame, entries in capsules.items():
+            frame_id = model.frame_id(frame)
             for start, end, radius in entries:
-                frame_ids.append(model.frame_id(frame))
+                frame_ids.append(frame_id)
                 starts.append(list(start))
                 ends.append(list(end))
                 radii.append(radius)
@@ -72,7 +84,9 @@ class RobotCapsules:
 
         Raises as `RobotSpheres.centers`.
         """
-        _check_attached("capsules", self.starts, state)
+        _check_attached(
+            "capsules", self.starts, state, remedy="build them with RobotCapsules.from_frames(state.model, ...)"
+        )
         # Advanced indexing, as in RobotSpheres.centers: index_select's CUDA backward is not bitwise reproducible.
         rotation = state.frame_rotations[..., self.frame_ids, :, :]
         translation = state.frame_translations[..., self.frame_ids, :]

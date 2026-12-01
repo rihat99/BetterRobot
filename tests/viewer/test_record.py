@@ -305,15 +305,17 @@ def test_a_browser_that_lists_no_page_says_so_at_the_deadline(monkeypatch: pytes
     page.__exit__()
 
 
+@pytest.mark.parametrize("main", ["exec sleep 60", "exit 0"], ids=["running", "exited"])
 def test_closing_the_page_ends_the_browsers_helpers_before_it_removes_the_profile(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, main: str
 ) -> None:
     """Chrome 153's helper processes outlive its main process by a moment and write into the profile: removing the
-    profile failed with "Directory not empty" after every still a full Chrome recorded."""
+    profile failed with "Directory not empty" after every still a full Chrome recorded. A main process that has
+    already exited (a crash) leaves its helpers too: closing kills the group either way."""
     browser = tmp_path / "browser"  # a stand-in whose helper writes into the profile until it is killed
     browser.write_text(
         "#!/bin/sh\nfor arg; do case $arg in --user-data-dir=*) profile=${arg#*=};; esac; done\n"
-        '(for i in $(seq 500); do mkdir -p "$profile" && touch "$profile/helper"; sleep 0.01; done) &\nexec sleep 60\n'
+        f'(for i in $(seq 500); do mkdir -p "$profile" && touch "$profile/helper"; sleep 0.01; done) &\n{main}\n'
     )
     browser.chmod(0o755)
     monkeypatch.setenv("BETTER_ROBOT_CHROME", str(browser))
@@ -321,7 +323,7 @@ def test_closing_the_page_ends_the_browsers_helpers_before_it_removes_the_profil
     with recorder._Page(Viewer(server=FakeServer()), (64, 64), _CAMERA, 0.7, None) as page:
         profile = Path(page._profile.name)
         for _ in range(500):
-            if (profile / "helper").exists():
+            if (profile / "helper").exists() and (main != "exit 0" or page._process.poll() is not None):
                 break
             time.sleep(0.01)
     time.sleep(0.1)  # ten of the helper's periods

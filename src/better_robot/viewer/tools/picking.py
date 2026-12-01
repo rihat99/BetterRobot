@@ -84,7 +84,10 @@ def ray_hit(
     edge2 = vertices[faces[:, 2]] - v0
     pvec = np.cross(direction, edge2)
     det = (edge1 * pvec).sum(-1)
-    parallel = np.abs(det) < 1e-8
+    # det is |direction| |edge1| |edge2| times two sines (ray to plane, corner angle): an absolute floor of 1e-8 dropped
+    # every triangle with edges under 1e-4 m; "<=" still drops a zero-area triangle.
+    scale = np.linalg.norm(direction) * np.linalg.norm(edge1, axis=-1) * np.linalg.norm(edge2, axis=-1)
+    parallel = np.abs(det) <= 1e-8 * scale
     inv_det = 1.0 / np.where(parallel, 1.0, det)
     tvec = origin - v0
     u = (tvec * pvec).sum(-1) * inv_det

@@ -420,7 +420,6 @@ def test_robot_visuals_take_one_hue_each_also_after_a_replace_and_share_the_side
     styles = [control for control in server.gui.controls if control.name == "Style"]
     assert len(styles) == 1  # one Style control for both robots
     styles[0].value = "minimal"
-    styles[0].fire(None)
     assert first.style == second.style == "minimal"
     third = RobotVisual(model, model.q_neutral.repeat(3, 1), name="left")  # a clip of another length replaces one
     viewer.replace(first, third)
@@ -439,7 +438,6 @@ def test_a_robot_that_joins_the_shared_controls_keeps_its_own_state_and_moves_th
     controls = {label: server.gui.control(label) for label in ("Style", "Collision", "Frames")}
     for label, value in (("Style", "medium"), ("Collision", True), ("Frames", True)):
         controls[label].value = value  # a choice in the browser
-        controls[label].fire(None)
     assert (first.style, first.collision, first.frames) == ("medium", True, True)
     hand = model.frame_id("panda_hand")
     second = viewer.add(panda(name="right", style="minimal", frames=[hand]))

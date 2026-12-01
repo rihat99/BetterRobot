@@ -80,6 +80,16 @@ def test_ik_seeds_keep_the_best_start_of_each_target_and_the_first_is_q0(panda):
     assert seeded.history["phase"].shape == (8, 16) and seeded.state is None
 
 
+def test_ik_seeds_never_keep_a_start_whose_loss_is_nan(panda):
+    """``torch.argmin`` takes a NaN for the least value, so a target whose first start was NaN kept it over three
+    finite random starts that reached its pose."""
+    goal = forward_kinematics(panda, _random_q(panda, 2, 8)).frame_poses[:, panda.frame_id(FRAME)]
+    q0 = panda.q_neutral.expand(2, -1).clone()
+    q0[0, 0] = float("nan")
+    result = terms.solve_ik(panda, {FRAME: goal}, q0=q0, seeds=4, generator=torch.Generator().manual_seed(1))
+    assert bool(torch.isfinite(result.x["q"]).all()) and bool(torch.isfinite(result.loss).all()), result.loss
+
+
 def test_a_compiled_step_serves_every_solve_without_a_graph_per_step(panda):
     """``solve_ik(step=kinematics.compiled(solver.step))``: the driver hands the step ``iteration=0`` and a state whose
     normal equations ride in ``extra``, with the same keys from ``init`` as from a step; three solves of new strided
@@ -278,6 +288,35 @@ def test_manipulability_jacobian_is_zero_where_the_frame_is_exactly_singular(pan
     problem.cached(terms.kinematic_state(panda), name="state")
     problem.residual("autodiff", optim.TermFn(fn=term.fn, reads=term.reads))
     assert float(problem.linearize()[0].g.abs().max()) < 1e-8
+
+
+def test_manipulability_keeps_float32_digits_near_a_singularity():
+    """``det(J Jᵀ)`` squared the condition number: in float32, an elbow 1e-4 rad from straight read ``w`` 3.5 times
+    too large and its gradient 100 % off. Oracle: the arm's closed form ``w = (cos q2 + cos(q2 + q3)) |sin q3|``
+    (a yaw, then two pitch joints with 1 m links) and its derivatives, in float64."""
+    builder = ModelBuilder("elbow_arm")
+    for body in ("base", "upper", "fore", "hand"):
+        builder.add_body(body, mass=1.0, inertia=0.01 * torch.eye(3))
+    place = [torch.tensor([x, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]) for x in (0.0, 1.0)]
+    for name, axis, parent, child, origin in (
+        ("yaw", (0.0, 0.0, 1.0), "base", "upper", place[0]),
+        ("shoulder", (0.0, 1.0, 0.0), "upper", "fore", place[0]),
+        ("elbow", (0.0, 1.0, 0.0), "fore", "hand", place[1]),
+    ):
+        builder.add_joint(name, kind=JointRevolute(axis=axis), parent=parent, child=child, origin=origin)
+    builder.add_frame("tip", parent="hand", placement=place[1])
+    arm = build_model(builder.finalize())  # float32
+    q = torch.tensor([[0.3, 0.2, 1e-4], [0.3, 0.2, 1e-3], [0.5, 1.0, 3e-3]], dtype=torch.float64)
+    _, q2, q3 = q.unbind(-1)
+    reach = q2.cos() + (q2 + q3).cos()
+    size = reach * q3.sin()
+    slope = torch.stack(
+        [0 * q2, -(q2.sin() + (q2 + q3).sin()) * q3.sin(), reach * q3.cos() - (q2 + q3).sin() * q3.sin()], -1
+    )
+    term = terms.manipulability(arm, frame="tip", threshold=1.0, hinge=False)
+    state = forward_kinematics(arm, q.float())
+    torch.testing.assert_close(1.0 - term.fn(state)[:, 0].double(), size, rtol=1e-3, atol=0.0)
+    torch.testing.assert_close(-term.jacobian(state)["q"][:, 0].double(), slope, rtol=0.0, atol=1e-5)
 
 
 def test_finite_difference_any_order_in_world_translation_and_velocity_limit(g1):

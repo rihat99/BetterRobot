@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import Callable, Iterator, Sequence
+from types import SimpleNamespace
 from typing import Any, Literal, final, override
 
 
@@ -26,6 +27,14 @@ def _sent(value: Any) -> Any:
     return value.copy() if type(value).__name__ == "ndarray" else value
 
 
+def _differs(old: Any, new: Any) -> bool:
+    """Whether writing ``new`` over ``old`` is a change, as viser decides before it runs a control's callbacks."""
+    try:
+        return bool(old != new)
+    except (TypeError, ValueError):  # as on viser, a comparison that fails counts as a change
+        return True
+
+
 @final
 class FakeHandle:
     """One viser handle: ``kind`` names the viser class it stands for and ``props`` holds the call's arguments.
@@ -34,7 +43,9 @@ class FakeHandle:
     the methods called on it (``calls``). An array is copied when it is sent, at the call or a write, as viser
     serialises it then: a later edit of the sender's array reaches the handle only through another write. A write after ``remove()`` raises ``AttributeError``, as viser refuses it
     (with a ``RuntimeError``) and a frozen dataclass refuses any write.
-    ``fire(event)`` plays the browser: it calls every callback that ``on_update`` or ``on_click`` registered.
+    ``fire(event)`` plays the browser: it calls every callback that ``on_update`` or ``on_click`` registered. A write
+    of ``value`` that changes it calls them at once too, as viser does for a value set from code (the event's
+    ``client`` is ``None``).
     """
 
     scene: FakeScene | None
@@ -57,10 +68,13 @@ class FakeHandle:
     def __setattr__(self, key: str, value: Any) -> None:
         if self.removed:
             raise AttributeError(f"cannot assign {key!r}: this {self.kind} was removed")
+        changed = key == "value" and _differs(self.__dict__.get("value"), value)
         self.__dict__[key] = _sent(value)
         self.writes.append(key)
         if self.scene is not None:
             self.scene.log.append((self.name, key))
+        if changed:
+            self.fire(SimpleNamespace(client_id=None, client=None, target=self))
 
     def __repr__(self) -> str:
         """One line: kind, name and whether it was removed."""
