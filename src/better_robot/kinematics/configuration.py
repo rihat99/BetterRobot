@@ -114,6 +114,9 @@ class ManifoldPlan:
 
     device: torch.device
     groups: tuple[tuple[JointManifold, torch.Tensor, torch.Tensor], ...]
+    #: The manifold of every coordinate when one manifold holds them all in order (an arm of revolute joints), else
+    #: ``None``: `integrate` and `difference` then step the whole vectors without a gather and a scatter.
+    whole: JointManifold | None
 
     def columns(self, manifold: JointManifold) -> tuple[torch.Tensor, torch.Tensor]:
         """``(q columns (n, manifold.nq), v columns (n, manifold.nv))`` long; ``n = 0`` when no joint lives there."""
@@ -136,8 +139,14 @@ def build_manifold_plan(model: Model, dtype: torch.dtype, device: torch.device) 
         for block in range(joint.nq // manifold.nq):
             q_columns.append([q_start + block * manifold.nq + k for k in range(manifold.nq)])
             v_columns.append([v_start + block * manifold.nv + k for k in range(manifold.nv)])
+    whole = None
+    if len(columns) == 1:
+        manifold, (q_columns, v_columns) = next(iter(columns.items()))
+        in_order = sum(q_columns, []) == list(range(model.nq)) and sum(v_columns, []) == list(range(model.nv))
+        whole = manifold if in_order else None
     return ManifoldPlan(
         device=device,
+        whole=whole,
         groups=tuple(
             (
                 manifold,
@@ -176,8 +185,12 @@ def _pair(model: Model, name_a: str, a: torch.Tensor, name_b: str, b: torch.Tens
 def integrate(model: Model, q: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
     """``q ⊕ v``: step ``q: (B..., nq)`` along ``v: (B..., nv)`` on the configuration manifold; ``(B..., nq)``."""
     q, v, _ = _pair(model, "q", q, "v", v, model.nq, model.nv)
+    plan = manifold_plan(model, device=q.device)
+    if plan.whole is not None:
+        manifold = plan.whole
+        return manifold.integrate(q.unflatten(-1, (-1, manifold.nq)), v.unflatten(-1, (-1, manifold.nv))).flatten(-2)
     result = q.clone()
-    for manifold, q_columns, v_columns in manifold_plan(model, device=q.device).groups:
+    for manifold, q_columns, v_columns in plan.groups:
         values = manifold.integrate(q[..., q_columns], v[..., v_columns])
         result = result.index_copy(-1, q_columns.reshape(-1), values.flatten(start_dim=-2))
     return result
@@ -186,8 +199,12 @@ def integrate(model: Model, q: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
 def difference(model: Model, q0: torch.Tensor, q1: torch.Tensor) -> torch.Tensor:
     """``q1 ⊖ q0``: the tangent ``(B..., nv)`` from ``q0`` to ``q1``, both ``(B..., nq)``."""
     q0, q1, batch = _pair(model, "q0", q0, "q1", q1, model.nq, model.nq)
+    plan = manifold_plan(model, device=q0.device)
+    if plan.whole is not None:
+        manifold = plan.whole
+        return manifold.difference(q0.unflatten(-1, (-1, manifold.nq)), q1.unflatten(-1, (-1, manifold.nq))).flatten(-2)
     result = q0.new_zeros(*batch, model.nv)
-    for manifold, q_columns, v_columns in manifold_plan(model, device=q0.device).groups:
+    for manifold, q_columns, v_columns in plan.groups:
         values = manifold.difference(q0[..., q_columns], q1[..., q_columns])
         result = result.index_copy(-1, v_columns.reshape(-1), values.flatten(start_dim=-2))
     return result
