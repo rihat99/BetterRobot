@@ -413,8 +413,10 @@ def require_twice_differentiable(problem: Problem, term: Term) -> None:
     backward pass at the problem's variables, from the variables without a time axis alone, that keeps its graph and
     watches each custom ``Function`` it runs. A gradient it returns that does not hang off the incoming gradient in
     that graph (its backward runs under ``torch.no_grad``, detaches its result or is ``once_differentiable``) is
-    found. The check reads graph structure, never a tensor value, so a batch element that is not finite changes
-    nothing.
+    found; one for an input off the path from those variables is discarded by autograd and passes. The check reads
+    graph structure, never a tensor value, so a batch element that is not finite changes nothing. Limitation: a
+    backward that returns a gradient built without the incoming one, such as the zeros of a rounding op, is refused
+    although its derivative is right; such a term needs an analytic ``jacobian=``.
     """
     shared = sorted(depends(problem, term.reads) - set(problem.time))
     if not shared:
@@ -434,14 +436,18 @@ def require_twice_differentiable(problem: Problem, term: Term) -> None:
         # Under create_graph every gradient of the pass hangs off the probe, as _windowed_pieces' does.
         probe = torch.zeros_like(rows, requires_grad=True)
         root = torch.autograd.graph.get_gradient_edge(probe).node
+        leaf = torch.autograd.graph.get_gradient_edge(delta).node
         handles = []
         for node in _nodes(rows.grad_fn):
             if not isinstance(node, torch.autograd.function.BackwardCFunction):
                 continue
 
             def watch(gradients: tuple, incoming: tuple, node: torch.autograd.graph.Node = node) -> None:
+                # Autograd discards the gradient of an input off the path from delta (a constant, a tensor of data).
                 if any(g is not None and g.requires_grad for g in incoming) and any(
-                    g is not None and (not g.requires_grad or root not in _nodes(g.grad_fn)) for g in gradients
+                    g is not None and (not g.requires_grad or root not in _nodes(g.grad_fn))
+                    for g, (child, _) in zip(gradients, node.next_functions, strict=True)
+                    if leaf in _nodes(child)
                 ):
                     dropped.add(type(node).__name__.removesuffix("Backward"))
 
@@ -454,8 +460,9 @@ def require_twice_differentiable(problem: Problem, term: Term) -> None:
     if dropped:
         raise ArgumentError(
             f"residual {term.name!r}: the backward of {sorted(dropped)} on its path from {shared}, variables without a "
-            "time axis, cannot be differentiated, so window= would drop it from the Jacobian without an error; give "
-            "the term an analytic jacobian=, or make that backward differentiable"
+            "time axis, cannot be differentiated, so window= would drop it from the Jacobian without an error; make "
+            "that backward differentiable, or give the term an analytic jacobian= (also when that backward returns "
+            "a gradient built without the incoming one, such as the zeros of a rounding op)"
         )
 
 

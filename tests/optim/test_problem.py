@@ -597,6 +597,34 @@ def test_shared_columns_through_a_backward_without_grad_fail_at_registration():
         assert optim.check_jacobian(valid)["view"] < 1e-12
 
 
+def test_a_gradient_without_grad_for_an_input_off_the_variables_path_passes_registration():
+    """Autograd discards the gradient a backward returns for an input off the path from the variables (a constant, or
+    data that requires grad), so one computed without grad drops nothing from the Jacobian; registration refused the
+    term. Oracle: row-by-row autodiff (``check_jacobian``)."""
+
+    class Scaled(torch.autograd.Function):
+        @staticmethod
+        def forward(ctx, value, factor):
+            ctx.save_for_backward(value, factor)
+            return value.sin() * factor
+
+        @staticmethod
+        def backward(ctx, grad):
+            value, factor = ctx.saved_tensors
+            with torch.no_grad():
+                of_factor = (grad * value.sin()).sum()
+            return grad * value.cos() * factor, of_factor
+
+    def view(factor):
+        return lambda path, cam: path.cos() * Scaled.apply(cam, factor)[:, None]
+
+    path = torch.linspace(0.1, 1.0, 12, dtype=torch.float64).reshape(1, 4, 3)
+    for requires_grad in (False, True):
+        problem = optim.Problem({"path": path, "cam": torch.full((1, 3), 0.4, dtype=torch.float64)}, time=("path",))
+        problem.residual("view", view(torch.tensor(2.0, dtype=torch.float64, requires_grad=requires_grad)), window=1)
+        assert optim.check_jacobian(problem)["view"] < 1e-12
+
+
 def test_a_partly_dropped_shared_column_fails_at_registration_whatever_the_values():
     """Half of the offset path through a backward that runs without grad: the offset block of ``H`` would be a quarter
     of its size. Registration refuses the term at the start, at a converged optimum and with a NaN in one batch

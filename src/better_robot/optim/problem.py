@@ -288,7 +288,8 @@ class Problem:
         without a time axis come from a derivative of a backward pass, so registration runs the term once at the
         problem's variables and raises ``ArgumentError`` when a custom ``autograd.Function`` on their path has a
         backward that autograd cannot differentiate (it runs under ``torch.no_grad``, detaches its result or is
-        ``once_differentiable``). A ``torch.compile``d function in a time-local term without ``jacobian`` raises
+        ``once_differentiable``), and also when it returns zeros built without the incoming gradient, such as a
+        rounding op's: give such a term an analytic ``jacobian``. A ``torch.compile``d function in a time-local term without ``jacobian`` raises
         torch's ``RuntimeError`` at the first linearization, whose batched backward passes it cannot run.
         """
         self._add(name, fn, "residual", weight, kernel, jacobian, reads, window)
