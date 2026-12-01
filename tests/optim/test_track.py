@@ -103,3 +103,13 @@ def test_the_damping_shortens_a_free_step() -> None:
     problem.residual("chase", lambda x, target: x - target)
     new, _ = optim.track(problem, dict(problem.variables), step=10.0, damping=1.0)
     torch.testing.assert_close(new["x"], target / 2, rtol=0, atol=1e-6)
+
+
+def test_a_step_limit_beyond_the_float32_range_clamps_nothing() -> None:
+    """A float32 problem with ``step=1e300`` raised torch's overflow error at the clamp of the box; such a limit
+    clamps nothing, as ``inf`` does. Oracle: the free Gauss-Newton step over ``1 + damping`` (``H`` is the identity)."""
+    target = torch.tensor([[2.0, -1.0], [0.5, 3.0]])
+    problem = optim.Problem({"x": torch.zeros(2, 2)}, data={"target": target})
+    problem.residual("chase", lambda x, target: x - target)
+    new, _ = optim.track(problem, dict(problem.variables), step=1e300, damping=1.0)
+    torch.testing.assert_close(new["x"], target / 2, rtol=0, atol=1e-5)

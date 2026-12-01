@@ -580,7 +580,9 @@ def _program(
             limit = torch.as_tensor(step, dtype=low.dtype, device=low.device)
             low, high = torch.clamp(low, -limit, limit), torch.clamp(high, -limit, limit)
         elif step is not None:  # a number clamps as a scalar: a tensor of it is a copy to the device that waits for it
-            low, high = torch.clamp(low, -step, step), torch.clamp(high, -step, step)
+            # torch refuses a scalar beyond the dtype's range; such a step clamps nothing, as inf does.
+            bound = step if step <= torch.finfo(low.dtype).max else torch.inf
+            low, high = torch.clamp(low, -bound, bound), torch.clamp(high, -bound, bound)
         identity = torch.eye(low.shape[-1], dtype=low.dtype, device=low.device)
         matrices.append(identity.expand(low.shape[0], -1, -1))
         lowers.append(low)
