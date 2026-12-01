@@ -594,8 +594,13 @@ def _excess(rows: Rows, value: torch.Tensor) -> torch.Tensor:
 
 
 def _damped(normal: Normal, damping: torch.Tensor) -> torch.Tensor:
-    """``H + damping · diag(H)``, ``(B, N, N)``: the matrix `Normal.solve` factorizes, for `solve_qp`."""
-    return normal.H + torch.diag_embed(damping.unsqueeze(-1) * normal.H.diagonal(dim1=-2, dim2=-1))
+    """``H + damping · D``, ``(B, N, N)``, for `solve_qp`. ``D`` is the diagonal of ``H``, and 1 where that is 0 but
+    the gradient ``g`` is not: there the model is a slope with no curvature (a scalar term, whose curvature ``H`` leaves
+    out), whose step runs to the box unless damped, as `Normal.solve` damps it. Where both are 0 the model is flat and
+    the step is the rows' alone, at no cost."""
+    diagonal = normal.H.diagonal(dim1=-2, dim2=-1)
+    scale = torch.where(diagonal > 0, diagonal, normal.g != 0)  # the bool promotes to 1.0 or 0.0
+    return normal.H + torch.diag_embed(damping.unsqueeze(-1) * scale)
 
 
 def _no_step(

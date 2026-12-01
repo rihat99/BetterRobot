@@ -186,6 +186,18 @@ def test_a_problem_is_not_done_while_its_iterate_is_outside_the_tolerance() -> N
     assert bool(result.done.all()) and float(result.state.extra["rows"].violation.max()) <= 1e-4
 
 
+def test_a_coordinate_no_residual_reads_is_damped_as_in_levenberg_marquardt() -> None:
+    """``x1`` is read by a scalar term only, whose curvature the normal equations leave out, so its diagonal is 0 and a
+    damping in units of the diagonal added nothing there: its steps ran to the box and were refused until the damping
+    reached 2.6e10, which held ``x0`` at 3e-7 after 30 steps. The optimum is (1, 1)."""
+    box = torch.full((2,), 10.0, dtype=torch.float64)
+    problem = optim.Problem({"x": torch.zeros(1, 2, dtype=torch.float64)}, bounds={"x": (-box, box)})
+    problem.residual("fit", lambda x: x[:, :1] - 1.0)
+    problem.scalar("bowl", lambda x: (x[:, 1] - 1.0) ** 2)
+    result = optim.run(problem, [optim.Phase(optim.SequentialQP(), 30, stop_every=0)])
+    torch.testing.assert_close(result.x["x"], torch.ones(1, 2, dtype=torch.float64), atol=1e-5, rtol=0)
+
+
 def test_only_sequential_qp_takes_constraint_terms() -> None:
     problem, _ = _fit("ball")
     cost_only = [
