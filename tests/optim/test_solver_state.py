@@ -47,6 +47,24 @@ def test_warm_started_lm_takes_fewer_iterations() -> None:
     torch.testing.assert_close(warm.x["x"], cold.x["x"], atol=1e-6, rtol=0)
 
 
+def test_a_done_lm_problem_keeps_its_damping_while_the_others_step() -> None:
+    """Problem 0 starts at its solution and is done after one step; problem 1 takes a few more. Over a fixed budget
+    a done problem kept growing its damping, to the 1e12 limit, so a warm start to the target 0.1 stopped at 1e-13 and
+    reported done there."""
+
+    def fit(target: float) -> optim.Problem:
+        x0 = torch.tensor([[0.0], [1.0]], dtype=torch.float64)
+        problem = optim.Problem({"x": x0}, data={"t": torch.full((2, 1), target, dtype=torch.float64)})
+        problem.residual("fit", lambda x, t: x - t + 0.1 * (x - t) ** 3)  # its one root is x = t
+        return problem
+
+    first = optim.run(fit(0.0), [optim.Phase(optim.LevenbergMarquardt(), 30, stop_every=0)])
+    assert bool(first.done.all()) and float(first.state.extra["damping"].max()) < 1.0
+    assert float(first.state.extra["growth"].max()) <= 4.0
+    warm = optim.solve(fit(0.1), optim.LevenbergMarquardt(), iterations=50, x=first.x, state=first.state)
+    torch.testing.assert_close(warm.x["x"], torch.full((2, 1), 0.1, dtype=torch.float64), atol=1e-9, rtol=0)
+
+
 def test_warm_start_rejects_wrong_batch_and_non_state() -> None:
     first = optim.solve(_rosenbrock(batch=1), optim.LevenbergMarquardt(), iterations=5)
     wide = _rosenbrock(batch=4)
