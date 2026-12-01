@@ -284,7 +284,9 @@ class Problem:
         ``k · m`` backward passes instead of one per row, and an analytic ``jacobian`` returns blocks
         ``(B, T - k + 1, m, k, n)`` per time variable and ``(B, T - k + 1, m, n)`` per variable
         without a time axis. The declaration is trusted: a row that reads outside its window
-        gives a wrong Jacobian. ``check_jacobian`` tests it.
+        gives a wrong Jacobian, and so does an operation that cannot be differentiated twice (a custom
+        ``autograd.Function``, a compiled kernel) on the path to a variable without a time axis, whose
+        columns come from a derivative of a backward pass. ``check_jacobian`` tests both.
         """
         self._add(name, fn, "residual", weight, kernel, jacobian, reads, window)
 

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, final
 
 import torch
 
-from ..exceptions import ArgumentError, ShapeError
+from ..exceptions import ShapeError
 
 from .evaluation import (
     CONSTRAINTS,
@@ -387,25 +387,8 @@ def _windowed_pieces(
             pulled[:, columns], probe, eye[:, None].expand(-1, batch, -1), is_grads_batched=True, retain_graph=True
         )
         block = block.permute(1, 2, 3, 0)  # (B, T_out, m, ns)
-        # An op whose backward is not itself differentiable (a custom Function, a compiled kernel)
-        # silently drops out of the product above, so compare with one ordinary backward pass.
-        weights = rows_by_knot.detach()
-        (plain,) = torch.autograd.grad(rows_by_knot, delta, weights, retain_graph=True)
-        expected = plain[:, columns]
-        products = block * weights.unsqueeze(-1)  # (B, T_out, m, ns)
-        got = products.sum((1, 2))
-        # Both sides sum the same rows * width products, which cancel to ~0 at a converged optimum
-        # with nonzero residuals. A sum of n rounded products in any order is within n * eps / 2 *
-        # sum|products| of the exact sum (Higham, Accuracy and Stability of Numerical Algorithms,
-        # ch. 4); the bound covers both sums and as much again for the rounding inside each entry.
-        roundoff = 2 * rows * width * torch.finfo(got.dtype).eps * products.abs().sum((1, 2))
-        tolerance = 1e-3 * expected.abs() + 1e-6 * expected.abs().amax() + roundoff + 1e-30
-        # A value check of the value_checks ratchet, until an opt-in check replaces it.
-        if not bool(((got - expected).abs() <= tolerance).all()):  # bench-ok: see the line above
-            raise ArgumentError(
-                f"term {term.name!r}: the autodiff Jacobian w.r.t. variables without a time axis is wrong, "
-                "because an operation on that path cannot be differentiated twice. Give the term a `jacobian`."
-            )
+        # An op whose backward is not itself differentiable (a custom Function, a compiled kernel) silently drops out
+        # of this product; check_jacobian compares it with plain autodiff, on the caller's request.
         pieces.append(_Piece(columns.expand(rows, -1), block, True))
     for name in sorted(read_variables & set(problem.time)):
         span = slices[name]

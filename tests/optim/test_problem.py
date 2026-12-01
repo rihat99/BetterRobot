@@ -502,7 +502,10 @@ def test_augmented_lagrangian_holds_terms_that_return_value_and_info():
     torch.testing.assert_close(result.x["x"], torch.tensor([[0.2, 0.55, 0.25]], dtype=torch.float64), atol=1e-7, rtol=0)
 
 
-def test_shared_columns_through_a_once_differentiable_op_fail_loudly():
+def test_check_jacobian_flags_shared_columns_through_a_once_differentiable_op():
+    """The columns of a variable without a time axis come from a derivative of a backward pass, from which an op whose
+    backward is not differentiable drops out: here all of them, so the whole camera block of ``H`` is missing."""
+
     class Once(torch.autograd.Function):
         @staticmethod
         def forward(ctx, value):
@@ -514,14 +517,17 @@ def test_shared_columns_through_a_once_differentiable_op_fail_loudly():
             with torch.no_grad():
                 return grad * ctx.saved_tensors[0].cos()
 
-    path = torch.linspace(0.1, 1.0, 12, dtype=torch.float64).reshape(1, 4, 3)
-    problem = optim.Problem({"path": path, "cam": torch.full((1, 3), 0.4, dtype=torch.float64)}, time=("path",))
-    problem.residual("view", lambda path, cam: path.cos() * Once.apply(cam)[:, None], window=1)
-    with pytest.raises(ValueError, match="differentiated twice"):
-        problem.linearize()
+    def problem(shared):
+        path = torch.linspace(0.1, 1.0, 12, dtype=torch.float64).reshape(1, 4, 3)
+        problem = optim.Problem({"path": path, "cam": torch.full((1, 3), 0.4, dtype=torch.float64)}, time=("path",))
+        problem.residual("view", lambda path, cam: path.cos() * shared(cam)[:, None], window=1)
+        return problem
+
+    assert optim.check_jacobian(problem(Once.apply))["view"] > 0.5
+    assert optim.check_jacobian(problem(torch.sin))["view"] < 1e-12
 
 
-def test_shared_column_check_allows_round_off_at_a_converged_optimum():
+def test_check_jacobian_flags_a_partly_dropped_shared_column_at_a_converged_optimum():
     class Once(torch.autograd.Function):
         @staticmethod
         def forward(ctx, value):
@@ -545,13 +551,14 @@ def test_shared_column_check_allows_round_off_at_a_converged_optimum():
         problem.residual("smooth", lambda path: 0.5 * (path[:, 1:] - path[:, :-1]), window=2)
         return problem
 
-    # The fit residuals stay nonzero at the optimum, so the offset gradient is a sum of products that
-    # cancel to round-off; this solve raised while the check ignored the size of those products.
+    # The fit residuals stay nonzero at the optimum, so the offset gradient is a sum of products that cancel to
+    # round-off there; the check compares H and g, not that gradient.
     solver = optim.LevenbergMarquardt(gradient_tolerance=0.0, loss_tolerance=0.0, step_tolerance=0.0)
     result = optim.solve(arrow(lambda offset: offset), solver, iterations=400)
-    # Half of the offset path missing from the double backward is still caught at the same point.
-    with pytest.raises(exceptions.ArgumentError, match="differentiated twice"):
-        arrow(lambda offset: 0.5 * offset + 0.5 * Once.apply(offset)).linearize(result.x)
+    assert optim.check_jacobian(arrow(lambda offset: offset), result.x)["fit"] < 1e-12
+    # Half of the offset path missing from the double backward: the offset block of H is a quarter of its size.
+    broken = arrow(lambda offset: 0.5 * offset + 0.5 * Once.apply(offset))
+    assert optim.check_jacobian(broken, result.x)["fit"] > 0.5
 
 
 def test_cached_returns_its_name_and_unknown_cached_read_fails_at_registration():
