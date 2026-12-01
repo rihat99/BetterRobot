@@ -23,7 +23,7 @@ import torch
 from ..exceptions import ArgumentError, ShapeError
 from ..lie.checks import broadcast_batch, check_tensor
 from ..model.model import Model
-from ._plans import jacobian_plan
+from ._plans import fk_plan, jacobian_plan
 from .configuration import full_tangent, reduced_columns
 from .forward import KinematicState, check_state
 
@@ -68,11 +68,21 @@ def point_jacobian(
         raise ArgumentError("frames is empty; point_jacobian needs at least one frame")
     check_tensor("points", points, shape=(len(frames), 3), dtype=model.dtype, device=model.device)
     _check_broadcast("points", tuple(points.shape[:-2]), state)
-    frame_ids = [model.frame_id(frame) for frame in frames]
-    joints = [model.frame_parent_joint_ids[frame_id] for frame_id in frame_ids]
-    owners = sorted(set(joints))
-    world = torch.stack([_world_jacobian(model, state, joint) for joint in owners], dim=-3)  # (B..., U, 6, nv)
-    world = world[..., [owners.index(joint) for joint in joints], :, :]
+    frame_ids = torch.tensor([model.frame_id(frame) for frame in frames], device=state.q.device)
+    return point_jacobian_of_ids(model, state, frame_ids, points)
+
+
+def point_jacobian_of_ids(
+    model: Model, state: KinematicState, frame_ids: torch.Tensor, points: torch.Tensor
+) -> torch.Tensor:
+    """`point_jacobian` of frames given as ids ``frame_ids: (K,)`` long on the state's device, ``(B..., K, 3, nv)``.
+
+    A caller that evaluates the same frames every call keeps their ids on the device (the collision terms), since
+    building them from a list is a host-to-device copy that waits for the device. Trusts validated inputs.
+    """
+    joints = fk_plan(model, dtype=state.q.dtype, device=state.q.device).frame_parents[frame_ids]
+    plan = jacobian_plan(model, dtype=state.q.dtype, device=state.q.device)
+    world = reduced_columns(model, state.jacobian_columns.unsqueeze(-3) * plan.support_mask[joints])  # (B..., K, 6, nv)
     transform = state.frame_transforms[..., frame_ids, :, :]  # (B..., K, 3, 4)
     position = (transform[..., :3] @ points.unsqueeze(-1)).squeeze(-1) + transform[..., 3]
     return world[..., :3, :] - _cross(position.unsqueeze(-1), world[..., 3:, :], dim=-2)

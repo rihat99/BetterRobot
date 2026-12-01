@@ -7,7 +7,6 @@ so one forward-kinematics pass serves every term.
 
 from __future__ import annotations
 
-import itertools
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -197,27 +196,24 @@ def joint_limits(model: Model, *, margin: float | torch.Tensor = 0.0, q: str = "
     return TermFn(fn=violation, reads=(q,), jacobian=_identity_jacobian(model, q, slope))
 
 
-def _yoshikawa(
-    rows: torch.Tensor, triples: torch.Tensor
-) -> tuple[torch.Tensor, torch.Tensor, tuple[torch.Tensor, torch.Tensor, torch.Tensor]]:
-    """Yoshikawa's ``sqrt(det(rows rowsᵀ))`` ``(B...)`` of ``rows (B..., 3, n)``, its 3x3 ``minors (B..., T)`` over the
-    column ``triples (T, 3)`` (the columns outside them are zero), and per minor the cross products of its other two
-    columns, ``(B..., 3, T)`` for each of its three.
+def _yoshikawa(rows: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Yoshikawa's ``w = sqrt(det(J Jᵀ))`` ``(B...)`` of ``J = rows (B..., 3, n)``, ``n >= 3``, and its gradient
+    ``dw/dJ (B..., 3, n)``.
 
-    Cauchy-Binet: ``det(J Jᵀ)`` is the sum of the squared minors, each a triple product of three columns, accurate to
-    the rounding of ``J``. Forming ``J Jᵀ`` squares the condition number: float32 lost every digit of a ``w`` of 2e-4.
+    ``w = |det(J Q)|`` for an orthonormal basis ``Q (n, 3)`` of the rows of ``J`` (Householder QR of ``Jᵀ``), since
+    ``J Jᵀ = (J Q)(J Q)ᵀ``; the 3x3 determinant is a triple product of columns. Its error grows with the condition
+    number of ``J``, as the sum of all ``C(n, 3)`` squared 3x3 minors (Cauchy-Binet) does at a cost that scales with
+    ``n``; forming ``J Jᵀ`` squares the condition number: float32 lost every digit of a ``w`` of 2e-4. ``Q`` is held
+    constant: to first order ``w`` moves with the part of ``dJ`` inside the rows of ``J`` only, so ``sign(det)
+    cof(J Q) Qᵀ`` is its gradient, with no division, and 0 where the determinant rounds to 0.
     """
-    first, second, third = (rows[..., triples[:, k]] for k in range(3))
-    crosses = (
-        torch.linalg.cross(second, third, dim=-2),
-        torch.linalg.cross(third, first, dim=-2),
-        torch.linalg.cross(first, second, dim=-2),
+    basis = torch.linalg.qr(rows.detach().mT).Q  # (B..., n, 3)
+    first, second, third = (rows @ basis).unbind(-1)
+    cofactors = torch.stack(
+        (torch.linalg.cross(second, third), torch.linalg.cross(third, first), torch.linalg.cross(first, second)), -1
     )
-    minors = (first * crosses[0]).sum(-2)
-    squared = minors.square().sum(-1)
-    positive = squared > 0
-    # where, not clamp_min: at 0 sqrt' is inf, and inf times the zero derivative of the square is NaN in autodiff.
-    return torch.where(positive, torch.where(positive, squared, 1.0).sqrt(), 0.0), minors, crosses
+    det = (first * cofactors[..., 0]).sum(-1)
+    return det.abs(), det.sign()[..., None, None] * (cofactors @ basis.mT)
 
 
 def manipulability(
@@ -248,12 +244,12 @@ def manipulability(
     moving = [
         i for i, joint in enumerate(owner) if joint in sources and not isinstance(model.joints[joint], JointFreeFlyer)
     ]
-    triples = torch.tensor(list(itertools.combinations(moving, 3)), dtype=torch.long, device=model.device).reshape(
-        -1, 3
-    )
+    # rows @ select.mT picks the moving columns; a zero row of select adds a zero column, so that J has at least 3.
+    eye = torch.eye(model.nv, dtype=model.dtype, device=model.device)
+    select = torch.cat((eye[moving], eye.new_zeros(max(0, 3 - len(moving)), model.nv)))
 
     def residual(kinematics: KinematicState) -> torch.Tensor:
-        size, _, _ = _yoshikawa(frame_jacobian(model, kinematics, frame=frame_id)[..., :3, :], triples)
+        size, _ = _yoshikawa(frame_jacobian(model, kinematics, frame=frame_id)[..., :3, :] @ select.mT)
         return (smooth_hinge(width - size, band) if hinge else width - size)[..., None]
 
     if any(model.mimic_source_ids[joint] != joint for joint in chain):
@@ -265,19 +261,16 @@ def manipulability(
         dtype=model.dtype,
         device=model.device,
     )
-    places = torch.nn.functional.one_hot(triples, model.nv).to(model.dtype).unbind(-2)  # (T, nv) per place in a triple
 
     def jacobian(kinematics: KinematicState) -> dict[str, torch.Tensor]:
         world = frame_jacobian(model, kinematics, frame=frame_id, reference="world")  # (B..., 6, nv)
         linear, angular = world[..., :3, :], world[..., 3:, :]
         origin = kinematics.frame_translations[..., frame_id, :, None].expand_as(angular)
         rows = linear + torch.linalg.cross(angular, origin, dim=-2)  # velocity of the frame origin
-        size, minors, crosses = _yoshikawa(rows, triples)
-        # dw = <P, dJ>: column i of P sums minor * (cross product of the minor's other two columns) over the minors that
-        # hold column i, divided by w. At w = 0, the tip of a cone, P is 0: the smallest subgradient, which autodiff of
+        size, weights = _yoshikawa(rows @ select.mT)
+        # dw = <P, dJ>, P = weights. At w = 0, the tip of a cone, P is 0: the smallest subgradient, which autodiff of
         # `_yoshikawa` gives.
-        weights = sum((minors[..., None, :] * pair) @ place for pair, place in zip(crosses, places, strict=True))
-        weights = weights / torch.where(size > 0, size, torch.inf)[..., None, None]
+        weights = weights @ select
         # dJ_k/dq_i = above[i, k] [J_i, J_k] (world columns) plus the moving origin; triple products fold the sum over k.
         first = torch.linalg.cross(linear, weights, dim=-2) + torch.linalg.cross(
             angular, torch.linalg.cross(origin, weights, dim=-2), dim=-2

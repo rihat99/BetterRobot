@@ -575,10 +575,12 @@ def _program(
         bounds = (-infinite, infinite)
     if bounds is not None:
         low, high = bounds if box == 1.0 else (box * bounds[0], box * bounds[1])
-        if step is not None:
+        # both sides inside ±step, so a box that ``step`` cannot reach still has lower <= upper
+        if isinstance(step, torch.Tensor):
             limit = torch.as_tensor(step, dtype=low.dtype, device=low.device)
-            # both sides inside ±step, so a box that ``step`` cannot reach still has lower <= upper
             low, high = torch.clamp(low, -limit, limit), torch.clamp(high, -limit, limit)
+        elif step is not None:  # a number clamps as a scalar: a tensor of it is a copy to the device that waits for it
+            low, high = torch.clamp(low, -step, step), torch.clamp(high, -step, step)
         identity = torch.eye(low.shape[-1], dtype=low.dtype, device=low.device)
         matrices.append(identity.expand(low.shape[0], -1, -1))
         lowers.append(low)
