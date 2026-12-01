@@ -12,7 +12,7 @@ from torch._dynamo.utils import counters
 import better_robot as br
 from better_robot import optim, terms
 from better_robot.io import ModelBuilder, build_model
-from better_robot.kinematics import forward_kinematics
+from better_robot.kinematics import forward_kinematics, frame_jacobian
 from better_robot.lie import so3
 from better_robot.model import JointManifold, JointModel, JointRevolute
 from tests.support.robots import g1_urdf, panda_urdf
@@ -288,6 +288,24 @@ def test_manipulability_jacobian_is_zero_where_the_frame_is_exactly_singular(pan
     problem.cached(terms.kinematic_state(panda), name="state")
     problem.residual("autodiff", optim.TermFn(fn=term.fn, reads=term.reads))
     assert float(problem.linearize()[0].g.abs().max()) < 1e-8
+
+
+def test_manipulability_hessian_through_autodiff_is_that_of_w(panda):
+    """Holding the QR basis of the Jacobian rows constant dropped a second-order term: the autodiff Hessian of ``w``
+    was off by up to 1.4 times its largest entry. Oracle: autodiff of the plain float64 ``sqrt(det(J Jᵀ))``."""
+    term = terms.manipulability(panda, frame=FRAME, threshold=1.0, hinge=False)
+    frame = panda.frame_id(FRAME)
+
+    def size(q):
+        return 1.0 - term.fn(forward_kinematics(panda, q[None]))[0, 0]
+
+    def plain(q):
+        rows = frame_jacobian(panda, forward_kinematics(panda, q[None]), frame=frame)[0, :3]
+        return torch.linalg.det(rows @ rows.mT).sqrt()
+
+    for q in _random_q(panda, 4, 7):
+        expected = torch.autograd.functional.hessian(plain, q)
+        torch.testing.assert_close(torch.autograd.functional.hessian(size, q), expected, rtol=0.0, atol=1e-12)
 
 
 def test_manipulability_keeps_float32_digits_near_a_singularity():

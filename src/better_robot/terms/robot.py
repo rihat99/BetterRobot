@@ -205,7 +205,9 @@ def _yoshikawa(rows: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     number of ``J``, as the sum of all ``C(n, 3)`` squared 3x3 minors (Cauchy-Binet) does at a cost that scales with
     ``n``; forming ``J Jᵀ`` squares the condition number: float32 lost every digit of a ``w`` of 2e-4. ``Q`` is held
     constant: to first order ``w`` moves with the part of ``dJ`` inside the rows of ``J`` only, so ``sign(det)
-    cof(J Q) Qᵀ`` is its gradient, with no division, and 0 where the determinant rounds to 0.
+    cof(J Q) Qᵀ`` is its gradient, with no division, and 0 where the determinant rounds to 0. The part ``K = dJ (I -
+    Q Qᵀ)`` outside the rows adds ``|M⁻¹ K|² w / 2``, ``M = J Q``, at second order: a term whose value and gradient
+    are exactly 0 carries it, so that autodiff gives the Hessian of ``w`` away from singular configurations.
     """
     basis = torch.linalg.qr(rows.detach().mT).Q  # (B..., n, 3)
     first, second, third = (rows @ basis).unbind(-1)
@@ -213,7 +215,13 @@ def _yoshikawa(rows: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         (torch.linalg.cross(second, third), torch.linalg.cross(third, first), torch.linalg.cross(first, second)), -1
     )
     det = (first * cofactors[..., 0]).sum(-1)
-    return det.abs(), det.sign()[..., None, None] * (cofactors @ basis.mT)
+    outside = rows - rows.detach()  # exactly 0, with the derivative of rows
+    outside = outside - (outside @ basis) @ basis.mT
+    # M⁻¹ = cof(M)ᵀ / det(M); the floor keeps 0 / 0 out where the determinant rounds to 0.
+    curvature = (cofactors.detach().mT @ outside).square().sum((-2, -1)) / det.detach().abs().clamp_min(
+        torch.finfo(det.dtype).tiny
+    )
+    return det.abs() + curvature / 2, det.sign()[..., None, None] * (cofactors @ basis.mT)
 
 
 def manipulability(
