@@ -20,7 +20,8 @@ import torch
 
 from ..collision import RobotSpheres, self_distances
 from ..exceptions import ArgumentError, ShapeError
-from ..kinematics import KinematicState, point_jacobian
+from ..kinematics import KinematicState
+from ..kinematics.jacobians import point_jacobian_of_ids
 from ..optim import TermFn
 from .robot import hinge_band, smooth_hinge, smooth_hinge_slope
 
@@ -51,7 +52,6 @@ def sphere_clearance(
     """
     if closest is not None and closest < 1:
         raise ArgumentError(f"closest must be at least 1, got {closest}")
-    frames = spheres.frame_ids.tolist()  # bench-ok: once per term; point_jacobian takes frame ids as ints
     band = hinge_band(torch.tensor(max(margin, 0.0), dtype=spheres.radii.dtype, device=spheres.radii.device))
 
     def kept(distance: torch.Tensor) -> torch.Tensor | None:
@@ -80,7 +80,7 @@ def sphere_clearance(
             seeds = torch.eye(count, dtype=distance.dtype, device=distance.device)
             seeds = seeds.reshape(count, *(1,) * (distance.dim() - 1), count).expand(count, *distance.shape)
             gradient = torch.func.vmap(pull)(seeds)[0].movedim(0, -2)  # (B..., S, K, 3)
-        points = point_jacobian(kinematics.model, kinematics, frames=frames, points=spheres.offsets)
+        points = point_jacobian_of_ids(kinematics.model, kinematics, spheres.frame_ids, spheres.offsets)
         rows = gradient @ points  # (B..., S, K, nv)
         if hinge:
             rows = smooth_hinge_slope(margin - distance, band)[..., None] * rows
@@ -118,7 +118,6 @@ def self_clearance(
     width = torch.as_tensor(margin, dtype=spheres.radii.dtype, device=spheres.radii.device)
     if width.shape not in ((), (pairs.shape[0],)):
         raise ShapeError(f"margin must be a number or have shape ({pairs.shape[0]},), got {tuple(width.shape)}")
-    frames = spheres.frame_ids.tolist()  # bench-ok: once per term; point_jacobian takes frame ids as ints
     band = hinge_band(width.clamp_min(0.0))
     shared = width.dim() == 0  # one margin for every pair
     keep = pairs.shape[0] if closest is None else min(closest, pairs.shape[0])
@@ -154,7 +153,7 @@ def self_clearance(
             first, second = first[index], second[index]  # (B..., keep)
         first, second = first.expand(distance.shape), second.expand(distance.shape)
         centers = spheres.centers(kinematics)  # (B..., S, 3)
-        points = point_jacobian(kinematics.model, kinematics, frames=frames, points=spheres.offsets)
+        points = point_jacobian_of_ids(kinematics.model, kinematics, spheres.frame_ids, spheres.offsets)
         batch = centers.shape[:-2]
 
         def gather(table: torch.Tensor, rows: torch.Tensor) -> torch.Tensor:

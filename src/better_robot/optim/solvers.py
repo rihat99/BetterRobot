@@ -576,7 +576,10 @@ def _program(
     if bounds is not None:
         low, high = bounds if box == 1.0 else (box * bounds[0], box * bounds[1])
         if step is not None:
-            limit = torch.as_tensor(step, dtype=low.dtype, device=low.device)
+            # a number clamps as a scalar: a tensor built from it is a host-to-device copy that waits for the device
+            limit = (
+                torch.as_tensor(step, dtype=low.dtype, device=low.device) if isinstance(step, torch.Tensor) else step
+            )
             # both sides inside ±step, so a box that ``step`` cannot reach still has lower <= upper
             low, high = torch.clamp(low, -limit, limit), torch.clamp(high, -limit, limit)
         identity = torch.eye(low.shape[-1], dtype=low.dtype, device=low.device)

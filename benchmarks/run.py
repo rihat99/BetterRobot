@@ -213,8 +213,7 @@ def constrained_ik_case(device: torch.device, *, track: bool = False) -> Case:
     def to_obstacle(centers: torch.Tensor, radii: torch.Tensor) -> torch.Tensor:
         return (centers - centre).norm(dim=-1) - radii - 0.10
 
-    # Built outside the measured call: a clearance term reads its frame ids back to the host once, which costs an
-    # `aten::to` on CUDA and none on CPU, and the release tier checks both devices against one threshold.
+    # Built outside the measured call: a caller builds its terms once and evaluates them at every step.
     avoid = br.terms.sphere_clearance(spheres, to_obstacle, margin=0.02, hinge=False)
     apart = br.terms.self_clearance(spheres, pairs=pairs, margin=0.02, hinge=False, closest=8)
 
