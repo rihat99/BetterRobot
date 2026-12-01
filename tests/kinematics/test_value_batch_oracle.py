@@ -25,6 +25,8 @@ from better_robot.kinematics import (
 from better_robot.model import JointRevolute
 from tests.support.value_batch import assert_value_batched_matches_loop
 
+_REFERENCES = ("world", "local_world_aligned", "local")
+
 
 def _pose(x: float = 0.0, y: float = 0.0) -> torch.Tensor:
     return torch.tensor([x, y, 0.0, 0.0, 0.0, 0.0, 1.0])
@@ -136,6 +138,42 @@ def test_time_variations_broadcast_v_against_the_state_batch() -> None:
 
     assert_value_batched_matches_loop(
         lambda: variations(forward_kinematics(model, q), v), loop_call, execution_batch_shape=(3, 2), rtol=0.0, atol=0.0
+    )
+
+
+def test_v_and_points_with_more_batch_axes_than_the_state_broadcast() -> None:
+    """``v: (2, 4, nv)`` and ``points: (2, 4, K, 3)`` against a state of batch ``(4,)``: an input with more batch axes
+    than the state broadcasts like one with as many (``torch.linalg.cross`` itself refuses a missing axis); every
+    index equals the scalar loop."""
+    model = _model()
+    generator = torch.Generator().manual_seed(2)
+    q = torch.rand(4, model.nq, generator=generator, dtype=torch.float64) - 0.5
+    v = torch.randn(2, 4, model.nv, generator=generator, dtype=torch.float64)
+    points = torch.randn(2, 4, 2, 3, generator=generator, dtype=torch.float64)
+
+    def outputs(state, v: torch.Tensor, points: torch.Tensor) -> tuple[torch.Tensor, ...]:
+        return (
+            point_jacobian(model, state, frames=["tip", "link"], points=points),
+            *(
+                frame_jacobian_time_variation(model, state, v=v, frame="tip", reference=reference)
+                for reference in _REFERENCES
+            ),
+            *(
+                joint_jacobian_time_variation(model, state, v=v, joint="elbow", reference=reference)
+                for reference in _REFERENCES
+            ),
+        )
+
+    def loop_call(index: tuple[int, ...]):
+        outer, row = index
+        return outputs(forward_kinematics(model, q[row]), v[outer, row], points[outer, row])
+
+    assert_value_batched_matches_loop(
+        lambda: outputs(forward_kinematics(model, q), v, points),
+        loop_call,
+        execution_batch_shape=(2, 4),
+        rtol=0.0,
+        atol=0.0,
     )
 
 

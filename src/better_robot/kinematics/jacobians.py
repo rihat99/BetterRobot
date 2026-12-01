@@ -75,7 +75,7 @@ def point_jacobian(
     world = world[..., [owners.index(joint) for joint in joints], :, :]
     transform = state.frame_transforms[..., frame_ids, :, :]  # (B..., K, 3, 4)
     position = (transform[..., :3] @ points.unsqueeze(-1)).squeeze(-1) + transform[..., 3]
-    return world[..., :3, :] - torch.linalg.cross(position.unsqueeze(-1), world[..., 3:, :], dim=-2)
+    return world[..., :3, :] - _cross(position.unsqueeze(-1), world[..., 3:, :], dim=-2)
 
 
 def frame_jacobian_time_variation(
@@ -133,6 +133,13 @@ def _check_broadcast(name: str, batch: tuple[int, ...], state: KinematicState) -
         ) from error
 
 
+def _cross(a: torch.Tensor, b: torch.Tensor, dim: int = -1) -> torch.Tensor:
+    """``torch.linalg.cross`` of operands whose batches broadcast; it broadcasts sizes but not a missing axis."""
+    if a.dim() != b.dim():  # bench-ok: a rank is static, so torch.compile traces one branch per graph
+        a, b = torch.broadcast_tensors(a, b)
+    return torch.linalg.cross(a, b, dim=dim)
+
+
 def _world_jacobian(model: Model, state: KinematicState, joint: int) -> torch.Tensor:
     """World Jacobian of ``joint``, ``(B..., 6, nv)``: the shared column table masked by its support and reduced."""
     plan = jacobian_plan(model, dtype=state.q.dtype, device=state.q.device)
@@ -150,8 +157,8 @@ def _world_time_variation(
     # Each full-width column drifts with its owner's twist: ad([u; w]) = [[ŵ, û], [0, ŵ]], one cross per block.
     owner = velocities.index_select(-2, plan.column_owner)  # (B..., nv_full, 6)
     column = columns.transpose(-1, -2)  # (B..., nv_full, 6)
-    linear = torch.linalg.cross(owner[..., 3:], column[..., :3]) + torch.linalg.cross(owner[..., :3], column[..., 3:])
-    angular = torch.linalg.cross(owner[..., 3:], column[..., 3:])
+    linear = _cross(owner[..., 3:], column[..., :3]) + _cross(owner[..., :3], column[..., 3:])
+    angular = _cross(owner[..., 3:], column[..., 3:])
     variation = torch.cat((linear, angular), dim=-1).transpose(-1, -2)  # (B..., 6, nv_full)
     return jacobians[..., joint, :, :], reduced_columns(model, variation * plan.support_mask[joint])
 
@@ -161,9 +168,7 @@ def _express(world: torch.Tensor, translation: torch.Tensor, rotation: torch.Ten
     if reference == "world":
         return world
     angular = world[..., 3:, :]
-    aligned = torch.cat(
-        (world[..., :3, :] - torch.linalg.cross(translation.unsqueeze(-1), angular, dim=-2), angular), dim=-2
-    )
+    aligned = torch.cat((world[..., :3, :] - _cross(translation.unsqueeze(-1), angular, dim=-2), angular), dim=-2)
     if reference == "local_world_aligned":
         return aligned
     if reference == "local":
@@ -187,11 +192,11 @@ def _express_time_variation(
     if reference == "local_world_aligned":
         # The basis point moves with the frame origin, so its world velocity enters the linear rows; without this
         # term (a static translation of J̇) the error is order one, not roundoff.
-        point_velocity = velocity[..., :3] + torch.linalg.cross(velocity[..., 3:], translation)
+        point_velocity = velocity[..., :3] + _cross(velocity[..., 3:], translation)
         linear = (
             variation[..., :3, :]
-            - torch.linalg.cross(translation.unsqueeze(-1), variation[..., 3:, :], dim=-2)
-            - torch.linalg.cross(point_velocity.unsqueeze(-1), jacobian[..., 3:, :], dim=-2)
+            - _cross(translation.unsqueeze(-1), variation[..., 3:, :], dim=-2)
+            - _cross(point_velocity.unsqueeze(-1), jacobian[..., 3:, :], dim=-2)
         )
         return torch.cat((linear, variation[..., 3:, :]), dim=-2)
     if reference == "local":
@@ -201,9 +206,8 @@ def _express_time_variation(
         linear_twist, angular_twist = twist[..., :3, :], twist[..., 3:, :]
         correction = torch.cat(
             (
-                torch.linalg.cross(angular_twist, local[..., :3, :], dim=-2)
-                + torch.linalg.cross(linear_twist, local[..., 3:, :], dim=-2),
-                torch.linalg.cross(angular_twist, local[..., 3:, :], dim=-2),
+                _cross(angular_twist, local[..., :3, :], dim=-2) + _cross(linear_twist, local[..., 3:, :], dim=-2),
+                _cross(angular_twist, local[..., 3:, :], dim=-2),
             ),
             dim=-2,
         )
