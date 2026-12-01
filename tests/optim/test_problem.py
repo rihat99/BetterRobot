@@ -663,6 +663,18 @@ def test_solvers_accept_an_empty_batch(solver):
     assert result.x["x"].shape == (0, 2) and result.loss.shape == (0,)
 
 
+@pytest.mark.parametrize("shared", [False, True])
+def test_windowed_problem_accepts_an_empty_batch(shared):
+    """The time-local Jacobian left a size to infer from a batch of 0 and raised a raw RuntimeError at linearize."""
+    variables = {"path": torch.zeros(0, 7, 3)} | ({"scale": torch.zeros(0, 4)} if shared else {})
+    problem = optim.Problem(variables, time=("path",))
+    problem.residual("accel", lambda path: path[:, 2:] - 2 * path[:, 1:-1] + path[:, :-2], window=3)
+    if shared:  # columns every row reads: the arrow normal equations
+        problem.residual("scaled", lambda path, scale: (path[:, 1:] - path[:, :-1]) * scale[:, None, :3], window=2)
+    result = optim.solve(problem, optim.LevenbergMarquardt(), iterations=2)
+    assert result.x["path"].shape == (0, 7, 3) and result.loss.shape == (0,)
+
+
 def test_scalar_term_that_reads_only_data_linearizes():
     # A constant scalar term adds to the loss but not to the gradient; linearize must not raise on it.
     problem = optim.Problem({"x": torch.zeros(2, 3)}, data={"a": torch.ones(2, 3)})

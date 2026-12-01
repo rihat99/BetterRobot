@@ -370,7 +370,7 @@ def _windowed_pieces(
     (gradients,) = torch.autograd.grad(
         rows_by_knot, delta, seeds.flatten(0, 1), is_grads_batched=True, retain_graph=True
     )
-    gradients = gradients.view(window, width, batch, -1)
+    gradients = gradients.view(window, width, batch, delta.shape[-1])  # no -1: a batch of 0 leaves it ambiguous
     pieces = []
     read_variables = depends(problem, term.reads)
     slices = problem.slices()
@@ -394,7 +394,7 @@ def _windowed_pieces(
     for name in sorted(read_variables & set(problem.time)):
         span = slices[name]
         knots = problem.variables[name].shape[1]
-        by_knot = gradients[..., span].reshape(window, width, batch, knots, -1)
+        by_knot = gradients[..., span].reshape(window, width, batch, knots, (span.stop - span.start) // knots)
         for offset in range(window):
             knot = torch.arange(rows, device=delta.device) + offset
             block = by_knot[color, :, :, knot]  # (T_out, m, B, n)
