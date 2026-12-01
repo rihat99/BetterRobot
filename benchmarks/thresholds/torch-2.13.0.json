@@ -137,7 +137,7 @@
    "loadavg": "15.18 42.94 47.41 9/16975 3311974",
    "success_fraction": 0.921875,
    "worst_position_error_m": 0.0707888975739479,
-   "ops": 30373,
+   "ops": 30321,
    "host_syncs": 0,
    "graph_breaks": 5,
    "recompiles": 11
@@ -148,7 +148,7 @@
    "loadavg": "13.34 40.73 46.59 7/17142 3313110",
    "success_fraction": 0.46875,
    "worst_violation_m": 8.168444037437439e-05,
-   "ops": 31372,
+   "ops": 31350,
    "host_syncs": 0,
    "graph_breaks": 3,
    "recompiles": 11
@@ -159,7 +159,7 @@
    "loadavg": "10.77 36.20 44.78 8/17074 3317429",
    "success_fraction": 0.0,
    "worst_violation_m": 0.01577683538198471,
-   "ops": 29324,
+   "ops": 29304,
    "host_syncs": 0,
    "graph_breaks": 0,
    "recompiles": 3
