@@ -132,7 +132,7 @@ def test_frame_jacobian_batched_matches_pinocchio(
         np.testing.assert_allclose(
             J_br[batch_index],
             J_pin,
-            atol=2e-6,
-            rtol=1e-5,
+            atol=1e-12,
+            rtol=1e-10,
             err_msg=f"batch {batch_index}, reference {reference}",
         )
