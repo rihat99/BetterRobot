@@ -219,3 +219,7 @@ def test_a_quaternion_off_unit_norm_fails_and_a_non_finite_one_passes() -> None:
     with pytest.raises(AssertionError, match="joint_placements: a quaternion is 0.1 from unit norm"):
         check_unit_quaternions(poses * 1.1, name="joint_placements")
     check_unit_quaternions(torch.full((2, 7), torch.nan, dtype=torch.float64), name="joint_placements")
+    check_unit_quaternions(torch.full((2, 7), torch.inf, dtype=torch.float64), name="joint_placements")
+    infinite = torch.cat((poses[:1], torch.full((1, 7), torch.inf, dtype=torch.float64), poses[:1] * 1.1))
+    with pytest.raises(AssertionError, match="a quaternion is 0.1 from unit norm"):  # the finite poses are still read
+        check_unit_quaternions(infinite, name="joint_placements")
