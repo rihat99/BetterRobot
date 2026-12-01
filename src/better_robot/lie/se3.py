@@ -187,8 +187,7 @@ def from_axis_angle(axis: torch.Tensor, angle: torch.Tensor) -> torch.Tensor:
 def from_axis_angle_raw(axis: torch.Tensor, angle: torch.Tensor) -> torch.Tensor:
     """`from_axis_angle` without input checks, for checked inputs: ``angle: (...) → (..., 7)``."""
     q = so3.from_axis_angle_raw(axis, angle)
-    zeros = torch.zeros(*angle.shape, 3, device=angle.device, dtype=angle.dtype)
-    return torch.cat([zeros, q], dim=-1)
+    return torch.cat([q.new_zeros(*q.shape[:-1], 3), q], dim=-1)
 
 
 def from_translation(translation: torch.Tensor) -> torch.Tensor:

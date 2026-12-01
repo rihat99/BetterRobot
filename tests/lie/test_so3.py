@@ -81,6 +81,18 @@ def test_log_and_its_jacobian_match_the_closed_form_at_small_angles(theta, scale
     torch.testing.assert_close(torch.func.jacrev(so3.log)(q), expected_jacobian, atol=4e-15, rtol=0.0)
 
 
+@pytest.mark.parametrize(("axis_batch", "angle_batch"), [((4,), ()), ((4,), (1,)), ((2, 4), (4,)), ((), (4,))])
+def test_from_axis_angle_broadcasts_axis_and_angle(axis_batch, angle_batch):
+    """The batch axes of ``axis`` and ``angle`` broadcast together; with more axis axes than angle axes it raised.
+    Oracle: ``[sin(a/2) n, cos(a/2)]`` written out by hand."""
+    generator = torch.Generator().manual_seed(0)
+    axis = torch.nn.functional.normalize(torch.randn(*axis_batch, 3, generator=generator, dtype=torch.float64), dim=-1)
+    angle = torch.rand(angle_batch, generator=generator, dtype=torch.float64) * 3.0
+    half = (angle / 2).expand(torch.broadcast_shapes(axis_batch, angle_batch)).unsqueeze(-1)
+    expected = torch.cat([torch.sin(half) * axis, torch.cos(half)], dim=-1)
+    torch.testing.assert_close(so3.from_axis_angle(axis, angle), expected, atol=1e-15, rtol=0.0)
+
+
 def test_normalize():
     """normalize returns a unit quaternion."""
     q_norm = so3.normalize(torch.tensor([0.0, 0.0, 0.0, 2.0]))

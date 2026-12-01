@@ -266,7 +266,7 @@ def from_axis_angle_raw(axis: torch.Tensor, angle: torch.Tensor) -> torch.Tensor
     sin_h = torch.sin(half)
     cos_h = torch.cos(half)
     qxyz = sin_h.unsqueeze(-1) * axis
-    qw = cos_h.unsqueeze(-1)
+    qw = cos_h.unsqueeze(-1).expand(*qxyz.shape[:-1], 1)  # the batch of axis and angle together
     return torch.cat([qxyz, qw], dim=-1)
 
 

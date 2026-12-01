@@ -78,3 +78,16 @@ def test_normalize():
     """normalize projects the quaternion part onto the unit sphere."""
     T = torch.tensor([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0])
     torch.testing.assert_close(se3.normalize(T)[3:].norm(), torch.tensor(1.0))
+
+
+@pytest.mark.parametrize(("axis_batch", "angle_batch"), [((4,), ()), ((4,), (1,)), ((2, 4), (4,)), ((), (4,))])
+def test_from_axis_angle_broadcasts_axis_and_angle(axis_batch, angle_batch):
+    """The batch axes of ``axis`` and ``angle`` broadcast together; with more axis axes than angle axes it raised.
+    Oracle: ``[0, 0, 0, sin(a/2) n, cos(a/2)]`` written out by hand."""
+    generator = torch.Generator().manual_seed(0)
+    axis = torch.nn.functional.normalize(torch.randn(*axis_batch, 3, generator=generator, dtype=torch.float64), dim=-1)
+    angle = torch.rand(angle_batch, generator=generator, dtype=torch.float64) * 3.0
+    batch = torch.broadcast_shapes(axis_batch, angle_batch)
+    half = (angle / 2).expand(batch).unsqueeze(-1)
+    expected = torch.cat([torch.zeros(*batch, 3, dtype=torch.float64), torch.sin(half) * axis, torch.cos(half)], dim=-1)
+    torch.testing.assert_close(se3.from_axis_angle(axis, angle), expected, atol=1e-15, rtol=0.0)
