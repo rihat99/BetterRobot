@@ -115,6 +115,32 @@ def test_slerp_t_broadcast():
     assert torch.allclose(out[-1].abs(), q2[-1].abs(), atol=1e-5)
 
 
+def _z_rotation(angle: torch.Tensor) -> torch.Tensor:
+    """``(..., 4)`` quaternions of the rotations by ``angle (...)`` about z, written out by hand."""
+    zero = torch.zeros_like(angle)
+    return torch.stack([zero, zero, torch.sin(angle / 2), torch.cos(angle / 2)], dim=-1)
+
+
+@pytest.mark.parametrize("count", [4, 5])
+def test_slerp_of_one_pair_at_many_fractions(count):
+    """``t (n,)`` with unbatched quaternions gives ``(n, 4)``. ``t`` was unsqueezed up to the rank of ``q1``: the
+    result was ``(4,)`` for ``n = 4`` and ``n = 5`` raised. Oracle: about a fixed axis slerp turns by ``t`` times the
+    angle."""
+    angle = torch.tensor(1.2, dtype=torch.float64)
+    t = torch.linspace(0.0, 1.0, count, dtype=torch.float64)
+    result = so3.slerp(so3.identity(dtype=torch.float64), _z_rotation(angle), t)
+    torch.testing.assert_close(result, _z_rotation(t * angle), atol=1e-14, rtol=0.0)
+
+
+def test_slerp_lines_t_up_with_the_last_batch_axis():
+    """``t (3,)`` against quaternions ``(3, 3, 4)`` pairs with their last batch axis, as any two batch shapes
+    broadcast; it paired with the first."""
+    angles = torch.tensor([0.3, 0.7, 1.2], dtype=torch.float64).unsqueeze(-1).expand(3, 3)  # rows differ
+    t = torch.tensor([0.0, 0.25, 1.0], dtype=torch.float64)
+    result = so3.slerp(so3.identity(dtype=torch.float64), _z_rotation(angles), t)
+    torch.testing.assert_close(result, _z_rotation(t * angles), atol=1e-14, rtol=0.0)
+
+
 def test_slerp_gradient_finite():
     """Autograd through slerp at endpoints gives finite grads."""
     q1 = so3.exp(torch.tensor([0.1, 0.2, 0.3])).requires_grad_(True)
@@ -185,6 +211,22 @@ def test_sclerp_batched(seed):
     assert out.shape == (4, 7)
     # Quaternion part stays unit-norm.
     assert torch.allclose(out[..., 3:].norm(dim=-1), torch.ones(4), atol=1e-5)
+
+
+@pytest.mark.parametrize("count", [6, 7])
+def test_sclerp_of_one_pair_at_many_fractions(count):
+    """``t (n,)`` with unbatched poses gives ``(n, 7)``; it gave ``(7,)`` for ``n = 6`` and raised for ``n = 7``.
+    Oracle: along a screw about z through the origin (turn ``phi``, advance ``h``) sclerp turns ``t phi`` and
+    advances ``t h``."""
+    phi, h = 1.2, 0.5
+    end = torch.cat(
+        [torch.tensor([0.0, 0.0, h], dtype=torch.float64), _z_rotation(torch.tensor(phi, dtype=torch.float64))]
+    )
+    t = torch.linspace(0.0, 1.0, count, dtype=torch.float64)
+    result = se3.sclerp(se3.identity(dtype=torch.float64), end, t)
+    zero = torch.zeros_like(t)
+    expected = torch.cat([torch.stack([zero, zero, t * h], dim=-1), _z_rotation(t * phi)], dim=-1)
+    torch.testing.assert_close(result, expected, atol=1e-14, rtol=0.0)
 
 
 def test_sclerp_vs_decoupled():

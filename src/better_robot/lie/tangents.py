@@ -126,14 +126,15 @@ def right_jacobian_so3(omega: torch.Tensor) -> torch.Tensor:
 
 def right_jacobian_so3_raw(omega: torch.Tensor) -> torch.Tensor:
     """`right_jacobian_so3` without input checks, for checked inputs: ``(..., 3) → (..., 3, 3)``."""
-    theta2 = (omega * omega).sum(dim=-1)  # (...)
+    # keepdim: under torch.func.jacfwd the tangent of a 0-dim theta2 of an unbatched float32 omega comes out float64.
+    theta2 = (omega * omega).sum(dim=-1, keepdim=True)  # (..., 1)
     A, B = _so3_jac_coefficients(theta2)
     H = hat_so3_raw(omega)  # (..., 3, 3)
     H2 = H @ H  # (..., 3, 3)
     *batch, _, _ = H.shape
     I3 = torch.eye(3, dtype=omega.dtype, device=omega.device).expand(*batch, 3, 3)
-    A = A[..., None, None]
-    B = B[..., None, None]
+    A = A[..., None]
+    B = B[..., None]
     return I3 - A * H + B * H2
 
 
@@ -149,7 +150,7 @@ def right_jacobian_inverse_so3(omega: torch.Tensor) -> torch.Tensor:
 
 def right_jacobian_inverse_so3_raw(omega: torch.Tensor) -> torch.Tensor:
     """`right_jacobian_inverse_so3` without input checks, for checked inputs: ``(..., 3) → (..., 3, 3)``."""
-    theta2 = (omega * omega).sum(dim=-1)
+    theta2 = (omega * omega).sum(dim=-1, keepdim=True)  # keepdim: see right_jacobian_so3_raw
     use_taylor = theta2 < _taylor_theta2(omega.dtype)
     theta2_safe = torch.where(use_taylor, torch.ones_like(theta2), theta2)
     theta = theta2_safe.sqrt()
@@ -165,7 +166,7 @@ def right_jacobian_inverse_so3_raw(omega: torch.Tensor) -> torch.Tensor:
     H2 = H @ H
     *batch, _, _ = H.shape
     I3 = torch.eye(3, dtype=omega.dtype, device=omega.device).expand(*batch, 3, 3)
-    C = C[..., None, None]
+    C = C[..., None]
     return I3 + 0.5 * H + C * H2
 
 
@@ -194,7 +195,7 @@ def _se3_coupling_block(v: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
     every rotation angle; a four-term Taylor series replaces the coefficients
     below ``θ = 0.2`` where the closed forms cancel.
     """
-    theta2 = (w * w).sum(dim=-1)
+    theta2 = (w * w).sum(dim=-1, keepdim=True)  # keepdim: see right_jacobian_so3_raw
     use_taylor = theta2 < 0.04
     theta2_safe = torch.where(use_taylor, torch.ones_like(theta2), theta2)
     theta = theta2_safe.sqrt()
@@ -208,9 +209,9 @@ def _se3_coupling_block(v: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
     c1_taylor = 1.0 / 6.0 - theta2 * (1.0 / 120.0 - theta2 * (1.0 / 5040.0 - theta2 / 362880.0))
     c2_taylor = 1.0 / 24.0 - theta2 * (1.0 / 720.0 - theta2 * (1.0 / 40320.0 - theta2 / 3628800.0))
     c3_taylor = 1.0 / 120.0 - theta2 * (1.0 / 2520.0 - theta2 * (1.0 / 120960.0 - theta2 / 9979200.0))
-    c1 = torch.where(use_taylor, c1_taylor, c1_full)[..., None, None]
-    c2 = torch.where(use_taylor, c2_taylor, c2_full)[..., None, None]
-    c3 = torch.where(use_taylor, c3_taylor, c3_full)[..., None, None]
+    c1 = torch.where(use_taylor, c1_taylor, c1_full)[..., None]
+    c2 = torch.where(use_taylor, c2_taylor, c2_full)[..., None]
+    c3 = torch.where(use_taylor, c3_taylor, c3_full)[..., None]
 
     V = hat_so3_raw(v)
     W = hat_so3_raw(w)

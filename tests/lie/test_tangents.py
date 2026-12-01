@@ -200,3 +200,24 @@ def test_right_jacobian_inverse_so3_beyond_pi(theta):
     omega = _xi_with_angle(theta)[:, 3:]
     product = tangents.right_jacobian_so3(omega) @ tangents.right_jacobian_inverse_so3(omega)
     torch.testing.assert_close(product, torch.eye(3, dtype=torch.float64).expand_as(product), atol=1e-10, rtol=0.0)
+
+
+@pytest.mark.parametrize(
+    "fn",
+    [
+        tangents.right_jacobian_so3,
+        tangents.right_jacobian_inverse_so3,
+        tangents.left_jacobian_so3,
+        tangents.right_jacobian_se3,
+        tangents.right_jacobian_inverse_se3,
+        tangents.left_jacobian_se3,
+    ],
+)
+def test_forward_mode_jacobian_of_an_unbatched_float32_tangent(fn):
+    """``torch.func.jacfwd`` on one float32 tangent stays float32 and equals ``jacrev``; the 0-dim theta² of an
+    unbatched input got a float64 tangent, which turned the result float64 or raised in a matmul."""
+    xi = _randn(0, 6, scale=0.4)
+    x = xi if "se3" in fn.__name__ else xi[3:]
+    forward = torch.func.jacfwd(fn)(x)
+    assert forward.dtype == torch.float32
+    torch.testing.assert_close(forward, torch.func.jacrev(fn)(x), atol=1e-6, rtol=0.0)

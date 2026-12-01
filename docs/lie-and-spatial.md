@@ -39,6 +39,8 @@ tensor([1.0000, 1.0000, 0.0000])
 ## Exp and log
 
 `exp` turns a twist into a pose; `log` gives the twist back. Both take a batch.
+`log` reads a quaternion of norm 0.25 or more as the rotation of `q / |q|`, and the zero quaternion (a padded or
+zeroed entry) as no rotation.
 
 ```python
 twists = 0.3 * torch.randn(5, 6)

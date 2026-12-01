@@ -61,7 +61,10 @@ def inverse_raw(t: torch.Tensor) -> torch.Tensor:
 
 
 def log(t: torch.Tensor) -> torch.Tensor:
-    """SE3 → se3 tangent. ``(..., 7) → (..., 6)``."""
+    """SE3 → se3 tangent. ``(..., 7) → (..., 6)``.
+
+    The quaternion is read as in ``so3.log``: a norm ``r >= 0.25`` as ``q / r``, the zero quaternion as no rotation.
+    """
     check_tensor("t", t, shape=(7,))
     return log_raw(t)
 
@@ -187,8 +190,7 @@ def from_axis_angle(axis: torch.Tensor, angle: torch.Tensor) -> torch.Tensor:
 def from_axis_angle_raw(axis: torch.Tensor, angle: torch.Tensor) -> torch.Tensor:
     """`from_axis_angle` without input checks, for checked inputs: ``angle: (...) → (..., 7)``."""
     q = so3.from_axis_angle_raw(axis, angle)
-    zeros = torch.zeros(*angle.shape, 3, device=angle.device, dtype=angle.dtype)
-    return torch.cat([zeros, q], dim=-1)
+    return torch.cat([q.new_zeros(*q.shape[:-1], 3), q], dim=-1)
 
 
 def from_translation(translation: torch.Tensor) -> torch.Tensor:
@@ -233,9 +235,7 @@ def sclerp(
     if isinstance(t, torch.Tensor):
         tensors["t"] = (t, ())
     check_tensors(**tensors)
-    t = torch.as_tensor(t, dtype=T1.dtype, device=T1.device)
-    while t.dim() < T1.dim():
-        t = t.unsqueeze(-1)
+    t = torch.as_tensor(t, dtype=T1.dtype, device=T1.device).unsqueeze(-1)  # (..., 1): t has no event axis
 
     xi = log_raw(compose_raw(inverse_raw(T1), T2))
     return compose_raw(T1, exp_raw(t * xi))

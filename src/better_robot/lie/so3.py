@@ -114,7 +114,11 @@ def inverse_raw(q: torch.Tensor) -> torch.Tensor:
 
 
 def log(q: torch.Tensor) -> torch.Tensor:
-    """SO3 → so3 tangent. ``(..., 4) → (..., 3)``."""
+    """SO3 → so3 tangent. ``(..., 4) → (..., 3)``.
+
+    A ``q`` of norm ``r >= 0.25`` gives the log of ``q / r`` to rounding (below, the series branch widens and loses
+    accuracy: float64 relative error 6e-11 at ``r = 0.01``). The zero quaternion gives zero.
+    """
     check_tensor("q", q, shape=(4,))
     return log_raw(q)
 
@@ -129,9 +133,13 @@ def log_raw(q: torch.Tensor) -> torch.Tensor:
     sin_half2_safe = torch.where(use_taylor, torch.ones_like(sin_half2), sin_half2)
     sin_half = sin_half2_safe.sqrt()
 
-    theta = 2.0 * torch.atan2(sin_half, qw.clamp(min=-1.0, max=1.0))
-    factor_full = theta / sin_half.clamp(min=1e-30)
-    factor_taylor = 2.0 + sin_half2 * (2.0 / 3.0)
+    theta = 2.0 * torch.atan2(sin_half, qw)
+    factor_full = theta / sin_half
+    # The full branch is 2 atan(s / qw) / s with s = |qxyz|; its series in s / qw is 2 / (qw + s² / (3 qw)) up to
+    # O((s / qw)⁴). Both formulas are unchanged when q is scaled, so the branches agree in value and in each partial
+    # derivative at the cutoff, also for a q of norm not exactly 1. The clamp keeps the zero quaternion (padding, a
+    # zeroed buffer) at a zero log with a finite gradient; it changes no q of squared norm above 1e-30.
+    factor_taylor = 6.0 * qw / torch.addcmul(sin_half2, qw, qw, value=3.0).clamp(min=1e-30)
     factor = torch.where(use_taylor, factor_taylor, factor_full)
     return factor * qxyz
 
@@ -263,7 +271,7 @@ def from_axis_angle_raw(axis: torch.Tensor, angle: torch.Tensor) -> torch.Tensor
     sin_h = torch.sin(half)
     cos_h = torch.cos(half)
     qxyz = sin_h.unsqueeze(-1) * axis
-    qw = cos_h.unsqueeze(-1)
+    qw = cos_h.unsqueeze(-1).expand(*qxyz.shape[:-1], 1)  # the batch of axis and angle together
     return torch.cat([qxyz, qw], dim=-1)
 
 
@@ -295,9 +303,7 @@ def slerp(
     if isinstance(t, torch.Tensor):
         tensors["t"] = (t, ())
     check_tensors(**tensors)
-    t = torch.as_tensor(t, dtype=q1.dtype, device=q1.device)
-    while t.dim() < q1.dim():
-        t = t.unsqueeze(-1)
+    t = torch.as_tensor(t, dtype=q1.dtype, device=q1.device).unsqueeze(-1)  # (..., 1): t has no event axis
 
     dot = (q1 * q2).sum(dim=-1, keepdim=True)
     q2 = torch.where(dot < 0, -q2, q2)
