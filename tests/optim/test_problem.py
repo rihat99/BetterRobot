@@ -487,6 +487,21 @@ def test_augmented_lagrangian_reaches_the_constrained_optimum():
     torch.testing.assert_close(result.loss, 0.5 * (expected - a).square().sum(-1), atol=1e-7, rtol=0.0)
 
 
+def test_augmented_lagrangian_holds_terms_that_return_value_and_info():
+    """Constraint terms that return ``(value, info)``, as any term may: the shifted term added its shift to the tuple
+    and raised ``TypeError``."""
+    a = torch.tensor([[0.9, 0.5, 0.2]], dtype=torch.float64)
+    problem = optim.Problem({"x": torch.zeros(1, 3, dtype=torch.float64)}, data={"a": a})
+    problem.residual("fit", lambda x, a: x - a)
+    problem.residual("total", lambda x: (x.sum(-1, keepdim=True) - 1.0, {"rows": 1}))
+    problem.residual("cap", lambda x: (x[:, :1] - 0.2, {"rows": 1}))
+    result = optim.solve_constrained(
+        problem, optim.LevenbergMarquardt(), equalities=("total",), inequalities=("cap",), outer=20, tolerance=1e-9
+    )
+    # The cap is active (x0 = 0.2) and the other two share the remaining 0.8 equally above their targets.
+    torch.testing.assert_close(result.x["x"], torch.tensor([[0.2, 0.55, 0.25]], dtype=torch.float64), atol=1e-7, rtol=0)
+
+
 def test_shared_columns_through_a_once_differentiable_op_fail_loudly():
     class Once(torch.autograd.Function):
         @staticmethod
