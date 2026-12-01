@@ -225,7 +225,8 @@ def parse_urdf(path: str | Path) -> IRModel:
     bodies = [_body(link) for link in robot.links]
     shapes = [shape for link in robot.links for shape in _shapes(link, materials, path)]
     links = {link.name for link in robot.links}
-    # yourdfpy fills a missing <axis> with x, so whether a joint wrote one is read from the document.
-    written = {element.get("name") for element in document.getroot().iter("joint") if element.find("axis") is not None}
+    # yourdfpy fills a missing <axis> with x, so whether a joint wrote one is read from the document's <robot>
+    # children, the joints yourdfpy reads.
+    written = {joint.get("name") for joint in document.getroot().findall("joint") if joint.find("axis") is not None}
     joints = [_joint(joint, links, path, axis_written=joint.name in written) for joint in robot.joints]
     return IRModel(name=robot.name, bodies=bodies, joints=joints, shapes=shapes)

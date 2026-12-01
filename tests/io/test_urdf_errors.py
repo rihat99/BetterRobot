@@ -68,6 +68,9 @@ def test_a_planar_axis_other_than_z_names_file_and_joint(tmp_path: Path, axis: s
         parse_urdf(path)
     for written in ('<axis xyz="0 0 2"/>', ""):
         parse_urdf(_write(tmp_path, TWO_LINKS.format(joint=joint.format(axis=written))))
+    # A <joint> nested in another element (a Gazebo extension) is not a URDF joint: its <axis> is not the planar one's.
+    gazebo = '<gazebo><joint name="j"><axis xyz="1 0 0"/></joint></gazebo>'
+    parse_urdf(_write(tmp_path, TWO_LINKS.format(joint=joint.format(axis="") + gazebo)))
 
 
 def test_unsupported_shape_names_file_and_tag(tmp_path: Path) -> None:
