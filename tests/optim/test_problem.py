@@ -455,13 +455,19 @@ def test_solve_layer_gives_a_problem_whose_factorization_fails_no_nan_gradient(l
     Oracle, by hand: dense ``t x = 1`` gives ``x = 1/t`` and the loss ``Σ 1/t``; banded and arrow hold three knots at
     ``1/t`` (the anchor keeps the offset at 0); schur has ``offset = 0.5/t`` and three knots at ``1 - 0.5/t``. So the
     gradient of problem 1 is ``factor / t²``. ``damping=0`` leaves only the solve's floor (1e-9 of the unit diagonal),
-    which the Schur complement amplifies to about 2e-7 of the gradient; rtol 1e-6, float64."""
+    which the Schur complement amplifies to about 2e-7 of the gradient; rtol 1e-6, float64. Problem 0 leaks nothing
+    into problem 1: its gradient equals that of problem 1 solved alone, atol 1e-12."""
     t = torch.tensor([[float("nan"), 0.5], [0.3, -0.2]], dtype=torch.float64, requires_grad=True)
     problem, name = _scaled_targets(layout, t)
     layer = optim.solve_layer(problem, optim.LevenbergMarquardt(), iterations=50, damping=0.0)
     (grad,) = torch.autograd.grad(layer.x[name][1].sum(), t)
     assert grad[0, 1] == 0.0
     torch.testing.assert_close(grad[1], factor / t[1].detach() ** 2, rtol=1e-6, atol=0.0)
+    alone = t[1:].detach().clone().requires_grad_(True)
+    problem, _ = _scaled_targets(layout, alone)
+    layer = optim.solve_layer(problem, optim.LevenbergMarquardt(), iterations=50, damping=0.0)
+    (expected,) = torch.autograd.grad(layer.x[name].sum(), alone)
+    torch.testing.assert_close(grad[1:], expected, rtol=0.0, atol=1e-12)
 
 
 def test_solve_layer_refuses_a_scalar_term():
