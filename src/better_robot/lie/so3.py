@@ -16,8 +16,8 @@ import torch
 from .checks import check_tensor, check_tensors
 
 
-# ``1 - cos(theta)`` loses significance much earlier in fp32 than fp64.
-# These cutoffs are on theta squared, not theta.
+# Below these cutoffs on theta squared, exp and log use two-term series whose first dropped term stays below the
+# dtype's rounding. Above them the closed forms are exact in value; their second derivatives lose about eps / theta.
 _TAYLOR_THETA2_FP32 = 1e-5
 _TAYLOR_THETA2_FP64 = 1e-8
 

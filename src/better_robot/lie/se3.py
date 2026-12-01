@@ -13,8 +13,7 @@ import torch
 
 from . import so3
 from .checks import check_tensor, check_tensors
-from .so3 import _taylor_theta2
-from .tangents import hat_so3_raw, right_jacobian_so3_raw
+from .tangents import _so3_jac_inverse_coefficient, hat_so3_raw, right_jacobian_so3_raw
 
 
 def identity(
@@ -71,22 +70,10 @@ def log(t: torch.Tensor) -> torch.Tensor:
 
 def log_raw(t: torch.Tensor) -> torch.Tensor:
     """`log` without input checks, for checked inputs: ``(..., 7) → (..., 6)``."""
-    # V(w)^-1 by hand, not tangents.right_jacobian_inverse_so3_raw(-omega) (the same matrix, another algebraic form of
-    # its coefficient): under torch.compile that form moves the state of
-    # tests/terms/test_constrained_ik.py::test_a_compiled_step_equals_the_eager_one past its 1e-9 tolerance.
+    # V(w)^-1 = Jr^-1(-w) = I - W / 2 + c W², with the coefficient c of tangents.right_jacobian_inverse_so3_raw.
     t_lin = t[..., :3]
     omega = so3.log_raw(t[..., 3:7])
-    theta2 = (omega * omega).sum(dim=-1, keepdim=True)
-    use_taylor = theta2 < _taylor_theta2(t.dtype)
-    theta2_safe = torch.where(use_taylor, torch.ones_like(theta2), theta2)
-    theta = theta2_safe.sqrt()
-
-    half_theta = theta / 2.0
-    cot_half = torch.cos(half_theta) / torch.sin(half_theta).clamp(min=1e-30)
-    coeff_full = (1.0 / theta2_safe.clamp(min=1e-30)) - cot_half / (2.0 * theta.clamp(min=1e-30))
-    coeff_taylor = (1.0 / 12.0) + theta2 / 720.0
-    coeff = torch.where(use_taylor, coeff_taylor, coeff_full)
-
+    coeff = _so3_jac_inverse_coefficient((omega * omega).sum(dim=-1, keepdim=True))
     W = hat_so3_raw(omega)
     W2 = W @ W
     eye3 = torch.eye(3, dtype=t.dtype, device=t.device).expand_as(W)

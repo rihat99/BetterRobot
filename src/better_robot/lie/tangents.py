@@ -14,7 +14,11 @@ from __future__ import annotations
 import torch
 
 from .checks import check_tensor
-from .so3 import _taylor_theta2
+
+# The closed forms of the Jacobian coefficients cancel below theta = 0.2, and their derivatives more so: in float32 at
+# theta = 3e-3, (1 - cos(theta)) / theta^2 gives 0.4982 for 0.5 and its derivative 1.1 for -2.6e-4. Taylor series
+# replace them below this cutoff on theta squared.
+_SERIES_THETA2 = 0.04
 
 # ────────────────────────── hat / vee ──────────────────────────────────────
 
@@ -93,9 +97,10 @@ def _so3_jac_coefficients(theta2: torch.Tensor) -> tuple[torch.Tensor, torch.Ten
     A = (1 - cos(theta)) / theta^2
     B = (theta - sin(theta)) / theta^3
 
-    Uses Taylor expansion near theta=0 for numerical stability.
+    Taylor series below ``theta² = _SERIES_THETA2``, six terms for A and five for B; the first term each drops is
+    below 2e-17.
     """
-    use_taylor = theta2 < _taylor_theta2(theta2.dtype)
+    use_taylor = theta2 < _SERIES_THETA2
     theta2_safe = torch.where(use_taylor, torch.ones_like(theta2), theta2)
     theta = theta2_safe.sqrt()
 
@@ -105,13 +110,36 @@ def _so3_jac_coefficients(theta2: torch.Tensor) -> tuple[torch.Tensor, torch.Ten
     A_full = (1.0 - cos_t) / theta2_safe.clamp(min=1e-30)
     B_full = (theta - sin_t) / (theta * theta2_safe).clamp(min=1e-30)
 
-    # Taylor: A ≈ 1/2 - theta^2/24, B ≈ 1/6 - theta^2/120
-    A_taylor = 0.5 - theta2 / 24.0
-    B_taylor = 1.0 / 6.0 - theta2 / 120.0
+    # Taylor: A = sum_k (-theta^2)^k / (2k + 2)!, B = sum_k (-theta^2)^k / (2k + 3)!
+    A_taylor = 0.5 - theta2 * (
+        1.0 / 24.0
+        - theta2 * (1.0 / 720.0 - theta2 * (1.0 / 40320.0 - theta2 * (1.0 / 3628800.0 - theta2 / 479001600.0)))
+    )
+    B_taylor = 1.0 / 6.0 - theta2 * (
+        1.0 / 120.0 - theta2 * (1.0 / 5040.0 - theta2 * (1.0 / 362880.0 - theta2 / 39916800.0))
+    )
 
     A = torch.where(use_taylor, A_taylor, A_full)
     B = torch.where(use_taylor, B_taylor, B_full)
     return A, B
+
+
+def _so3_jac_inverse_coefficient(theta2: torch.Tensor) -> torch.Tensor:
+    """C of the inverse right Jacobian ``Jr^{-1}(phi) = I + hat(phi) / 2 + C * hat(phi)^2``. ``(...) → (...)``.
+
+    C = 1 / theta^2 - cot(theta / 2) / (2 theta); a five-term Taylor series below ``theta² = _SERIES_THETA2``, whose
+    first dropped term is below 6e-17.
+    """
+    use_taylor = theta2 < _SERIES_THETA2
+    theta2_safe = torch.where(use_taylor, torch.ones_like(theta2), theta2)
+    half = 0.5 * theta2_safe.sqrt()
+    # theta^2 C = 1 - (theta / 2) cot(theta / 2): finite and sign-correct for every theta below 2 pi.
+    C_full = (1.0 - half / torch.tan(half)) / theta2_safe
+    # Taylor: 1/12 + theta^2/720 + theta^4/30240 + theta^6/1209600 + theta^8/47900160 (Bernoulli numbers)
+    C_taylor = 1.0 / 12.0 + theta2 * (
+        1.0 / 720.0 + theta2 * (1.0 / 30240.0 + theta2 * (1.0 / 1209600.0 + theta2 / 47900160.0))
+    )
+    return torch.where(use_taylor, C_taylor, C_full)
 
 
 def right_jacobian_so3(omega: torch.Tensor) -> torch.Tensor:
@@ -150,18 +178,7 @@ def right_jacobian_inverse_so3(omega: torch.Tensor) -> torch.Tensor:
 
 def right_jacobian_inverse_so3_raw(omega: torch.Tensor) -> torch.Tensor:
     """`right_jacobian_inverse_so3` without input checks, for checked inputs: ``(..., 3) → (..., 3, 3)``."""
-    theta2 = (omega * omega).sum(dim=-1, keepdim=True)  # keepdim: see right_jacobian_so3_raw
-    use_taylor = theta2 < _taylor_theta2(omega.dtype)
-    theta2_safe = torch.where(use_taylor, torch.ones_like(theta2), theta2)
-    theta = theta2_safe.sqrt()
-
-    # (1+cosθ)/sinθ = cot(θ/2): finite and sign-correct for every θ below 2π.
-    half = 0.5 * theta
-    C_full = 1.0 / theta2_safe - torch.cos(half) / (2.0 * theta * torch.sin(half))
-    C_taylor = 1.0 / 12.0 + theta2 / 720.0
-
-    C = torch.where(use_taylor, C_taylor, C_full)
-
+    C = _so3_jac_inverse_coefficient((omega * omega).sum(dim=-1, keepdim=True))
     H = hat_so3_raw(omega)
     H2 = H @ H
     *batch, _, _ = H.shape
@@ -196,7 +213,7 @@ def _se3_coupling_block(v: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
     below ``θ = 0.2`` where the closed forms cancel.
     """
     theta2 = (w * w).sum(dim=-1, keepdim=True)  # keepdim: see right_jacobian_so3_raw
-    use_taylor = theta2 < 0.04
+    use_taylor = theta2 < _SERIES_THETA2
     theta2_safe = torch.where(use_taylor, torch.ones_like(theta2), theta2)
     theta = theta2_safe.sqrt()
     sin_t = torch.sin(theta)
