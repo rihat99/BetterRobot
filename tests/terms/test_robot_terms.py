@@ -308,10 +308,8 @@ def test_manipulability_hessian_through_autodiff_is_that_of_w(panda):
         torch.testing.assert_close(torch.autograd.functional.hessian(size, q), expected, rtol=0.0, atol=1e-12)
 
 
-def test_manipulability_keeps_float32_digits_near_a_singularity():
-    """``det(J Jᵀ)`` squared the condition number: in float32, an elbow 1e-4 rad from straight read ``w`` 3.5 times
-    too large and its gradient 100 % off. Oracle: the arm's closed form ``w = (cos q2 + cos(q2 + q3)) |sin q3|``
-    (a yaw, then two pitch joints with 1 m links) and its derivatives, in float64."""
+def _elbow_arm():
+    """A float32 arm of a yaw, then two pitch joints with 1 m links, and the frame ``tip`` at its end."""
     builder = ModelBuilder("elbow_arm")
     for body in ("base", "upper", "fore", "hand"):
         builder.add_body(body, mass=1.0, inertia=0.01 * torch.eye(3))
@@ -323,7 +321,14 @@ def test_manipulability_keeps_float32_digits_near_a_singularity():
     ):
         builder.add_joint(name, kind=JointRevolute(axis=axis), parent=parent, child=child, origin=origin)
     builder.add_frame("tip", parent="hand", placement=place[1])
-    arm = build_model(builder.finalize())  # float32
+    return build_model(builder.finalize())
+
+
+def test_manipulability_keeps_float32_digits_near_a_singularity():
+    """``det(J Jᵀ)`` squared the condition number: in float32, an elbow 1e-4 rad from straight read ``w`` 3.5 times
+    too large and its gradient 100 % off. Oracle: the arm's closed form ``w = (cos q2 + cos(q2 + q3)) |sin q3|``
+    (a yaw, then two pitch joints with 1 m links) and its derivatives, in float64."""
+    arm = _elbow_arm()
     q = torch.tensor([[0.3, 0.2, 1e-4], [0.3, 0.2, 1e-3], [0.5, 1.0, 3e-3]], dtype=torch.float64)
     _, q2, q3 = q.unbind(-1)
     reach = q2.cos() + (q2 + q3).cos()
@@ -335,6 +340,36 @@ def test_manipulability_keeps_float32_digits_near_a_singularity():
     state = forward_kinematics(arm, q.float())
     torch.testing.assert_close(1.0 - term.fn(state)[:, 0].double(), size, rtol=1e-3, atol=0.0)
     torch.testing.assert_close(-term.jacobian(state)["q"][:, 0].double(), slope, rtol=0.0, atol=1e-5)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_manipulability_autodiff_gradient_is_finite_at_singular_configurations_under_any_weight(dtype):
+    """Where the determinant rounds to 0, autodiff divided the upstream gradient by a floor of ``tiny``: from an
+    upstream of 8 it overflowed, inf times the exact 0 of the curvature term gave NaN, and Adam at weight 100 drove
+    ``q`` to NaN. Oracles: the gradient is linear in the scale of the residual (1 against 100 and 1e6), and Adam is
+    invariant to a constant scale of the gradient (weight 1 against 100)."""
+    panda = br.load(panda_urdf(), dtype=dtype)
+    arm = _elbow_arm().to(dtype=dtype)
+    straight = torch.tensor([[0.3, 0.2, 0.0], [0.5, 1.0, 0.0], [0.0, 0.0, 0.0], [0.3, 0.2, 1e-30]], dtype=dtype)
+    tolerance = 1e-6 if dtype == torch.float32 else 1e-12
+    for model, frame, start in ((panda, "panda_link3", _random_q(panda, 8, 6)), (arm, "tip", straight)):
+        term = terms.manipulability(model, frame=frame, threshold=0.05)
+        q = start.clone().requires_grad_(True)
+        scaled = [
+            torch.autograd.grad((scale * term.fn(forward_kinematics(model, q))).sum(), q)[0] / scale
+            for scale in (1.0, 100.0, 1e6)
+        ]
+        for gradient in scaled[1:]:
+            torch.testing.assert_close(gradient, scaled[0], rtol=0.0, atol=tolerance)
+    start = torch.tensor([[0.3, 0.2, 0.0], [0.3, 0.2, 0.4]], dtype=dtype)
+    solutions = []
+    for weight in (1.0, 100.0):
+        problem = optim.Problem({"q": start}, manifolds={"q": terms.RobotManifold(arm)})
+        problem.cached(terms.kinematic_state(arm), name="state")
+        problem.residual("manipulability", terms.manipulability(arm, frame="tip", threshold=0.5), weight=weight)
+        solver = optim.TorchOptim(lambda params: torch.optim.Adam(params, lr=1e-2))
+        solutions.append(optim.solve(problem, solver, iterations=5).x["q"])
+    torch.testing.assert_close(solutions[1], solutions[0], rtol=0.0, atol=1e-6)
 
 
 def test_finite_difference_any_order_in_world_translation_and_velocity_limit(g1):

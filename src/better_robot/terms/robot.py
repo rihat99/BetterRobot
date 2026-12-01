@@ -217,9 +217,12 @@ def _yoshikawa(rows: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     det = (first * cofactors[..., 0]).sum(-1)
     outside = rows - rows.detach()  # exactly 0, with the derivative of rows
     outside = outside - (outside @ basis) @ basis.mT
-    # M⁻¹ = cof(M)ᵀ / det(M); the floor keeps 0 / 0 out where the determinant rounds to 0.
-    curvature = (cofactors.detach().mT @ outside).square().sum((-2, -1)) / det.detach().abs().clamp_min(
-        torch.finfo(det.dtype).tiny
+    # M⁻¹ = cof(M)ᵀ / det(M). Autodiff divides the upstream gradient by the divisor: a floor of tiny overflows to inf
+    # for an upstream of 8, and inf times the exact 0 of the square is NaN. So below sqrt(tiny) the divisor is inf,
+    # which gives 0 for any finite upstream; above it, an upstream up to max * sqrt(tiny) (3.7e19 in float32) is finite.
+    scale = det.detach().abs()
+    curvature = (cofactors.detach().mT @ outside).square().sum((-2, -1)) / torch.where(
+        scale > torch.finfo(det.dtype).tiny ** 0.5, scale, torch.inf
     )
     return det.abs() + curvature / 2, det.sign()[..., None, None] * (cofactors @ basis.mT)
 
