@@ -57,7 +57,7 @@ class _Named(NamedTuple):
 
 def test_a_cold_model_compiles_one_graph_equal_to_eager():
     """The first call runs eagerly and builds the plans and memos, so the second traces them as inputs: one graph,
-    no recompile (a plain ``torch.compile`` of a cold model traces the plan building, then recompiles)."""
+    no recompile (a plain ``torch.compile`` of a cold model traces the plan building into every call)."""
     model = _free_flyer()
     q = _configurations(model, 3)
     fk = compiled(lambda q: forward_kinematics(model, q).joint_transforms)

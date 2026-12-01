@@ -288,7 +288,10 @@ class Model:
 
         A ``with_values`` or ``to`` copy takes the plan of its ``_plan_owner``, building it there when missing, so
         every copy of one model shares one plan per key; a ``dataclasses.replace`` that changed a static field has
-        another ``structure_key`` and builds its own.
+        another ``structure_key`` and builds its own. Under ``torch.compile`` a missing plan is built in the graph and
+        not stored: the graph's outputs take the caller's mode, not the ``inference_mode(False)`` of the build
+        (AOTAutograd drops it), so a plan stored by a call under ``torch.inference_mode`` would hold inference tensors
+        and break every later autograd call.
         """
         key = (kind, dtype, device)
         if key not in self._plans:
@@ -296,6 +299,8 @@ class Model:
             if owner is None or owner.structure_key != self.structure_key:
                 owner = self
             if key not in owner._plans:
+                if torch.compiler.is_compiling():
+                    return build(self, dtype, device)
                 with torch.inference_mode(False):  # an inference tensor in a plan would break later autograd calls
                     owner._plans[key] = build(self, dtype, device)
             self._plans[key] = owner._plans[key]

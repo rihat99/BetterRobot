@@ -82,7 +82,9 @@ state's own `joint_transforms` and its model, are:
 | `"world_geometry"` | `KinematicState.world_geometry` | `(N, 6, nv_full)` columns, joint rotations, translations and origin about the first joint |
 
 A new name is added to this table in the same change that writes it. The model-side cache is `Model._plans`:
-constant tensors derived from the static fields, keyed by kind, dtype and device, and shared by every
+constant tensors derived from the static fields, keyed by kind, dtype and device, stored only by an eager call (under
+`torch.compile` a missing plan is built in the graph, whose outputs are inference tensors under
+`torch.inference_mode`), and shared by every
 `with_values` and `to` copy of a model (`Model._plan_owner`; a copy keeps every static field, and keeps the first
 model of its line alive, with that model's tensors and value memo). `Model._memo` holds
 values derived from the tensor fields (the placement matrices and the packed spatial inertias), keyed by kind,

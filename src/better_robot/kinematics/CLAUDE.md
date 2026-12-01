@@ -31,8 +31,9 @@ The design notes and their numbers live in the module docstrings of `_fk.py`, `_
   `docs/contracts/03-state-mutability.md` in the same change. `dataclasses.replace` starts with an empty memo
   and recomputes.
 - Plans (`_plans.py`) are pure functions of the static fields, built by `Model._plan` once per dtype and
-  device. Never read a tensor's `_version` or write through `object.__setattr__`
-  (`tests/contract/test_caches.py`).
+  device by an eager call: a call under `torch.compile` builds a missing plan in its graph and stores nothing, as
+  the graph's outputs are inference tensors under `torch.inference_mode`. Never read a tensor's `_version` or write
+  through `object.__setattr__` (`tests/contract/test_caches.py`).
 - Placement matrices (the joints' folded into the FK map) are memoised on the model by mode and the tensor fields'
   `requires_grad` flags: a model whose tensors are edited in place after a query serves the
   old matrices. Build a new model with `with_values`.

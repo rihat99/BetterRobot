@@ -1,16 +1,18 @@
-"""A plain ``torch.compile`` of the public forward kinematics traces as one graph from a cold plan; the opt-in
-quaternion check reads the full configuration."""
+"""A plain ``torch.compile`` of the public forward kinematics traces as one graph from a cold plan and stores no plan;
+the opt-in quaternion check reads the full configuration."""
 
 from __future__ import annotations
 
 import pytest
 import torch
 
+from better_robot import load
 from better_robot.exceptions import QuaternionNormError
 from better_robot.io import build_model
 from better_robot.io.builder import ModelBuilder
-from better_robot.kinematics import forward_kinematics
-from better_robot.model import JointFreeFlyer, JointRevolute, JointSpherical
+from better_robot.kinematics import forward_kinematics, frame_jacobian
+from better_robot.model import JointFreeFlyer, JointRevolute, JointSpherical, Model
+from tests.support.robots import panda_urdf
 
 
 def _free_flyer():
@@ -34,6 +36,27 @@ def test_free_flyer_fk_compiles_fullgraph_on_a_cold_plan():
     q = model.q_neutral.unsqueeze(0).expand(2, -1).clone()
     actual = torch.compile(lambda q: forward_kinematics(model, q).joint_transforms, fullgraph=True)(q)
     torch.testing.assert_close(actual, forward_kinematics(model, q).joint_transforms)
+
+
+def test_a_cold_compiled_call_under_inference_mode_leaves_autograd_working():
+    """The graph's outputs take the caller's inference mode whatever the trace's own, so the FK, mimic and Jacobian
+    plans a cold compiled call stored were inference tensors and every later autograd call raised; it stores none."""
+    model = load(panda_urdf(), dtype=torch.float64)
+    q = model.q_neutral.expand(2, -1) + torch.tensor([[0.1], [-0.2]], dtype=torch.float64)
+    frame = model.frame_names[-1]
+
+    def jacobian(model: Model, q: torch.Tensor) -> torch.Tensor:
+        return frame_jacobian(model, forward_kinematics(model, q), frame=frame)
+
+    torch._dynamo.reset()
+    compiled = torch.compile(jacobian, backend="aot_eager", fullgraph=True)
+    with torch.inference_mode():
+        compiled(model, q)
+    assert model._plans == {}, "a compiled call stored a plan"
+    q = q.clone().requires_grad_()
+    expected = torch.autograd.grad(jacobian(load(panda_urdf(), dtype=torch.float64), q).sum(), q)[0]
+    torch.testing.assert_close(torch.autograd.grad(jacobian(model, q).sum(), q)[0], expected, rtol=0, atol=0)
+    torch.testing.assert_close(torch.autograd.grad(compiled(model, q).sum(), q)[0], expected)
 
 
 def test_quaternion_norm_check_reads_the_full_configuration():
