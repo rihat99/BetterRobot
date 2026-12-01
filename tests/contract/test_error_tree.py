@@ -202,6 +202,10 @@ def test_quaternion_norm_is_checked_only_on_request(free_flyer_model, arm_model)
     with pytest.raises(exc.QuaternionNormError, match="quaternion norm"):
         forward_kinematics(free_flyer_model, q, check_quaternion_norm=True)
     forward_kinematics(free_flyer_model, q)
+    for value in (float("nan"), float("inf")):  # a NaN norm is not within the tolerance either
+        q[3:7] = value
+        with pytest.raises(exc.QuaternionNormError, match="quaternion norm"):
+            forward_kinematics(free_flyer_model, q, check_quaternion_norm=True)
     drifted = free_flyer_model.q_neutral.clone()
     drifted[3:7] *= 1.02
     forward_kinematics(free_flyer_model, drifted, check_quaternion_norm=True)

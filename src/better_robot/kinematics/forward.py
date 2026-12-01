@@ -23,6 +23,8 @@ _T = TypeVar("_T")
 
 #: Tolerance of the opt-in quaternion norm check.
 _QUATERNION_NORM_TOLERANCE = 0.1
+#: The model fields a state's poses are computed from.
+_POSE_FIELDS = ("joint_placements", "frame_placements")
 
 
 def _poses(transforms: torch.Tensor) -> torch.Tensor:
@@ -144,12 +146,14 @@ class KinematicState:
 
 
 def check_state(model: Model, state: KinematicState) -> None:
-    """Raise unless ``state`` comes from ``model`` or from a model of the same structure in its dtype and device.
+    """Raise unless ``state`` comes from ``model`` or from a copy of it with the same placements, dtype and device.
 
     Every public function taking ``(model, state)`` calls it once (contract 06, C-STATE-6). The usual call passes
     the state's own model and returns at the identity test; a copy of the same robot (``with_values``, ``to``) is
-    compared by `Model.structure_key`. ``TypeError`` for a non-state, ``ModelError`` for another structure,
-    ``DtypeMismatchError`` / ``DeviceMismatchError`` for a state in another dtype or on another device.
+    compared by `Model.structure_key`, and it must hold the state's own joint and frame placement tensors, since the
+    state's poses come from those. ``TypeError`` for a non-state, ``ModelError`` for another structure or other
+    placements, ``DtypeMismatchError`` / ``DeviceMismatchError`` for a state in another dtype or on another device,
+    ``ShapeError`` for a model value batch (``with_values(body_inertias=...)``) that does not broadcast to the state's.
     """
     if not isinstance(state, KinematicState):
         raise TypeError(f"state must be a KinematicState, got {type(state).__name__}")
@@ -169,6 +173,19 @@ def check_state(model: Model, state: KinematicState) -> None:
         raise DeviceMismatchError(
             f"state.device={device} != model.device={model.device}; pass the state of forward_kinematics(model, q)"
         )
+    # Identity, not values: comparing values would read them, and a copy that keeps the placements shares them.
+    stale = [name for name in _POSE_FIELDS if getattr(model, name) is not getattr(state.model, name)]
+    if stale:
+        raise ModelError(
+            f"state comes from a model with other {' and '.join(stale)} than model {model.name!r}, so its poses "
+            "are not this model's; pass the state of forward_kinematics(model, q)"
+        )
+    batch = tuple(state.q.shape[:-1])
+    if batch_shape(model, "state.q", state.q, (model.nq,)) != batch:
+        raise ShapeError(
+            f"the value batch of model {model.name!r} does not broadcast to the state batch {batch}; pass the state "
+            "of forward_kinematics(model, q)"
+        )
 
 
 def _check_quaternion_norms(model: Model, q_full: torch.Tensor) -> None:
@@ -185,7 +202,8 @@ def _check_quaternion_norms(model: Model, q_full: torch.Tensor) -> None:
         return
     norms = q_full[:, columns].norm(dim=-1)  # (N, n_quat)
     tolerance = _QUATERNION_NORM_TOLERANCE
-    if bool(((norms - 1.0).abs() > tolerance).any()):  # bench-ok: opt-in public-boundary debug validation
+    # Within the tolerance, not outside it: a NaN norm compares false both ways and must raise.
+    if not bool(((norms - 1.0).abs() <= tolerance).all()):  # bench-ok: opt-in public-boundary debug validation
         observed = float(norms.min()), float(norms.max())  # bench-ok: opt-in public-boundary debug validation
         raise QuaternionNormError(
             f"quaternion norm of a spherical or free-flyer joint outside [{1 - tolerance}, {1 + tolerance}] "

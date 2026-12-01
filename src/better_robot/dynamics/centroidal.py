@@ -10,6 +10,7 @@ from ..kinematics import KinematicState
 from ..kinematics.forward import check_state
 from ..kinematics.configuration import reduced_columns
 from ..lie.checks import check_tensor
+from ..model._checks import expand_batch
 from ..model.model import Model
 from ._world import centroidal_map_full, world_kinematics
 
@@ -51,6 +52,7 @@ def centroidal_momentum(model: Model, state: KinematicState, *, v: torch.Tensor)
     """
     check_state(model, state)
     check_tensor("v", v, shape=(model.nv,), dtype=model.dtype, device=model.device)
+    v = expand_batch("v", v, tuple(state.q.shape[:-1]), (model.nv,))
     return (_centroidal_map(model, state) @ v.unsqueeze(-1)).squeeze(-1)
 
 

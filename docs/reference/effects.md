@@ -15,7 +15,7 @@ from a fresh render; `uv run python -m tests.docs.test_effects_table` rewrites t
 | batch axes per element | inputs with leading axes `(2,)` and `(3, 1)` give results with those axes whose every element equals the call on that element alone (C-TENS-2) | `tests/contract/test_dtype_device.py` |
 | another dtype raises | a tensor argument in another dtype than the model's raises `DtypeMismatchError`, never a silent promotion | `tests/contract/test_dtype_device.py` |
 | inputs validated once | the public call checks each floating tensor input once, under its name, at its boundary (C-ERR-1) | `tests/contract/test_boundary_validation_count.py` |
-| another model's state raises | a `KinematicState` of another model raises `ModelError` or the mismatch error (C-STATE-6) | `tests/contract/test_state_attachment.py` |
+| another model's state raises | a `KinematicState` of another model, or of a copy with other placements, raises `ModelError` or the mismatch error (C-STATE-6) | `tests/contract/test_state_attachment.py` |
 | same operators at every batch size | a batch of two and a batch of seven dispatch the same number of torch operators, so no Python loop runs per batch element (C-PERF-2) | `tests/contract/test_performance_rules.py` |
 
 No test over these entry points checks autograd, `torch.func.vmap`, `torch.compile(fullgraph=True)`, host

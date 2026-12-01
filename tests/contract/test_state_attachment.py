@@ -10,7 +10,7 @@ import pytest
 import torch
 
 from better_robot import collision, dynamics, kinematics
-from better_robot.exceptions import DtypeMismatchError, ModelError
+from better_robot.exceptions import DtypeMismatchError, ModelError, ShapeError
 from tests.support.robots import two_link_arm
 
 from ._public_ops import build_case
@@ -39,3 +39,17 @@ def test_state_of_another_model_is_rejected(name: str) -> None:
         function(model.to(dtype=torch.float32), state, **kwargs)
     with pytest.raises(TypeError, match="state must be a KinematicState"):
         function(model, state.q, **kwargs)
+
+
+@pytest.mark.parametrize("name", STATE_FUNCTIONS)
+def test_state_of_a_copy_with_other_placements_or_a_wider_value_batch_is_rejected(name: str) -> None:
+    """The state's poses come from its model's placements: a copy with other placements would read stale poses, and
+    a value batch wider than the state's has no state row to pair with."""
+    function, (model, state), kwargs = build_case(name, torch.float64, torch.device("cpu"))
+    for field in ("joint_placements", "frame_placements"):
+        moved = getattr(model, field).clone()
+        moved[..., -1, 0] += 5.0
+        with pytest.raises(ModelError, match=f"other {field}"):
+            function(model.with_values(**{field: moved}), state, **kwargs)
+    with pytest.raises(ShapeError, match=r"does not broadcast to the state batch \(\)"):
+        function(model.with_values(body_inertias=model.body_inertias.expand(2, -1, -1)), state, **kwargs)

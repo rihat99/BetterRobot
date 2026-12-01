@@ -13,10 +13,12 @@ match would require fabricating a one-off Pinocchio model. The oracles are inste
 
 from __future__ import annotations
 
+import pytest
 import torch
 
 import better_robot as br
-from better_robot.dynamics import center_of_mass, centroidal_momentum
+from better_robot.dynamics import center_of_mass, centroidal_map, centroidal_momentum
+from better_robot.exceptions import ShapeError
 from better_robot.kinematics import forward_kinematics
 from tests.support.robots import g1_urdf, panda_urdf
 
@@ -73,3 +75,15 @@ def test_centroidal_g1_free_flyer():
         rtol=1e-7,
         atol=1e-7,
     )
+
+
+def test_centroidal_momentum_broadcasts_v_to_the_state_batch_and_raises_shape_error_otherwise():
+    """``v`` aligns with the state batch as in `inverse_dynamics`: a shared ``(nv,)`` broadcasts, and a ``(5, nv)``
+    against a state of batch ``(3,)`` raises `ShapeError`, not a raw torch error."""
+    model = _panda()
+    state = forward_kinematics(model, _sample_q(model, 3, seed=2))
+    v = torch.randn(model.nv, generator=torch.Generator().manual_seed(3), dtype=torch.float64)
+    expected = centroidal_map(model, state) @ v
+    torch.testing.assert_close(centroidal_momentum(model, state, v=v), expected, rtol=0.0, atol=1e-12)
+    with pytest.raises(ShapeError, match=r"cannot broadcast v \(5, 8\) to batch \(3,\)"):
+        centroidal_momentum(model, state, v=torch.zeros(5, model.nv, dtype=torch.float64))

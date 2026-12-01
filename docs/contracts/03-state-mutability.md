@@ -112,8 +112,10 @@ place. Caches hang off the object they derive from: the plans in `Model._plans` 
 depend on the static fields, dtype and device alone; a state made from the old model is not valid for the moved
 one; recompute it with `forward_kinematics`. Every function taking `(model, state)` calls
 `check_state` (`src/better_robot/kinematics/forward.py::check_state`) once: a state in another dtype or
-on another device raises `DtypeMismatchError` or `DeviceMismatchError`, a state of another structure `ModelError`;
-a copy of the same robot (`with_values`) is accepted.
+on another device raises `DtypeMismatchError` or `DeviceMismatchError`, a state of another structure `ModelError`.
+A copy of the same robot (`with_values`) is accepted when it keeps the state's joint and frame placement tensors,
+from which the state's poses come: a copy with other placements raises `ModelError`, and a copy whose value batch
+(`with_values(body_inertias=...)`) does not broadcast to the state's batch raises `ShapeError`.
 
 Enforcement: `tests/contract/test_caches.py`, `tests/contract/test_dtype_device.py`,
 `tests/contract/test_state_attachment.py`; `[review]`.
