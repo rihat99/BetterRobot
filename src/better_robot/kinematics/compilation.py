@@ -23,8 +23,9 @@ measurement found to go wrong when a library call is handed to ``torch.compile``
 - Batch sizes. ``torch.compile``'s own policy applies: the first batch size compiles a graph specialised to it, a
   second size one graph for every size, and batch 1 one graph of its own. A graph for every size is up to a fifth
   slower on CPU, so this is cheaper than compiling for every size from the start.
-- Errors. A library error raised inside the graph reaches the caller as a torch error; the call then runs eagerly,
-  which raises the library's own class.
+- Errors. A library error raised while a call traces reaches the caller as a torch error; that call then runs
+  eagerly, which raises the library's own class. A graph that already ran for the call's shapes raises its own error
+  as it is: an eager run after it would repeat an in-place change of an input.
 """
 
 from __future__ import annotations
@@ -85,7 +86,8 @@ def compiled(fn: Callable[_P, _R], *, mode: Literal["default", "reduce-overhead"
     ``fn`` is a function of tensors that calls the library, such as
     ``lambda q: forward_kinematics(model, q).joint_transforms``; a graph break in it raises. Calls are grouped by
     key: the grad mode and inference mode, and for each argument, also inside tuples, lists, dicts and dataclasses,
-    a tensor's dtype, device, ``requires_grad`` and number of axes; a model's name and its tensors'; a string,
+    a tensor's dtype, device, ``requires_grad`` and number of axes; a model's structure (`Model.structure_key`, so two
+    robots that share a name do not share graphs) and its tensors'; a string,
     number, dtype, device or enum itself (a number in a dataclass, such as a solver state's iteration, only its
     type); of another object only its type, so a new problem or function of the same kind shares the key and torch's
     guards tell them apart. The first call of a key runs ``fn`` eagerly and returns its result, which builds the
@@ -99,27 +101,29 @@ def compiled(fn: Callable[_P, _R], *, mode: Literal["default", "reduce-overhead"
     global variable, such as a frame name) takes a graph of its key each time it changes: pass it as an argument. A
     Python number argument that changes on every call (an iteration count) compiles once per value, up to torch's
     256 graphs per function: pass it as a tensor. Calls that may compile (a new key or shape) run one at a time.
+    ``fn`` must not call another compiled function: that call runs in the eager first call and raises torch's
+    ``Unsupported`` in every later one, so call the inner function uncompiled.
 
     ``mode="reduce-overhead"`` replays CUDA graphs on CUDA, which removes the launch cost of small batches; every
     CUDA tensor of the result, at any depth of tuples, lists, dicts and dataclasses, is a clone, valid after the next
     call (a replay overwrites its own outputs without an error); a model in the result is the caller's object. A
-    library error raised inside the graph is raised again by an eager run of the call, as the library's own class.
-    Raises `ArgumentError` for another ``mode``.
+    library error raised while a call traces (a new key or shape) is raised again by an eager run of the call, as the
+    library's own class; an error of a graph that already ran for those shapes is raised as it is, so an in-place
+    change of an input the graph made before failing is not repeated. Raises `ArgumentError` for another ``mode``.
     """
     if mode not in _MODES:
         raise ArgumentError(f"mode must be one of {_MODES}, got {mode!r}")
     graphs: dict[Hashable, Callable[_P, _R]] = {}  # each key's own torch.compile, made by its eager first call
     warmed: dict[Hashable, weakref.WeakSet[Model]] = {}  # the model arguments each key's eager calls warmed
-    ready: dict[Hashable, Callable[_P, _R]] = {}  # (key, shapes) that ran its graph once: no compile ahead
+    # (key, shapes) that ran its graph once, no compile ahead, to the graph and the key's warmed models: a warm call
+    # hashes its key once, and a big robot's structure takes microseconds to hash.
+    ready: dict[Hashable, tuple[Callable[_P, _R], weakref.WeakSet[Model]]] = {}
     lock = threading.Lock()
 
     def run(graph: Callable[_P, _R], /, *args: _P.args, **kwargs: _P.kwargs) -> _R:
         _TRACING.active = True
         try:
             result = graph(*args, **kwargs)
-        except Exception:
-            fn(*args, **kwargs)  # eagerly, a library error raises as its own class
-            raise
         finally:
             _TRACING.active = False
         return _owned(result) if mode == "reduce-overhead" else result
@@ -132,9 +136,9 @@ def compiled(fn: Callable[_P, _R], *, mode: Literal["default", "reduce-overhead"
         if kwargs:
             key += (_signature(kwargs, shapes, models),)
         seen = (key, *shapes)
-        graph = ready.get(seen)
-        if graph is not None and (not models or warmed[key].issuperset(models)):
-            return run(graph, *args, **kwargs)
+        hit = ready.get(seen)
+        if hit is not None and (not models or hit[1].issuperset(models)):
+            return run(hit[0], *args, **kwargs)
         with lock:
             if key not in graphs or not warmed[key].issuperset(models):
                 if torch.is_inference_mode_enabled():  # memoise under the no-grad key, the one a compiled call reads
@@ -150,8 +154,14 @@ def compiled(fn: Callable[_P, _R], *, mode: Literal["default", "reduce-overhead"
                     warmed[key] = weakref.WeakSet()
                 warmed[key].update(models)
                 return result
-            result = run(graphs[key], *args, **kwargs)
-            ready[seen] = graphs[key]
+            try:
+                result = run(graphs[key], *args, **kwargs)
+            except Exception:
+                # This call traces its shapes, where a library error arrives as a torch error: eagerly, it raises as
+                # its own class. Not after the graph ran once: a run-time failure there would repeat fn's side effects.
+                fn(*args, **kwargs)
+                raise
+            ready[seen] = graphs[key], warmed[key]
             return result
 
     return call
@@ -176,7 +186,11 @@ def _signature(value: Any, shapes: list[torch.Size], models: list[Model], *, in_
         )
     if isinstance(value, Model):
         models.append(value)
-        return (Model, value.name, *[_signature(tensor, shapes, models) for tensor in _pytree.tree_leaves(value)])
+        return (
+            Model,
+            value.structure_key,
+            *[_signature(tensor, shapes, models) for tensor in _pytree.tree_leaves(value)],
+        )
     if _is_instance(value):
         fields = dataclasses.fields(value)
         return (

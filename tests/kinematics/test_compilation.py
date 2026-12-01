@@ -174,6 +174,47 @@ def test_each_key_has_its_own_budget_of_graphs():
                         torch.testing.assert_close(sine(values), values.sin())
 
 
+def test_robots_that_share_a_name_do_not_share_a_budget_of_graphs():
+    """The key holds a model's structure, not its name: four chains all named ``chain``, at three batch sizes each,
+    used to share one key's 8 graphs, and the fourth raised."""
+
+    def chain(length: int):
+        builder = ModelBuilder("chain")
+        builder.add_body("b0")
+        origin = torch.tensor([0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0])
+        for i in range(length):
+            builder.add_body(f"b{i + 1}", mass=1.0)
+            kind = JointRevolute(axis=(0.0, 0.0, 1.0))
+            builder.add_joint(f"j{i}", kind=kind, parent=f"b{i}", child=f"b{i + 1}", origin=origin, lower=-1, upper=1)
+        return build_model(builder.finalize())
+
+    fk = compiled(lambda model, q: forward_kinematics(model, q).joint_transforms)
+    with torch.no_grad():
+        for model in (chain(length) for length in range(1, 5)):
+            for batch in (4, 5, 1):
+                q = torch.full((batch, model.nq), 0.3)
+                for _ in range(2):
+                    torch.testing.assert_close(fk(model, q), forward_kinematics(model, q).joint_transforms)
+
+
+def test_a_graph_that_fails_after_running_once_does_not_repeat_the_side_effects_of_fn():
+    """An error of a graph that already ran for these shapes is raised as it is: the eager run that turns a tracing
+    error into the library's class would apply ``out.add_`` a second time."""
+
+    def bump_and_read(x: torch.Tensor, index: torch.Tensor, out: torch.Tensor) -> torch.Tensor:
+        out.add_(1.0)
+        return x[index] * 2.0
+
+    read = compiled(bump_and_read)
+    x, out = torch.arange(4.0), torch.zeros(1)
+    for _ in range(3):  # the eager first call, the compiling call, a graph call
+        read(x, torch.tensor([1]), out)
+    out.zero_()
+    with pytest.raises(RuntimeError, match="out of bounds"):  # the graph's own error, not the eager IndexError
+        read(x, torch.tensor([7]), out)
+    assert out.item() == 1.0
+
+
 def test_threads_making_the_first_call_at_once_compile_one_graph():
     """The calls that may compile run one at a time: threads calling a new key at once used to compile a graph each
     and run out of graphs."""

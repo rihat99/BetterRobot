@@ -70,6 +70,9 @@ class JacobianPlan:
     #: ``[..., 0]`` and its angular part in ``[..., 1]``, so one matmul rotates both.
     column_subspace: torch.Tensor
     support_mask: torch.Tensor  #: ``(njoints, 1, nv_full)`` bool: True where ``column_owner`` supports the row joint.
+    #: ``(nv_full, nv_full)`` in the plan's dtype: ``[r, c]`` is 1 where the owner of column ``r`` supports the owner
+    #: of column ``c``, so ``(columns * v) @ owner_support`` is the world twist of every column's owner.
+    owner_support: torch.Tensor
 
 
 def _tree_levels(model: Model) -> list[list[int]]:
@@ -219,11 +222,13 @@ def build_jacobian_plan(model: Model, dtype: torch.dtype, device: torch.device) 
     column_owner = torch.tensor(owner, dtype=torch.long, device=device)
     column_gather = torch.tensor(gather, dtype=torch.long, device=device)
     columns = subspaces.transpose(-2, -1).reshape(-1, 6).index_select(0, column_gather)  # (nv_full, 6)
+    column_support = is_support.index_select(-1, column_owner)  # (njoints, nv_full)
     return JacobianPlan(
         max_nv=max_nv,
         column_owner=column_owner,
         column_subspace=columns.reshape(-1, 2, 3).mT.contiguous(),
-        support_mask=is_support.index_select(-1, column_owner).unsqueeze(-2).contiguous(),
+        support_mask=column_support.unsqueeze(-2).contiguous(),
+        owner_support=column_support.index_select(0, column_owner).mT.to(dtype).contiguous(),
     )
 
 

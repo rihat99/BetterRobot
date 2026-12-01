@@ -13,7 +13,6 @@ value, except ``inertia_of_mesh(..., check_mesh=True)``; `inertia_matrix`, `rota
 
 from __future__ import annotations
 
-import math
 from numbers import Real
 
 import torch
@@ -150,11 +149,11 @@ def inertia_of_capsule(mass: torch.Tensor, *, radius: torch.Tensor, length: torc
     `inertia_from_mass_com`.
     """
     check_tensors(mass=(mass, ()), radius=(radius, ()), length=(length, ()))
-    cylinder_volume = math.pi * radius**2 * length
-    hemisphere_volume = (2.0 / 3.0) * math.pi * radius**3
-    total_volume = cylinder_volume + 2.0 * hemisphere_volume
-    cylinder_mass = mass * cylinder_volume / total_volume
-    hemisphere_mass = mass * hemisphere_volume / total_volume
+    # Volume fractions with the common pi r^2 cancelled, so that a capsule of radius 0 (a rod) is not 0 / 0; the
+    # clamp keeps a point (radius and length 0), whose moments are all 0, finite too.
+    total = (length + (4.0 / 3.0) * radius).clamp_min(torch.finfo(radius.dtype).tiny)
+    cylinder_mass = mass * length / total
+    hemisphere_mass = mass * (2.0 / 3.0) * radius / total
     # A hemisphere's centroid sits 3r/8 from its flat face, and its moment about a transverse axis through the
     # centroid is 83/320 m r^2; the parallel-axis shift then runs from that centroid to the capsule centre.
     centroid_distance = 0.5 * length + 0.375 * radius

@@ -199,6 +199,28 @@ def test_zero_multiplier_is_constant_only_when_offset_satisfies_target_limits() 
         build_model(_mimic_ir(multiplier=0.0, offset=2.0))
 
 
+@pytest.mark.parametrize(
+    ("source", "target", "velocity", "effort"),
+    (
+        pytest.param((3.0, 5.0), (4.0, 7.0), 2.0, 19.0, id="both_limited"),
+        pytest.param((2.5, 5.0), (None, None), 2.5, 0.0, id="target_unlimited"),
+        pytest.param((None, None), (4.0, 7.0), 2.0, 0.0, id="source_unlimited"),
+        pytest.param((None, None), (None, None), 0.0, 0.0, id="neither_limited"),
+    ),
+)
+def test_a_missing_velocity_or_effort_limit_is_no_limit_in_the_mimic_reduction(source, target, velocity, effort):
+    """A stored 0.0 means no limit: a target without one leaves the source's, and a source without one takes the
+    target's divided by the multiplier |-2| (velocity); an effort sum with an unlimited side stays unlimited."""
+    ir = _mimic_ir()
+    for index, (velocity_limit, effort_limit) in enumerate((source, target)):
+        ir.joints[index] = dataclasses.replace(
+            ir.joints[index], velocity_limit=velocity_limit, effort_limit=effort_limit
+        )
+    model = build_model(ir, dtype=torch.float64)
+    assert model.velocity_limit.tolist() == [velocity]
+    assert model.effort_limit.tolist() == [effort]
+
+
 def test_identity_models_take_the_zero_copy_fast_path() -> None:
     ir = _mimic_ir()
     ir.joints = [dataclasses.replace(joint, mimic_source=None) for joint in ir.joints]

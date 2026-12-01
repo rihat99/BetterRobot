@@ -13,9 +13,11 @@ from .base import JointModel, _axis_column, _uniform, check_axis
 
 
 def _random_angle(generator: torch.Generator, lower: torch.Tensor, upper: torch.Tensor) -> torch.Tensor:
-    """Uniform angle ``(1,)`` in ``[lower, upper]``; a missing limit is replaced by ``-pi`` or ``pi``."""
-    lower = torch.where(torch.isfinite(lower), lower, torch.full_like(lower, -torch.pi))
-    upper = torch.where(torch.isfinite(upper), upper, torch.full_like(upper, torch.pi))
+    """Uniform angle ``(1,)`` in ``[lower, upper]``; a missing limit is one turn from the other, and ``[-pi, pi]``
+    replaces two missing limits."""
+    finite_lower, finite_upper = torch.isfinite(lower), torch.isfinite(upper)
+    lower = torch.where(finite_lower, lower, torch.where(finite_upper, upper - 2.0 * torch.pi, -torch.pi))
+    upper = torch.where(finite_upper, upper, torch.where(finite_lower, lower + 2.0 * torch.pi, torch.pi))
     return _uniform(generator, lower, upper)
 
 

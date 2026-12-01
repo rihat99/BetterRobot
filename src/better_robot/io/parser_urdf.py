@@ -5,7 +5,8 @@ module reads those records by direct attribute access, so a yourdfpy upgrade tha
 with an ``AttributeError`` and never silently with a default. Every failure a file can cause is a ``ModelError``
 naming the file and the element. Mesh files are never opened: a mesh geometry keeps the ``filename`` the file
 wrote and the viewer resolves it. A joint axis is normalised here (a file may carry one of any
-length); the joint kinds accept unit axes only. The free-flyer root is not added here:
+length); the joint kinds accept unit axes only. A planar joint moves in the xy plane of its frame, as in Pinocchio,
+whatever the URDF default axis (x) says, and an ``<axis>`` other than z raises. The free-flyer root is not added here:
 ``build_model(root_joint=JointFreeFlyer())`` adds it. ``yourdfpy`` is imported here only.
 """
 
@@ -120,12 +121,25 @@ def _body(link: yourdfpy.Link) -> IRBody:
     )
 
 
-def _kind(joint: yourdfpy.Joint, element: str) -> JointModel:
-    """The kind of a ``<joint>`` from its ``type``; a revolute, continuous or prismatic joint takes its unit ``<axis>``."""
+def _kind(joint: yourdfpy.Joint, element: str, *, axis_written: bool) -> JointModel:
+    """The kind of a ``<joint>`` from its ``type``; a revolute, continuous or prismatic joint takes its unit ``<axis>``.
+
+    A planar joint moves in the xy plane of its frame, as Pinocchio's does, so an ``<axis>`` it writes must be z.
+    """
+    if joint.type == "planar" and axis_written and _unit_axis(joint, element) != (0.0, 0.0, 1.0):
+        raise ModelError(
+            f'{element}: a planar joint moves in the xy plane of its frame; write <axis xyz="0 0 1"/> or none, '
+            f"not {joint.axis.tolist()}, and turn the joint <origin> to bring the plane there"
+        )
     if joint.type in _KINDS:
         return _KINDS[joint.type]()
     if joint.type not in _AXIS_KINDS:
         raise ModelError(f"{element}: type {joint.type!r} is not one of {sorted(_KINDS | _AXIS_KINDS)}")
+    return _AXIS_KINDS[joint.type](axis=_unit_axis(joint, element))
+
+
+def _unit_axis(joint: yourdfpy.Joint, element: str) -> tuple[float, float, float]:
+    """The ``<axis>`` of a ``<joint>`` normalised to unit length."""
     axis = np.asarray(joint.axis, dtype=np.float64)
     if axis.shape != (3,):
         raise ModelError(f'{element}: <axis> has {axis.size} components; write xyz="x y z"')
@@ -133,13 +147,13 @@ def _kind(joint: yourdfpy.Joint, element: str) -> JointModel:
     if norm == 0.0:
         raise ModelError(f"{element}: <axis> is zero")
     x, y, z = (axis / norm).tolist()
-    return _AXIS_KINDS[joint.type](axis=(x, y, z))
+    return x, y, z
 
 
-def _joint(joint: yourdfpy.Joint, links: set[str], path: Path) -> IRJoint:
+def _joint(joint: yourdfpy.Joint, links: set[str], path: Path, *, axis_written: bool) -> IRJoint:
     """A ``<joint>`` as an IR joint; its type, its axis and its parent and child links are checked here."""
     element = f"{path}: <joint name={joint.name!r}>"
-    kind = _kind(joint, element)
+    kind = _kind(joint, element, axis_written=axis_written)
     for role, link in (("parent", joint.parent), ("child", joint.child)):
         if link not in links:
             raise ModelError(f"{element}: {role} link {link!r} is not a <link> of the file")
@@ -183,7 +197,7 @@ def parse_urdf(path: str | Path) -> IRModel:
     if not path.is_file():
         raise ModelError(f"{path}: no such file")
     try:  # yourdfpy recovers a broken file silently (a truncated one loads part of the robot); a strict parse first
-        ElementTree.parse(path)
+        document = ElementTree.parse(path)
     except ElementTree.ParseError as exc:
         raise ModelError(f"{path}: not well-formed XML at line {exc.position[0]}: {exc}") from exc
     try:
@@ -211,5 +225,8 @@ def parse_urdf(path: str | Path) -> IRModel:
     bodies = [_body(link) for link in robot.links]
     shapes = [shape for link in robot.links for shape in _shapes(link, materials, path)]
     links = {link.name for link in robot.links}
-    joints = [_joint(joint, links, path) for joint in robot.joints]
+    # yourdfpy fills a missing <axis> with x, so whether a joint wrote one is read from the document's <robot>
+    # children, the joints yourdfpy reads.
+    written = {joint.get("name") for joint in document.getroot().findall("joint") if joint.find("axis") is not None}
+    joints = [_joint(joint, links, path, axis_written=joint.name in written) for joint in robot.joints]
     return IRModel(name=robot.name, bodies=bodies, joints=joints, shapes=shapes)

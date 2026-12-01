@@ -54,7 +54,7 @@
    "row": "rnea/panda/B1",
    "batch": 1,
    "loadavg": "17.31 44.76 48.06 9/17141 3310886",
-   "ops": 165,
+   "ops": 163,
    "host_syncs": 0,
    "graph_breaks": 0,
    "recompiles": 1
@@ -63,7 +63,7 @@
    "row": "crba/panda/B1",
    "batch": 1,
    "loadavg": "16.56 44.15 47.85 7/17121 3311001",
-   "ops": 130,
+   "ops": 129,
    "host_syncs": 0,
    "graph_breaks": 0,
    "recompiles": 1
@@ -72,7 +72,7 @@
    "row": "aba/panda/B1",
    "batch": 1,
    "loadavg": "16.56 44.15 47.85 6/17133 3311056",
-   "ops": 238,
+   "ops": 235,
    "host_syncs": 0,
    "graph_breaks": 0,
    "recompiles": 1
@@ -108,7 +108,7 @@
    "row": "rnea/g1/B1",
    "batch": 1,
    "loadavg": "15.72 43.52 47.62 8/17126 3311421",
-   "ops": 180,
+   "ops": 178,
    "host_syncs": 0,
    "graph_breaks": 0,
    "recompiles": 1
@@ -117,7 +117,7 @@
    "row": "crba/g1/B1",
    "batch": 1,
    "loadavg": "15.18 42.94 47.41 7/17314 3311696",
-   "ops": 147,
+   "ops": 146,
    "host_syncs": 0,
    "graph_breaks": 0,
    "recompiles": 1
@@ -126,7 +126,7 @@
    "row": "aba/g1/B1",
    "batch": 1,
    "loadavg": "15.18 42.94 47.41 8/17299 3311915",
-   "ops": 252,
+   "ops": 249,
    "host_syncs": 0,
    "graph_breaks": 0,
    "recompiles": 1

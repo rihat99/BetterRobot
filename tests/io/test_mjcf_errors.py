@@ -60,6 +60,14 @@ def _write(tmp_path: Path, text: str) -> Path:
             id="inactive_joint_equality",
         ),
         pytest.param(
+            TWO_HINGES.format(
+                extra='<equality><joint joint1="h2" joint2="h1" polycoef="0 2 0 0 0"/>'
+                '<joint name="again" joint1="h2" joint2="h1" polycoef="0 -3 0 0 0"/></equality>'
+            ),
+            "joint 'h2' is joint1 of two joint equalities (the second is again); a mimic joint follows one source",
+            id="two_equalities_on_one_joint",
+        ),
+        pytest.param(
             '<mujoco><worldbody><body name="a"><joint name="h" type="hinge"/><geom type="ellipsoid" size=".1 .2 .3"/>'
             "</body></worldbody></mujoco>",
             "geom 0 of body 'a' is a mjGEOM_ELLIPSOID, which BetterRobot has no shape for; use a sphere",

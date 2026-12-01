@@ -209,7 +209,8 @@ class Model:
         )
 
     def random_configuration(self, *, generator: torch.Generator) -> torch.Tensor:
-        """A configuration ``(nq,)`` drawn inside the position limits (revolute joints without limits: ``[-pi, pi]``).
+        """A configuration ``(nq,)`` drawn inside the position limits (a revolute joint without limits: ``[-pi, pi]``;
+        with one limit: one turn beyond it).
 
         The generator is required (principle 05: a draw is reproducible by construction), never the global RNG. The
         draw happens on the model's device, as in ``terms.random_start``, so ``generator`` lives there

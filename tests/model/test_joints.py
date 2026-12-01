@@ -56,6 +56,13 @@ def test_kind_honours_the_joint_model_contract(joint, seed: int) -> None:
     assert not failed, "\n".join(failed)
 
 
+@pytest.mark.parametrize("joint", KINDS)
+def test_random_draws_on_the_device_of_the_limits(joint) -> None:
+    """Every kind, the fixed one included, returns its draw on the device of ``lower`` (meta here, no GPU needed)."""
+    lower = torch.full((joint.nq,), -1.0, device="meta")
+    assert joint.random(torch.Generator(), lower=lower, upper=lower + 2.0).device == lower.device
+
+
 def test_kinds_are_values() -> None:
     """Equal fields mean equal joints; the axis is data, not a class."""
     assert JointRevolute(axis=(0.0, 0.0, 1.0)) == JointRevolute(axis=(0.0, 0.0, 1.0))
@@ -93,6 +100,23 @@ def test_axis_must_be_a_unit_tuple() -> None:
 
     failed = failures(check, [f"{kind}-{bad}" for kind in AXIS_KINDS for bad in BAD_AXES])
     assert not failed, "\n".join(failed)
+
+
+@pytest.mark.parametrize(
+    ("lower", "upper", "low", "high"),
+    [
+        pytest.param(4.0, torch.inf, 4.0, 4.0 + 2.0 * torch.pi, id="lower_only"),
+        pytest.param(-torch.inf, -4.0, -4.0 - 2.0 * torch.pi, -4.0, id="upper_only"),
+        pytest.param(-torch.inf, torch.inf, -torch.pi, torch.pi, id="neither"),
+    ],
+)
+def test_a_revolute_draw_with_a_missing_limit_stays_inside_the_other(lower, upper, low, high) -> None:
+    """A missing limit is one turn from the given one, so every draw respects the limit that exists."""
+    joint, generator = JointRevolute(axis=_AXIS), torch.Generator().manual_seed(0)
+    bounds = {"lower": torch.tensor([lower], dtype=torch.float64), "upper": torch.tensor([upper], dtype=torch.float64)}
+    draws = torch.cat([joint.random(generator, **bounds) for _ in range(200)])
+    assert low <= float(draws.min()) and float(draws.max()) <= high
+    assert float(draws.max() - draws.min()) > torch.pi  # spread over the turn, not collapsed onto the limit
 
 
 def test_circle_difference_is_the_wrapped_angle() -> None:

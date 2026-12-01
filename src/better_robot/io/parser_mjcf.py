@@ -163,6 +163,11 @@ def _fold_joint_equalities(mujoco: ModuleType, compiled: Any, joints: dict[str, 
         target_zero = float(compiled.qpos0[int(compiled.jnt_qposadr[target])])
         source_zero = float(compiled.qpos0[int(compiled.jnt_qposadr[source])])
         joint = joints[compiled.joint(target).name]
+        if joint.mimic_source is not None:
+            raise ModelError(
+                f"{path}: joint {joint.name!r} is joint1 of two joint equalities (the second is {label}); a mimic "
+                "joint follows one source: remove one"
+            )
         joint.mimic_source = compiled.joint(source).name
         joint.mimic_multiplier = a1
         joint.mimic_offset = a0 + target_zero - a1 * source_zero

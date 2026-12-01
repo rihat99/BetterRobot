@@ -63,15 +63,16 @@ from ..spatial.inertia import inertia_matrix_from_mass_com_raw, inertia_matrix_r
 @final
 @dataclass(frozen=True)
 class DynamicsPlan:
-    """Constant support masks derived from the topology (a plan on the model)."""
+    """Constant support masks derived from the topology (a plan on the model); the two that multiply are in the plan's
+    dtype, so a call does not convert them."""
 
     jacobian: JacobianPlan
     support: (
         torch.Tensor
-    )  #: ``(njoints, njoints)`` bool — ``[i, a]`` True when joint ``a`` is on the path of joint ``i``.
+    )  #: ``(njoints, njoints)`` 0 or 1 — ``[i, a]`` 1 when joint ``a`` is on the path of joint ``i``.
     column_support: (
         torch.Tensor
-    )  #: ``(njoints, nv_full)`` bool — ``[i, c]`` True when the owner of column ``c`` supports joint ``i``.
+    )  #: ``(njoints, nv_full)`` 0 or 1 — ``[i, c]`` 1 when the owner of column ``c`` supports joint ``i``.
     upper: (
         torch.Tensor
     )  #: ``(nv_full, nv_full)`` bool — ``[r, c]`` True when the owner of ``r`` supports the owner of ``c``.
@@ -95,7 +96,7 @@ def build_plan(model: Model, dtype: torch.dtype, device: torch.device) -> Dynami
     )
     column_support = jacobian.support_mask.squeeze(-2)
     upper = column_support.index_select(0, jacobian.column_owner).mT.contiguous()
-    return DynamicsPlan(jacobian, support, column_support, upper, upper.mT & ~upper)
+    return DynamicsPlan(jacobian, support.to(dtype), column_support.to(dtype), upper, upper.mT & ~upper)
 
 
 def dynamics_plan(model: Model, *, dtype: torch.dtype, device: torch.device) -> DynamicsPlan:
@@ -206,9 +207,8 @@ def inverse_dynamics_full(
     :param external_forces: ``(N, njoints, 6)`` external wrench per joint in the joint frame, or ``None``.
     """
     plan = kin.plan
-    column_support = plan.column_support.to(kin.columns.dtype)
     weighted = kin.columns * v_full.unsqueeze(-2)  # (N, 6, nv_full)
-    velocities = (weighted @ column_support.mT).mT  # (N, njoints, 6)
+    velocities = (weighted @ plan.column_support.mT).mT  # (N, njoints, 6)
     # Advanced indexing, not index_select: column_owner repeats a joint per column (a free flyer six times), and
     # index_select's CUDA backward adds the repeats with atomics, so its gradients are not bitwise reproducible.
     owner_velocities = velocities[..., plan.jacobian.column_owner, :]  # (N, nv_full, 6)
@@ -216,7 +216,7 @@ def inverse_dynamics_full(
     weighted = kin.columns * a_full.unsqueeze(-2) + column_rates * v_full.unsqueeze(-2)
     # Gravity is given about the world origin; move its linear part to the reference origin.
     gravity = torch.cat((gravity[:, :3] + torch.linalg.cross(gravity[:, 3:], kin.origin), gravity[:, 3:]), dim=-1)
-    accelerations = (weighted @ column_support.mT).mT - gravity.unsqueeze(-2)
+    accelerations = (weighted @ plan.column_support.mT).mT - gravity.unsqueeze(-2)
     # Body wrenches in the joint frames (the inertia lives there), then back to the world frame.
     local_velocities = kin.to_joint_frames(velocities)
     momenta = apply_inertias(kin.inertias, local_velocities)
@@ -225,7 +225,7 @@ def inverse_dynamics_full(
     if external_forces is not None:
         local_wrenches = local_wrenches - external_forces
     wrenches = kin.to_world_force(local_wrenches)  # (N, 6, njoints)
-    subtree_wrenches = wrenches @ plan.support.to(wrenches.dtype)  # (N, 6, njoints)
+    subtree_wrenches = wrenches @ plan.support  # (N, 6, njoints)
     return (kin.columns * subtree_wrenches[..., plan.jacobian.column_owner]).sum(-2)
 
 
@@ -236,7 +236,7 @@ def momentum_columns(kin: WorldKinematics) -> torch.Tensor:
     """
     plan = kin.plan
     inertias = kin.world_inertias()
-    composite = (inertias.flatten(-2, -1).mT @ plan.support.to(inertias.dtype)).mT  # (N, njoints, 36)
+    composite = (inertias.flatten(-2, -1).mT @ plan.support).mT  # (N, njoints, 36)
     composite = composite.reshape(*inertias.shape)[..., plan.jacobian.column_owner, :, :]  # (N, nv_full, 6, 6)
     return small_matmul(composite, kin.columns.mT.unsqueeze(-1)).squeeze(-1).mT
 
