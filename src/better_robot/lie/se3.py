@@ -233,9 +233,7 @@ def sclerp(
     if isinstance(t, torch.Tensor):
         tensors["t"] = (t, ())
     check_tensors(**tensors)
-    t = torch.as_tensor(t, dtype=T1.dtype, device=T1.device)
-    while t.dim() < T1.dim():
-        t = t.unsqueeze(-1)
+    t = torch.as_tensor(t, dtype=T1.dtype, device=T1.device).unsqueeze(-1)  # (..., 1): t has no event axis
 
     xi = log_raw(compose_raw(inverse_raw(T1), T2))
     return compose_raw(T1, exp_raw(t * xi))

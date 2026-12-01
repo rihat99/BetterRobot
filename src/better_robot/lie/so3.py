@@ -298,9 +298,7 @@ def slerp(
     if isinstance(t, torch.Tensor):
         tensors["t"] = (t, ())
     check_tensors(**tensors)
-    t = torch.as_tensor(t, dtype=q1.dtype, device=q1.device)
-    while t.dim() < q1.dim():
-        t = t.unsqueeze(-1)
+    t = torch.as_tensor(t, dtype=q1.dtype, device=q1.device).unsqueeze(-1)  # (..., 1): t has no event axis
 
     dot = (q1 * q2).sum(dim=-1, keepdim=True)
     q2 = torch.where(dot < 0, -q2, q2)
