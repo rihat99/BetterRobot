@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Callable
-from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -36,6 +35,7 @@ from better_robot.viewer import (
     Viewer,
 )
 from better_robot.viewer.tools import PoseGizmo
+from tests.support.ports import free_port
 from tests.support.robots import panda_urdf
 
 #: Methods that play the test or the browser, not viser: ``control`` finds a control, ``fire`` sends an event.
@@ -73,6 +73,24 @@ def test_removing_a_pointer_callback_that_is_not_held_does_nothing_as_on_viser()
     assert scene.pointers == [("click", print), ("rect-select", repr)]
     scene.remove_click_callback()
     assert scene.pointers == [("rect-select", repr)]
+
+
+def test_a_value_set_from_code_runs_the_callbacks_as_on_viser() -> None:
+    """viser runs a control's callbacks at once when code sets a new value, with no client, and none for the value it
+    holds; the stand-in ran none, which hid a ``set_visible`` that showed layers it was not asked to."""
+    real = viser.ViserServer(host="127.0.0.1", port=free_port(), verbose=False)
+    try:
+        for gui in (real.gui, FakeServer().gui):
+            calls: list[tuple[object, object]] = []
+            box = gui.add_checkbox("Shown", initial_value=True)
+            style = gui.add_dropdown("Style", options=("meshes", "medium"), initial_value="meshes")
+            for handle in (box, style):
+                handle.on_update(lambda event, handle=handle: calls.append((handle.value, event.client)))
+            box.value, style.value = True, "meshes"
+            box.value, style.value = False, "medium"
+            assert calls == [(False, None), ("medium", None)], type(gui).__name__
+    finally:
+        real.stop()
 
 
 @pytest.mark.slow
@@ -113,8 +131,7 @@ def _drive_the_sidebar(viewer: Viewer) -> None:
     sidebar.checkbox("Robot", "Frames", value=False, on_change=print).value = True
     sidebar.button("Robot", "Reset", on_click=print).fire()
     style = server.gui.control("Style")
-    style.value = "medium"
-    style.fire(SimpleNamespace(client=server.clients[0]))  # refused: back to "meshes", a notification shown
+    style.value = "medium"  # refused: back to "meshes", a notification shown
     assert style.value == "meshes" and server.clients[0].notifications[0]["color"] == "red"
     robot = RobotVisual(br.load(panda_urdf()), medium=SkeletonRecipe(limits=True), frames=True)
     viewer.add(robot).set_style("minimal")  # a robot joins the Robot section made above; both its skeletons are built

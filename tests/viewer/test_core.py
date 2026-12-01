@@ -65,7 +65,6 @@ def test_hidden_layers_are_skipped_and_catch_up_when_shown_again() -> None:
     viewer.add(PointsLayer("cloud", np.zeros((1, 3))))  # a second tag brings the Layers checkboxes
     checkbox = server.gui.control("Skel")
     checkbox.value = False
-    checkbox.fire()
     assert server.scene.nodes["/skel/skel/spheres"].visible is False
     server.scene.log.clear()
     viewer.timeline.step = 6
@@ -148,7 +147,6 @@ def test_timeline_clamps_loops_and_drives_the_gui_slider() -> None:
     timeline.step = -3
     assert timeline.step == 0
     slider.value = 2
-    slider.fire()
     assert seen == [4, 0, 2]
     timeline.extend(8)
     assert slider.max == 7
@@ -177,15 +175,12 @@ def test_timeline_controls_run_under_the_viewer_lock_without_waiting_for_playbac
     viewer.add(_skeleton(1000))
     play, speed = server.gui.control("Play"), server.gui.control("Speed")
     assert [c.name for c in server.gui.controls if c.kind != "GuiFolderHandle"][:4] == ["Play", "Step", "Speed", "Loop"]
-    play.value = True
-    play.fire()  # under the lock, as every sidebar callback
+    play.value = True  # runs its callback under the lock, as every sidebar callback
     time.sleep(0.1)
     speed.value = "2\u00d7"
-    speed.fire()
     assert viewer.timeline.playing and viewer.timeline.speed == 2.0  # no restart: the thread reads it
     with viewer.lock:  # the playback thread waits for this lock: unticking Play must not wait for the thread
         play.value = False
-        play.fire()
     assert not viewer.timeline.playing
     viewer.timeline.pause()  # outside the lock it waits for the thread to end
 
@@ -594,7 +589,6 @@ def test_a_shared_dropdown_offers_only_what_the_layers_still_there_offer() -> No
     assert style.options == ("minimal", "medium") and style.value == "minimal"
     assert chosen == {"meshes": [], "skeleton": []}
     style.value = "medium"
-    style.fire(None)
     assert chosen["skeleton"] == ["medium"]
 
 
@@ -634,7 +628,6 @@ def test_removing_or_replacing_a_layer_never_restyles_the_others() -> None:
     assert "meshes" not in style.options and style.value in style.options
     g1 = viewer.add(_Styled("g1", ("meshes", *styles), "meshes"))
     style.value = "meshes"  # a choice in the browser: the robots that have it follow
-    style.fire(None)
     new = _Styled("panda2", styles, "medium")
     viewer.replace(g1, new)
     assert new.style == "medium" and new.chosen == [] and panda.style == "medium"
@@ -665,12 +658,10 @@ def test_layers_section_has_a_checkbox_per_tag_once_there_are_two_and_follows_se
     viewer.set_visible(hand, False)
     assert boxes()["Robot"].value is False
     boxes()["Skel"].value = False
-    boxes()["Skel"].fire()
     assert skel.visible is False
 
     viewer.show(4)
     boxes()["Robot"].value = True
-    boxes()["Robot"].fire()
     assert arm.visible and hand.visible
     np.testing.assert_array_equal(server.scene.nodes["/robot/arm/spheres"].batched_positions, arm.centers[4])
     folder = server.gui.control("Layers")
