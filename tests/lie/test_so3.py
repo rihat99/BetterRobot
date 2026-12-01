@@ -81,6 +81,17 @@ def test_log_and_its_jacobian_match_the_closed_form_at_small_angles(theta, scale
     torch.testing.assert_close(torch.func.jacrev(so3.log)(q), expected_jacobian, atol=4e-15, rtol=0.0)
 
 
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_log_of_the_zero_quaternion_is_zero_with_a_finite_gradient(dtype):
+    """A zero quaternion (padding, a zeroed buffer) logs to zero, and a batch gradient through it stays finite; the
+    series ``6 w / (|v|² + 3 w²)`` gave 0 / 0 there."""
+    q = torch.tensor([[0.0, 0.0, 0.0, 0.0], [0.1, -0.2, 0.3, 0.9]], dtype=dtype, requires_grad=True)
+    log = so3.log(q)
+    log.sum().backward()
+    assert log[0].tolist() == [0.0, 0.0, 0.0]
+    assert torch.isfinite(q.grad).all()
+
+
 @pytest.mark.parametrize(("axis_batch", "angle_batch"), [((4,), ()), ((4,), (1,)), ((2, 4), (4,)), ((), (4,))])
 def test_from_axis_angle_broadcasts_axis_and_angle(axis_batch, angle_batch):
     """The batch axes of ``axis`` and ``angle`` broadcast together; with more axis axes than angle axes it raised.

@@ -61,7 +61,10 @@ def inverse_raw(t: torch.Tensor) -> torch.Tensor:
 
 
 def log(t: torch.Tensor) -> torch.Tensor:
-    """SE3 → se3 tangent. ``(..., 7) → (..., 6)``."""
+    """SE3 → se3 tangent. ``(..., 7) → (..., 6)``.
+
+    The quaternion is read as in ``so3.log``: a norm ``r >= 0.25`` as ``q / r``, the zero quaternion as no rotation.
+    """
     check_tensor("t", t, shape=(7,))
     return log_raw(t)
 
