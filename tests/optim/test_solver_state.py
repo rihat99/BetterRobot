@@ -91,6 +91,16 @@ def test_warm_started_lbfgs_keeps_its_memory() -> None:
     assert resumed.iterations == 1 and bool((resumed.state.extra["rho"] != 0).any())
 
 
+def test_lbfgs_keeps_the_memory_of_a_done_problem_while_the_others_step() -> None:
+    """Problem 0 is done after 6 steps, the stiffer problem 1 after more; over a fixed budget a done problem's
+    curvature pairs were dropped as after a failed line search, so a warm start from it had no memory."""
+    scale = torch.tensor([[1.0, 1.0], [1.0, 30.0]], dtype=torch.float64)
+    problem = optim.Problem({"x": torch.ones(2, 2, dtype=torch.float64)}, data={"s": scale})
+    problem.residual("fit", lambda x, s: s * x + 0.1 * x**3)
+    result = optim.run(problem, [optim.Phase(optim.LBFGS(history=5), 40, stop_every=0)])
+    assert bool(result.done.all()) and bool((result.state.extra["rho"] > 0).all())
+
+
 def test_time_problem_without_window_warns_on_dense_fallback() -> None:
     path = torch.zeros(1, 4, 2, dtype=torch.float64)
     problem = optim.Problem({"path": path}, time=("path",))

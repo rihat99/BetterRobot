@@ -732,7 +732,8 @@ class LBFGS(Solver):
         s_new = torch.where(keep[:, None, None], pushed(s, best_step), s)
         y_new = torch.where(keep[:, None, None], pushed(y, change), y)
         rho_new = torch.where(keep[:, None], pushed(rho, 1.0 / curvature.clamp_min(1e-30)), rho)
-        rho_new = torch.where(found[:, None], rho_new, torch.zeros_like(rho_new))  # failed search: forget history
+        # failed search: forget history; a done problem searched nothing and keeps its pairs
+        rho_new = torch.where((found | state.done)[:, None], rho_new, torch.zeros_like(rho_new))
         gradient_tolerance, _, _ = _tolerances(g.dtype, self.gradient_tolerance, None, None)
         grad_norm = _projected(g_new, problem.step_bounds(best_x)).abs().amax(-1)  # at the new point
         done = state.done | (grad_norm < gradient_tolerance) | (first_step & ~found)
