@@ -410,6 +410,18 @@ def test_a_weight_that_does_not_fit_its_residual_raises_naming_the_term():
         base.loss()
 
 
+def test_a_negative_number_as_a_residual_weight_is_refused():
+    """``½ · weight · Σ r²`` with ``weight=-1`` took the residual times ``(-1) ** 0.5`` and returned a complex loss."""
+    problem = optim.Problem({"x": torch.ones(1, 1, dtype=torch.float64)})
+    with pytest.raises(exceptions.ArgumentError, match="weight must be at least 0"):
+        problem.residual("fit", lambda x: x, weight=-1.0)
+    problem.residual("fit", lambda x: x)
+    with pytest.raises(exceptions.ArgumentError, match="weight must be at least 0"):
+        problem.with_(weights={"fit": -1.0})
+    problem.scalar("reward", lambda x: x.sum(-1), weight=-1.0)  # a scalar term is any loss: its sign is the caller's
+    assert problem.loss().dtype == torch.float64
+
+
 def test_solve_layer_refuses_a_scalar_term():
     scalar = optim.Problem(
         {"x": torch.zeros(2, 1, dtype=torch.float64)}, data={"a": torch.ones(2, 1, dtype=torch.float64)}

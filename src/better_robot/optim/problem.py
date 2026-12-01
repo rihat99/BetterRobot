@@ -64,8 +64,9 @@ class Term:
 
 
 def _require_row_weight(name: str, kind: str, weight: float | torch.Tensor) -> None:
-    """Refuse a negative number as the weight of a constraint term: it would turn the row around."""
-    if kind in CONSTRAINTS and not isinstance(weight, torch.Tensor) and weight < 0:
+    """Refuse a negative number as the weight of a term with rows: a residual's rows are scaled by its square root,
+    and a constraint's row would turn around."""
+    if kind != "scalar" and not isinstance(weight, torch.Tensor) and weight < 0:
         raise ArgumentError(f"{kind} term {name!r}: weight must be at least 0 (0 switches the term off), got {weight}")
 
 
@@ -272,10 +273,10 @@ class Problem:
 
         Its loss is ``½ · weight · Σ r²``; with a ``kernel`` the last axis is one robust
         group and the loss is ``Σ kernel.rho(weight · ‖r‖²)`` over the other axes.
-        A tensor ``weight`` has the shape of the output, with or without the batch axis.
-        ``reads`` defaults to the parameter names of ``fn``. ``jacobian`` is optional: without it the
-        Jacobian comes from autodiff. A ``TermFn`` brings its own ``reads``, ``jacobian`` and ``window``;
-        a keyword given here replaces the bundle's.
+        A tensor ``weight`` has the shape of the output, with or without the batch axis; a negative number is
+        refused (``ArgumentError``), a negative entry of a tensor is not checked. ``reads`` defaults to the
+        parameter names of ``fn``. ``jacobian`` is optional: without it the Jacobian comes from autodiff. A
+        ``TermFn`` brings its own ``reads``, ``jacobian`` and ``window``; a keyword given here replaces the bundle's.
 
         ``window=k`` declares a time-local term: the output is ``(B, T - k + 1, m)`` and row
         ``t`` depends only on knots ``t .. t + k - 1`` of the time variables (``k=1`` for a
