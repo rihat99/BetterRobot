@@ -35,4 +35,4 @@ class JointFixed(JointModel):
 
     @override
     def random(self, generator: torch.Generator, *, lower: torch.Tensor, upper: torch.Tensor) -> torch.Tensor:
-        return torch.zeros(0, dtype=lower.dtype)
+        return torch.zeros(0, dtype=lower.dtype, device=lower.device)
