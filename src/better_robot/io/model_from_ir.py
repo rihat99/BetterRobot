@@ -467,8 +467,11 @@ def _mimic_limits(
                 f"{joint_names[target]!r}"
             )
         absolute_scale = abs(scale)
-        velocity[public_v] = torch.minimum(velocity[public_v], limits.velocity[full_v] / absolute_scale)
-        effort[public_v] = effort[public_v] + absolute_scale * limits.effort[full_v]
+        # 0.0 stores "no limit": it never narrows a velocity limit, and it leaves a summed effort unlimited.
+        own, follower = velocity[public_v], limits.velocity[full_v] / absolute_scale
+        velocity[public_v] = torch.where((own > 0) & (follower > 0), torch.minimum(own, follower), own + follower)
+        own, follower = effort[public_v], absolute_scale * limits.effort[full_v]
+        effort[public_v] = torch.where((own > 0) & (follower > 0), own + follower, 0.0)
         armature[public_v] = armature[public_v] + scale**2 * limits.armature[full_v]
         damping[public_v] = damping[public_v] + scale**2 * limits.damping[full_v]
 
