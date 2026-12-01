@@ -132,6 +132,12 @@ def test_ray_hit_sphere_and_rect_selection() -> None:
     assert hit[1] == 0
     assert ray_hit(np.array([0.2, 0.2, 2.0]), np.array([0.0, 0.0, 1.0]), vertices=vertices, faces=faces) is None
     assert vertices_in_sphere(vertices, np.zeros(3), radius=1.5).tolist() == [0, 1, 2]
+    # Scale-free: a triangle of 5e-5 m edges (a fine scan mesh) is hit as its 1 m copy is; a zero-area one never is.
+    small = ray_hit(np.array([1e-5, 1e-5, -1.0]), np.array([0.0, 0.0, 1.0]), vertices=5e-5 * vertices, faces=faces)
+    assert small is not None
+    np.testing.assert_allclose(small[0], [1e-5, 1e-5, 5e-5])
+    flat = np.array([[0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [2.0, 0.0, 1.0]])
+    assert ray_hit(np.array([1.0, 0.0, -1.0]), np.array([0.0, 0.0, 1.0]), vertices=flat, faces=faces) is None
 
     # Camera at the origin looking down +z (identity orientation): the triangle sits in front, the far
     # vertex off-centre; a marquee around the image centre selects the first three vertices only.
