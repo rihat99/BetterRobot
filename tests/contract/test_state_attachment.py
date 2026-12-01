@@ -4,6 +4,7 @@ never wrong numbers or a raw torch error. The functions are found from the packa
 
 from __future__ import annotations
 
+import copy
 import inspect
 
 import pytest
@@ -53,3 +54,6 @@ def test_state_of_a_copy_with_other_placements_or_a_wider_value_batch_is_rejecte
             function(model.with_values(**{field: moved}), state, **kwargs)
     with pytest.raises(ShapeError, match=r"does not broadcast to the state batch \(\)"):
         function(model.with_values(body_inertias=model.body_inertias.expand(2, -1, -1)), state, **kwargs)
+    # A deepcopy holds equal placements in tensors of its own; the message names that cause and the fix.
+    with pytest.raises(ModelError, match=r"after copy\.deepcopy, .* recompute the state with forward_kinematics"):
+        function(copy.deepcopy(model), state, **kwargs)

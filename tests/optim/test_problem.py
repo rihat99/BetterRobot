@@ -445,24 +445,23 @@ def _scaled_targets(layout: str, t: torch.Tensor) -> tuple[optim.Problem, str]:
     return problem, "path"
 
 
-@pytest.mark.parametrize("layout", ["dense", "banded", "arrow", "schur"])
-def test_solve_layer_gives_a_problem_whose_factorization_fails_no_nan_gradient(layout):
+@pytest.mark.parametrize(("layout", "factor"), [("dense", -1.0), ("banded", -3.0), ("arrow", -3.0), ("schur", 1.5)])
+def test_solve_layer_gives_a_problem_whose_factorization_fails_no_nan_gradient(layout, factor):
     """Problem 0 reads a NaN, so its normal equations cannot be factored, and the loss reads problem 1 only. The
     zero gradient of its rejected step went back through the NaN factor and came out NaN at every entry of its data
     (on the arrow layout the shared-column check raised first). The NaN entry itself stays NaN: the caller's term
-    multiplies it by that zero."""
+    multiplies it by that zero.
+
+    Oracle, by hand: dense ``t x = 1`` gives ``x = 1/t`` and the loss ``Σ 1/t``; banded and arrow hold three knots at
+    ``1/t`` (the anchor keeps the offset at 0); schur has ``offset = 0.5/t`` and three knots at ``1 - 0.5/t``. So the
+    gradient of problem 1 is ``factor / t²``. ``damping=0`` leaves only the solve's floor (1e-9 of the unit diagonal),
+    which the Schur complement amplifies to about 2e-7 of the gradient; rtol 1e-6, float64."""
     t = torch.tensor([[float("nan"), 0.5], [0.3, -0.2]], dtype=torch.float64, requires_grad=True)
     problem, name = _scaled_targets(layout, t)
-    (grad,) = torch.autograd.grad(
-        optim.solve_layer(problem, optim.LevenbergMarquardt(), iterations=50).x[name][1].sum(), t
-    )
-    alone = t[1:].detach().clone().requires_grad_(True)
-    problem, _ = _scaled_targets(layout, alone)
-    (expected,) = torch.autograd.grad(
-        optim.solve_layer(problem, optim.LevenbergMarquardt(), iterations=50).x[name].sum(), alone
-    )
+    layer = optim.solve_layer(problem, optim.LevenbergMarquardt(), iterations=50, damping=0.0)
+    (grad,) = torch.autograd.grad(layer.x[name][1].sum(), t)
     assert grad[0, 1] == 0.0
-    torch.testing.assert_close(grad[1:], expected, atol=1e-12, rtol=0)
+    torch.testing.assert_close(grad[1], factor / t[1].detach() ** 2, rtol=1e-6, atol=0.0)
 
 
 def test_solve_layer_refuses_a_scalar_term():
@@ -545,9 +544,11 @@ def test_augmented_lagrangian_holds_terms_that_return_value_and_info():
     torch.testing.assert_close(result.x["x"], torch.tensor([[0.2, 0.55, 0.25]], dtype=torch.float64), atol=1e-7, rtol=0)
 
 
-def test_check_jacobian_flags_shared_columns_through_a_once_differentiable_op():
-    """The columns of a variable without a time axis come from a derivative of a backward pass, from which an op whose
-    backward is not differentiable drops out: here all of them, so the whole camera block of ``H`` is missing."""
+def test_shared_columns_through_a_backward_without_grad_fail_at_registration():
+    """The columns of a variable without a time axis come from a derivative of a backward pass, from which a backward
+    that autograd cannot differentiate drops out without an error: here all of them, so the whole camera block of ``H``
+    would be missing and LM would stop at the start. Registration refuses the term; a differentiable backward, or one
+    only on the path from the time variable, registers and matches plain autodiff (``check_jacobian``)."""
 
     class Once(torch.autograd.Function):
         @staticmethod
@@ -560,17 +561,47 @@ def test_check_jacobian_flags_shared_columns_through_a_once_differentiable_op():
             with torch.no_grad():
                 return grad * ctx.saved_tensors[0].cos()
 
-    def problem(shared):
+    class Marked(torch.autograd.Function):
+        @staticmethod
+        def forward(ctx, value):
+            ctx.save_for_backward(value)
+            return value.sin()
+
+        @staticmethod
+        @torch.autograd.function.once_differentiable
+        def backward(ctx, grad):
+            return grad * ctx.saved_tensors[0].cos()
+
+    class Twice(torch.autograd.Function):
+        @staticmethod
+        def forward(ctx, value):
+            ctx.save_for_backward(value)
+            return value.sin()
+
+        @staticmethod
+        def backward(ctx, grad):
+            return grad * ctx.saved_tensors[0].cos()
+
+    def problem(on_cam, on_path=torch.cos):
         path = torch.linspace(0.1, 1.0, 12, dtype=torch.float64).reshape(1, 4, 3)
         problem = optim.Problem({"path": path, "cam": torch.full((1, 3), 0.4, dtype=torch.float64)}, time=("path",))
-        problem.residual("view", lambda path, cam: path.cos() * shared(cam)[:, None], window=1)
+        problem.residual("view", lambda path, cam: on_path(path) * on_cam(cam)[:, None], window=1)
         return problem
 
-    assert optim.check_jacobian(problem(Once.apply))["view"] > 0.5
-    assert optim.check_jacobian(problem(torch.sin))["view"] < 1e-12
+    for broken, name in ((Once.apply, "Once"), (Marked.apply, "Marked")):
+        with pytest.raises(
+            exceptions.ArgumentError, match=rf"residual 'view': the backward of \['{name}'\] .*\['cam'\]"
+        ):
+            problem(broken)
+    for valid in (problem(torch.sin), problem(Twice.apply), problem(torch.sin, on_path=Once.apply)):
+        assert optim.check_jacobian(valid)["view"] < 1e-12
 
 
-def test_check_jacobian_flags_a_partly_dropped_shared_column_at_a_converged_optimum():
+def test_a_partly_dropped_shared_column_fails_at_registration_whatever_the_values():
+    """Half of the offset path through a backward that runs without grad: the offset block of ``H`` would be a quarter
+    of its size. Registration refuses the term at the start, at a converged optimum and with a NaN in one batch
+    element (the check reads the graph, not values), and the valid term registers at all three."""
+
     class Once(torch.autograd.Function):
         @staticmethod
         def forward(ctx, value):
@@ -583,8 +614,8 @@ def test_check_jacobian_flags_a_partly_dropped_shared_column_at_a_converged_opti
 
     goal = 0.3 * torch.randn(2, 6, 2, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
 
-    def arrow(shared):
-        variables = {
+    def arrow(shared, start=None):
+        variables = start or {
             "path": torch.zeros(2, 6, 2, dtype=torch.float64),
             "offset": torch.zeros(2, 2, dtype=torch.float64),
         }
@@ -594,14 +625,17 @@ def test_check_jacobian_flags_a_partly_dropped_shared_column_at_a_converged_opti
         problem.residual("smooth", lambda path: 0.5 * (path[:, 1:] - path[:, :-1]), window=2)
         return problem
 
-    # The fit residuals stay nonzero at the optimum, so the offset gradient is a sum of products that cancel to
-    # round-off there; the check compares H and g, not that gradient.
     solver = optim.LevenbergMarquardt(gradient_tolerance=0.0, loss_tolerance=0.0, step_tolerance=0.0)
-    result = optim.solve(arrow(lambda offset: offset), solver, iterations=400)
-    assert optim.check_jacobian(arrow(lambda offset: offset), result.x)["fit"] < 1e-12
-    # Half of the offset path missing from the double backward: the offset block of H is a quarter of its size.
-    broken = arrow(lambda offset: 0.5 * offset + 0.5 * Once.apply(offset))
-    assert optim.check_jacobian(broken, result.x)["fit"] > 0.5
+    optimum = optim.solve(arrow(lambda offset: offset), solver, iterations=400).x
+    with_nan = {"path": optimum["path"], "offset": optimum["offset"].clone()}
+    with_nan["offset"][0, 0] = torch.nan
+    assert optim.check_jacobian(arrow(lambda offset: offset), optimum)["fit"] < 1e-12
+    for start in (None, optimum, with_nan):
+        arrow(lambda offset: offset, start)
+        with pytest.raises(
+            exceptions.ArgumentError, match=r"residual 'fit': the backward of \['Once'\] .*\['offset'\]"
+        ):
+            arrow(lambda offset: 0.5 * offset + 0.5 * Once.apply(offset), start)
 
 
 def test_cached_returns_its_name_and_unknown_cached_read_fails_at_registration():

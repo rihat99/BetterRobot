@@ -9,8 +9,7 @@ import torch
 from ..kinematics import KinematicState
 from ..kinematics.forward import check_state
 from ..kinematics.configuration import reduced_columns
-from ..lie.checks import check_tensor
-from ..model._checks import expand_batch
+from ..lie.checks import check_broadcast, check_tensor
 from ..model.model import Model
 from ._world import centroidal_map_full, world_kinematics
 
@@ -46,13 +45,15 @@ def _centroidal_map(model: Model, state: KinematicState) -> torch.Tensor:
 
 
 def centroidal_momentum(model: Model, state: KinematicState, *, v: torch.Tensor) -> torch.Tensor:
-    """Centroidal momentum ``h_g = A_g(q) v``, ``(B..., 6)``, for ``v: (B..., nv)``; rows as `centroidal_map`.
+    """Centroidal momentum ``h_g = A_g(q) v``, ``(B..., 6)``, for ``v: (V..., nv)``; rows as `centroidal_map`.
 
-    Raises as `inverse_dynamics` for a ``v`` that is not a tensor of the model's dtype and device ending in ``nv``.
+    ``B...`` is the broadcast of ``V...`` and the state's batch, so a ``v`` with more batch axes than the state (several
+    velocities per configuration) is allowed. Raises `ShapeError` when the two batches do not broadcast, and as
+    `inverse_dynamics` for a ``v`` that is not a tensor of the model's dtype and device ending in ``nv``.
     """
     check_state(model, state)
     check_tensor("v", v, shape=(model.nv,), dtype=model.dtype, device=model.device)
-    v = expand_batch("v", v, tuple(state.q.shape[:-1]), (model.nv,))
+    check_broadcast(state=tuple(state.q.shape[:-1]), v=tuple(v.shape[:-1]))
     return (_centroidal_map(model, state) @ v.unsqueeze(-1)).squeeze(-1)
 
 

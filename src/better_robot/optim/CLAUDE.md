@@ -4,17 +4,17 @@ The design is the package docstring (`__init__.py`). This package imports torch 
 and knows nothing about robots (`tests/contract/test_layer_dependencies.py`, `tests/contract/test_optional_imports.py`);
 robot terms live in `better_robot.terms`. Each invariant names its enforcer; `[review]` means a reviewer checks it.
 
-- Nothing inside a solver `step` reads a tensor back to Python (two exceptions: the validity check
-  of autodiff columns of shared variables in a time-local term, and the `LBFGS` line search, which
-  stops once every problem has its step: one read per trial); shapes never change. Done or
-  rejected batch elements keep their old values through `torch.where`.
+- No solver `step` reads a tensor back to Python but the `LBFGS` line search (one read per trial, to stop once every
+  problem has its step); shapes never change; done or rejected batch elements keep their values through `torch.where`.
   `tests/contract/test_hot_path_lint.py` (watches `src/better_robot/optim/solvers.py`),
   `tests/optim/test_solver_state.py::test_lbfgs_line_search_stops_once_every_problem_has_a_step`, `[review]`.
 - Cached values are computed at most once per evaluation and stay inside the autodiff trace.
   `tests/optim/test_problem.py::test_linearize_gradient_matches_autograd_of_loss`.
-- `window=` is trusted; `check_jacobian` is the test for it and for every analytic `jacobian`.
+- `window=` is trusted; `check_jacobian` tests it and every analytic `jacobian`. Registration refuses a time-local
+  autodiff term whose path from a variable without a time axis runs a custom backward autograd cannot differentiate.
   `tests/optim/test_problem.py::test_time_local_terms_match_row_by_row_autodiff`,
-  `tests/terms/test_robot_terms.py::test_analytic_jacobians_match_autodiff`.
+  `tests/terms/test_robot_terms.py::test_analytic_jacobians_match_autodiff`,
+  `tests/optim/test_problem.py::test_shared_columns_through_a_backward_without_grad_fail_at_registration`.
 - After `step`, `State.extra` carries the diagnostic keys named in `solvers.DIAGNOSTICS` (key set in the
   `State` docstring); `run` stacks them into `Result.diagnostics`. A solver's `warm_keys` are the `extra`
   entries a warm start (`state=`) keeps; everything else is recomputed by `init`. `State.solver` is the class
