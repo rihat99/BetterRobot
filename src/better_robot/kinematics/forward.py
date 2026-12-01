@@ -178,7 +178,9 @@ def check_state(model: Model, state: KinematicState) -> None:
     if stale:
         raise ModelError(
             f"state comes from a model with other {' and '.join(stale)} than model {model.name!r}, so its poses "
-            "are not this model's; pass the state of forward_kinematics(model, q)"
+            "are not this model's: a model has placement tensors of its own after copy.deepcopy, a pickle round trip, "
+            "a second load of the robot or with_values with new placements, even when their values are equal; "
+            "recompute the state with forward_kinematics(model, q)"
         )
     batch = tuple(state.q.shape[:-1])
     if batch_shape(model, "state.q", state.q, (model.nq,)) != batch:

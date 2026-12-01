@@ -115,7 +115,9 @@ one; recompute it with `forward_kinematics`. Every function taking `(model, stat
 on another device raises `DtypeMismatchError` or `DeviceMismatchError`, a state of another structure `ModelError`.
 A copy of the same robot (`with_values`) is accepted when it keeps the state's joint and frame placement tensors,
 from which the state's poses come: a copy with other placements raises `ModelError`, and a copy whose value batch
-(`with_values(body_inertias=...)`) does not broadcast to the state's batch raises `ShapeError`.
+(`with_values(body_inertias=...)`) does not broadcast to the state's batch raises `ShapeError`. The placements are
+compared by identity, without reading values, so a `copy.deepcopy`, a pickle round trip or a second load of the
+robot counts as other placements; the error names these causes and the fix, `forward_kinematics(model, q)`.
 
 Enforcement: `tests/contract/test_caches.py`, `tests/contract/test_dtype_device.py`,
 `tests/contract/test_state_attachment.py`; `[review]`.
