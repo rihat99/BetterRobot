@@ -148,7 +148,7 @@
    "loadavg": "13.34 40.73 46.59 7/17142 3313110",
    "success_fraction": 0.46875,
    "worst_violation_m": 8.168444037437439e-05,
-   "ops": 31372,
+   "ops": 31414,
    "host_syncs": 0,
    "graph_breaks": 3,
    "recompiles": 11
@@ -159,7 +159,7 @@
    "loadavg": "10.77 36.20 44.78 8/17074 3317429",
    "success_fraction": 0.0,
    "worst_violation_m": 0.01577683538198471,
-   "ops": 29324,
+   "ops": 29304,
    "host_syncs": 0,
    "graph_breaks": 0,
    "recompiles": 3
@@ -168,7 +168,7 @@
    "row": "qp/n7m30/B1",
    "batch": 1,
    "loadavg": "13.85 28.35 40.52 7/17178 3330979",
-   "ops": 560,
+   "ops": 559,
    "host_syncs": 0,
    "graph_breaks": 0,
    "recompiles": 1
@@ -177,7 +177,7 @@
    "row": "qp/n35m150/B1024",
    "batch": 1024,
    "loadavg": "13.29 27.75 40.19 8/17171 3331216",
-   "ops": 560,
+   "ops": 559,
    "host_syncs": 0,
    "graph_breaks": 0,
    "recompiles": 2
