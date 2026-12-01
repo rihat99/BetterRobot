@@ -18,6 +18,7 @@ moved to the front of Vulkan's device list by Mesa's device-select layer (``DRI_
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
 import os
 import re
@@ -328,8 +329,9 @@ class _Page:
 
     def __exit__(self, *exc: object) -> None:
         """Kill the browser and its helpers, which outlive it by a moment and write into the profile, then remove it."""
-        if self._process is not None and self._process.poll() is None:
-            os.killpg(self._process.pid, signal.SIGKILL)
+        if self._process is not None:  # also when the main process has exited: its helpers may not have
+            with contextlib.suppress(ProcessLookupError):  # no process of the group is left
+                os.killpg(self._process.pid, signal.SIGKILL)
             self._process.wait()
         if self._pipes is not None:
             for fd in self._pipes:
@@ -452,7 +454,9 @@ class _Page:
         assert self._pipes is not None and self._process is not None
         self._id += 1
         message = {"id": self._id, "method": method, "params": params} | ({"sessionId": session} if session else {})
-        os.write(self._pipes[0], json.dumps(message).encode() + b"\0")
+        data = json.dumps(message).encode() + b"\0"
+        while data:  # a pipe write over 4 KiB (the recorder's script) may stop part way when a signal arrives
+            data = data[os.write(self._pipes[0], data) :]
         while True:
             while b"\0" not in self._buffer:
                 data = os.read(self._pipes[1], 1 << 20)
