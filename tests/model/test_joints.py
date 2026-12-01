@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+import math
 
 import pytest
 import torch
@@ -131,3 +132,18 @@ def test_plane_is_the_se2_exponential() -> None:
     arc = PLANE.integrate(q, torch.tensor([1.0, 0.0, torch.pi / 2], dtype=torch.float64))
     radius = 2.0 / torch.pi  # arc length 1 over a quarter turn
     torch.testing.assert_close(arc, torch.tensor([radius, radius, 0.0, 1.0], dtype=torch.float64))
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_plane_keeps_the_precision_of_its_dtype_above_the_series_cutoff(dtype: torch.dtype) -> None:
+    """Just above the cutoff ``eps ** 0.25`` of its series, ``(1 - cos θ) / θ`` cancels: written so, it lost a
+    relative 4.2e-5 in float32 and 2.8e-9 in float64. Oracle: the closed form in float64 ``math``, with
+    ``1 - cos θ = 2 sin²(θ / 2)``; a lateral speed ``[0, 1, θ]`` from the origin ends at ``[-b, a]``."""
+    angle = float(torch.tensor(1.5 * torch.finfo(dtype).eps ** 0.25, dtype=dtype))
+    a, b = math.sin(angle) / angle, 2.0 * math.sin(angle / 2.0) ** 2 / angle
+    start = torch.tensor([0.0, 0.0, 1.0, 0.0], dtype=dtype)
+    speed = torch.tensor([0.0, 1.0, angle], dtype=dtype)
+    end = torch.tensor([-b, a, math.cos(angle), math.sin(angle)], dtype=dtype)
+    tolerance = 4.0 * torch.finfo(dtype).eps
+    torch.testing.assert_close(PLANE.integrate(start, speed), end, rtol=0.0, atol=tolerance)
+    torch.testing.assert_close(PLANE.difference(start, end), speed, rtol=0.0, atol=tolerance)

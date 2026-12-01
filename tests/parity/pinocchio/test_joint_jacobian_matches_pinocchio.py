@@ -57,7 +57,7 @@ def test_joint_jacobian_matches_pinocchio(panda_both, joint_name, reference, pin
         J_br = joint_jacobian(br_model, state, joint=br_jid, reference=reference).detach().cpu().double().numpy()
         J_pin = pin.getJointJacobian(pin_model, pin_data, pin_jid, pin_reference)
         np.testing.assert_allclose(
-            J_br, J_pin, atol=2e-6, rtol=1e-5, err_msg=f"joint {joint_name}, reference {reference}"
+            J_br, J_pin, atol=1e-12, rtol=1e-10, err_msg=f"joint {joint_name}, reference {reference}"
         )
 
 
@@ -84,8 +84,8 @@ def test_joint_jacobian_batched_matches_pinocchio(panda_both, batch_shape, refer
         np.testing.assert_allclose(
             J_br[batch_index],
             J_pin,
-            atol=2e-6,
-            rtol=1e-5,
+            atol=1e-12,
+            rtol=1e-10,
             err_msg=f"batch {batch_index}, reference {reference}",
         )
 
@@ -122,7 +122,7 @@ def test_joint_jacobian_free_flyer_matches_pinocchio(g1_both, reference, pin_ref
         J_br = joint_jacobian(br_model, state, joint=br_jid, reference=reference).detach().cpu().numpy()
         J_pin = pin.getJointJacobian(pin_model, pin_data, pin_jid, pin_reference)[:, perm_v]
         np.testing.assert_allclose(
-            J_br, J_pin, atol=2e-6, rtol=1e-5, err_msg=f"joint {joint_name}, reference {reference}"
+            J_br, J_pin, atol=1e-12, rtol=1e-10, err_msg=f"joint {joint_name}, reference {reference}"
         )
 
 
@@ -153,5 +153,5 @@ def test_joint_jacobian_spherical_matches_pinocchio():
             J_pin = pin.getJointJacobian(pin_model, pin_data, pin_jid, pin_reference)
             # Programmatic, fp64 end-to-end — no URDF fp32 round-trip.
             np.testing.assert_allclose(
-                J_br, J_pin, atol=2e-6, rtol=1e-5, err_msg=f"joint {joint_name}, reference {reference}"
+                J_br, J_pin, atol=1e-12, rtol=1e-10, err_msg=f"joint {joint_name}, reference {reference}"
             )

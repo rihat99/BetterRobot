@@ -8,9 +8,8 @@ dropped transport term would hide on Panda.
 BetterRobot keeps the fixed joints Pinocchio merges, so joints/frames are
 resolved by name in both models (see ``test_joint_jacobian_matches_pinocchio``).
 
-Tolerances match the static frame-Jacobian file (``atol=2e-6, rtol=1e-5``) and stay
-as they are; J̇ carries one extra ``J × v`` product, which the kept tolerance covers
-without widening.
+Tolerances match the static Jacobian files (``atol=1e-12, rtol=1e-10``, float64); the
+measured gap is 1e-14, the one extra ``J × v`` product of J̇ included.
 """
 
 from __future__ import annotations
@@ -68,7 +67,7 @@ def test_joint_time_variation_matches_pinocchio(panda_both, joint_name, referenc
         )
         J_pin = pin.getJointJacobianTimeVariation(pin_model, pin_data, pin_jid, pin_reference)
         np.testing.assert_allclose(
-            J_br, J_pin, atol=2e-6, rtol=1e-5, err_msg=f"joint {joint_name}, reference {reference}"
+            J_br, J_pin, atol=1e-12, rtol=1e-10, err_msg=f"joint {joint_name}, reference {reference}"
         )
 
 
@@ -90,7 +89,9 @@ def test_frame_time_variation_matches_pinocchio(panda_both, reference, pin_refer
             .numpy()
         )
         J_pin = pin.getFrameJacobianTimeVariation(pin_model, pin_data, pin_fid, pin_reference)
-        np.testing.assert_allclose(J_br, J_pin, atol=2e-6, rtol=1e-5, err_msg=f"frame {br_name}, reference {reference}")
+        np.testing.assert_allclose(
+            J_br, J_pin, atol=1e-12, rtol=1e-10, err_msg=f"frame {br_name}, reference {reference}"
+        )
 
 
 @pytest.mark.parametrize("batch_shape", [(4,), (2, 3)], ids=["q1", "q_multi"])
@@ -117,8 +118,8 @@ def test_joint_time_variation_batched_matches_pinocchio(panda_both, batch_shape,
         np.testing.assert_allclose(
             J_br[batch_index],
             J_pin,
-            atol=2e-6,
-            rtol=1e-5,
+            atol=1e-12,
+            rtol=1e-10,
             err_msg=f"batch {batch_index}, reference {reference}",
         )
 
@@ -157,7 +158,7 @@ def test_joint_time_variation_free_flyer_matches_pinocchio(g1_both, reference, p
         )
         J_pin = pin.getJointJacobianTimeVariation(pin_model, pin_data, pin_jid, pin_reference)[:, perm_v]
         np.testing.assert_allclose(
-            J_br, J_pin, atol=2e-6, rtol=1e-5, err_msg=f"joint {joint_name}, reference {reference}"
+            J_br, J_pin, atol=1e-12, rtol=1e-10, err_msg=f"joint {joint_name}, reference {reference}"
         )
 
 
@@ -194,5 +195,5 @@ def test_joint_time_variation_spherical_matches_pinocchio():
             J_pin = pin.getJointJacobianTimeVariation(pin_model, pin_data, pin_jid, pin_reference)
             # Programmatic, fp64 end-to-end — no URDF fp32 round-trip.
             np.testing.assert_allclose(
-                J_br, J_pin, atol=2e-6, rtol=1e-5, err_msg=f"joint {joint_name}, reference {reference}"
+                J_br, J_pin, atol=1e-12, rtol=1e-10, err_msg=f"joint {joint_name}, reference {reference}"
             )

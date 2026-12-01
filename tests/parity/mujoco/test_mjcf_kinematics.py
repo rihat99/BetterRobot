@@ -6,7 +6,8 @@ orientations, degree ranges, ``limited="auto"``, a ``fromto`` capsule, a ball jo
 jointless body, sites (one on the world body), a hinge and a slide with a ``ref``, a scaled mesh MuJoCo recentres)
 and ``floating.xml`` (a free root away from the origin, a ball joint, a hinge); ``equality.xml`` couples two joints
 to a third by linear joint equalities. Configurations are drawn from a seeded generator whose seed is in the test
-id.
+id. The mass matrix, gravity and torques at a nonzero velocity and acceleration match ``mj_fullM``, ``qfrc_bias`` and
+``mj_inverse``. scipy turns quaternions into matrices, so no ``better_robot.lie`` call is in an assertion.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import mujoco
 import numpy as np
 import pytest
 import torch
+from scipy.spatial.transform import Rotation
 
 import better_robot as br
 
@@ -60,6 +62,17 @@ def _q_from_mujoco(model: br.Model, compiled: mujoco.MjModel, qpos: np.ndarray) 
     return q
 
 
+def _matrix(pose: np.ndarray) -> np.ndarray:
+    """``(3, 3)`` the rotation of a ``[tx, ty, tz, qx, qy, qz, qw]`` pose, converted by scipy, not ``better_robot``."""
+    return Rotation.from_quat(pose[3:]).as_matrix()
+
+
+def _compose(pose: np.ndarray, placement: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """``(translation (3,), rotation (3, 3))`` of the pose ``placement`` taken in the frame of ``pose``."""
+    rotation = _matrix(pose)
+    return pose[:3] + rotation @ placement[:3], rotation @ _matrix(placement)
+
+
 def _joint_offsets(compiled: mujoco.MjModel) -> np.ndarray:
     """``(nbody, 3)`` the ``jnt_pos`` of each body's joint: BetterRobot's joint frame is the body frame moved there."""
     offsets = np.zeros((compiled.nbody, 3))
@@ -74,20 +87,18 @@ def _assert_bodies_and_sites_match(
 ) -> None:
     """Every body's joint frame and every site of ``state`` where ``mj_kinematics`` put them in ``data``."""
     offsets = _joint_offsets(compiled)
-    rotations = br.lie.so3.to_matrix(state.joint_poses[:, 3:]).numpy()
+    poses = state.joint_poses.numpy()
     for joint_id in range(1, model.njoints):
         body = compiled.body(model.body_names[joint_id]).id
         expected = data.xpos[body] + data.xmat[body].reshape(3, 3) @ offsets[body]
-        translation_error = float(np.abs(state.joint_translations[joint_id].numpy() - expected).max())
-        rotation_error = float(np.abs(rotations[joint_id] - data.xmat[body].reshape(3, 3)).max())
+        translation_error = float(np.abs(poses[joint_id, :3] - expected).max())
+        rotation_error = float(np.abs(_matrix(poses[joint_id]) - data.xmat[body].reshape(3, 3)).max())
         assert translation_error <= TOLERANCE, model.body_names[joint_id]
         assert rotation_error <= TOLERANCE, model.body_names[joint_id]
     for site in range(compiled.nsite):
-        pose = state.frame_pose_of(compiled.site(site).name)
-        site_translation_error = float(np.abs(pose[:3].numpy() - data.site_xpos[site]).max())
-        site_rotation_error = float(
-            np.abs(br.lie.so3.to_matrix(pose[3:]).numpy() - data.site_xmat[site].reshape(3, 3)).max()
-        )
+        pose = state.frame_pose_of(compiled.site(site).name).numpy()
+        site_translation_error = float(np.abs(pose[:3] - data.site_xpos[site]).max())
+        site_rotation_error = float(np.abs(_matrix(pose) - data.site_xmat[site].reshape(3, 3)).max())
         assert site_translation_error <= TOLERANCE, compiled.site(site).name
         assert site_rotation_error <= TOLERANCE, compiled.site(site).name
 
@@ -162,24 +173,24 @@ def test_geometry_matches_mujoco(file: str, seed: int) -> None:
     state = br.forward_kinematics(model, _q_from_mujoco(model, compiled, data.qpos))
     geoms = [geom for geom in range(compiled.ngeom) if compiled.geom_bodyid[geom] != 0]
     assert len(shapes) == len(geoms)
+    poses = state.joint_poses.numpy()
     for geom, attached in zip(geoms, shapes, strict=True):
         shape, size = attached.shape, compiled.geom_size[geom]
         assert model.body_names[attached.body] == compiled.body(int(compiled.geom_bodyid[geom])).name
-        world = br.lie.se3.compose(state.joint_poses[attached.body], torch.tensor(shape.placement, dtype=torch.float64))
-        rotation = br.lie.so3.to_matrix(world[3:]).numpy()
+        translation, rotation = _compose(poses[attached.body], np.array(shape.placement))
         if isinstance(shape, br.model.Mesh):
             mesh = int(compiled.geom_dataid[geom])
             start, count = int(compiled.mesh_vertadr[mesh]), int(compiled.mesh_vertnum[mesh])
             recentred = compiled.mesh_vert[start : start + count].astype(np.float64)
             local = _obj_vertices(FILES[file].parent / shape.uri) * np.array(shape.scale)
-            ours = world[:3].numpy() + local @ rotation.T
+            ours = translation + local @ rotation.T
             theirs = data.geom_xpos[geom] + recentred @ data.geom_xmat[geom].reshape(3, 3).T
             mesh_error = max(_furthest_nearest(ours, theirs), _furthest_nearest(theirs, ours))
             # MuJoCo stores the recentred vertices in float32: rounding noise of that storage, 4 eps at their scale.
             mesh_tolerance = 4.0 * float(np.finfo(np.float32).eps) * float(np.abs(recentred).max())
             assert mesh_error <= mesh_tolerance, f"mesh vertices of geom {geom}"
             continue
-        translation_error = float(np.abs(world[:3].numpy() - data.geom_xpos[geom]).max())
+        translation_error = float(np.abs(translation - data.geom_xpos[geom]).max())
         rotation_error = float(np.abs(rotation - data.geom_xmat[geom].reshape(3, 3)).max())
         assert translation_error <= TOLERANCE, f"geom {geom} position"
         assert rotation_error <= TOLERANCE, f"geom {geom} orientation"
@@ -193,11 +204,9 @@ def test_geometry_matches_mujoco(file: str, seed: int) -> None:
         assert size_error <= TOLERANCE, f"geom {geom} size"
     body_name, ends = FROMTO[file]
     capsule = next(attached.shape for attached in shapes if model.body_names[attached.body] == body_name)
-    world = br.lie.se3.compose(
-        state.joint_poses[model.body_id(body_name)], torch.tensor(capsule.placement, dtype=torch.float64)
-    )
-    half = torch.tensor([0.0, 0.0, capsule.length / 2.0], dtype=torch.float64)
-    ours = torch.stack([br.lie.se3.act(world, half), br.lie.se3.act(world, -half)]).numpy()
+    translation, rotation = _compose(poses[model.body_id(body_name)], np.array(capsule.placement))
+    half = rotation @ np.array([0.0, 0.0, capsule.length / 2.0])
+    ours = np.stack([translation + half, translation - half])
     body = compiled.body(body_name).id
     theirs = data.xpos[body] + np.array(ends) @ data.xmat[body].reshape(3, 3).T
     fromto_error = _furthest_nearest(ours, theirs)
@@ -244,6 +253,50 @@ def test_mass_matrix_and_gravity_torque_match_mujoco(file: str, seed: int) -> No
     gravity_torque = br.inverse_dynamics(model, state, v=rest, a=rest).numpy()
     gravity_torque_error = float(np.abs(gravity_torque - velocity_map.T @ data.qfrc_bias).max())
     assert gravity_torque_error <= TOLERANCE, "gravity torque vs qfrc_bias"
+
+
+def _velocity_map_rate(model: br.Model, compiled: mujoco.MjModel, data: mujoco.MjData, v: np.ndarray) -> np.ndarray:
+    """``(nv_mujoco,)`` the time derivative of `_velocity_map` times ``v``: a free joint's world-frame linear velocity
+    ``R v_linear`` changes at ``R (ω × v_linear)``, ``ω`` its body-frame angular velocity; every other block is
+    constant."""
+    rate = np.zeros(compiled.nv)
+    for joint_id, name in enumerate(model.joint_names):
+        if model.nvs[joint_id] == 0 or compiled.jnt_type[compiled.joint(name).id] != mujoco.mjtJoint.mjJNT_FREE:
+            continue
+        joint, start = compiled.joint(name).id, model.idx_vs[joint_id]
+        rotation = data.xmat[int(compiled.jnt_bodyid[joint])].reshape(3, 3)
+        row = int(compiled.jnt_dofadr[joint])
+        rate[row : row + 3] = rotation @ np.cross(v[start + 3 : start + 6], v[start : start + 3])
+    return rate
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+@pytest.mark.parametrize("file", sorted(FILES))
+def test_inverse_dynamics_in_motion_matches_mujoco(file: str, seed: int) -> None:
+    """Torques at a nonzero velocity and acceleration against ``mj_inverse`` and against ``M qacc + qfrc_bias``
+    (``mj_fullM``, the bias at that velocity), with MuJoCo's passive forces and constraints off: BetterRobot models
+    neither damping nor contacts. ``qvel = V v`` and ``qacc = V a + V̇ v`` (`_velocity_map`, `_velocity_map_rate`)."""
+    compiled = mujoco.MjModel.from_xml_path(str(FILES[file]))
+    compiled.opt.disableflags |= (
+        mujoco.mjtDisableBit.mjDSBL_CONSTRAINT | mujoco.mjtDisableBit.mjDSBL_DAMPER | mujoco.mjtDisableBit.mjDSBL_SPRING
+    )
+    data = mujoco.MjData(compiled)
+    data.qpos[:] = _random_qpos(compiled, seed)
+    mujoco.mj_kinematics(compiled, data)
+    model = br.load(FILES[file], dtype=torch.float64)
+    state = br.forward_kinematics(model, _q_from_mujoco(model, compiled, data.qpos))
+    velocity_map = _velocity_map(model, compiled, data)
+    v, a = np.random.default_rng(seed).normal(size=(2, model.nv))
+    data.qvel[:] = velocity_map @ v
+    data.qacc[:] = velocity_map @ a + _velocity_map_rate(model, compiled, data, v)
+    mujoco.mj_inverse(compiled, data)
+    mass_matrix = np.zeros((compiled.nv, compiled.nv))
+    mujoco.mj_fullM(compiled, mass_matrix, data.qM)
+    ours = br.inverse_dynamics(model, state, v=torch.from_numpy(v), a=torch.from_numpy(a)).numpy()
+    inverse_error = float(np.abs(ours - velocity_map.T @ data.qfrc_inverse).max())
+    assert inverse_error <= TOLERANCE, "inverse dynamics vs mj_inverse"
+    bias_error = float(np.abs(ours - velocity_map.T @ (mass_matrix @ data.qacc + data.qfrc_bias)).max())
+    assert bias_error <= TOLERANCE, "inverse dynamics vs M qacc + qfrc_bias"
 
 
 @pytest.mark.parametrize("file", sorted(FILES))

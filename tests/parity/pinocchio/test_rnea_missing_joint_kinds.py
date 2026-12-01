@@ -122,12 +122,14 @@ def test_missing_joint_fk_matches_pinocchio(missing_joint_pair):
     np.testing.assert_allclose(
         pose_br[:3].numpy(),
         np.asarray(pin_data.oMi[pin_joint_id].translation),
-        atol=2e-6,
+        atol=1e-12,
+        rtol=1e-10,
     )
     np.testing.assert_allclose(
         rot_matrix_from_pose(pose_br),
         np.asarray(pin_data.oMi[pin_joint_id].rotation),
-        atol=2e-6,
+        atol=1e-12,
+        rtol=1e-10,
     )
 
 
@@ -161,4 +163,4 @@ def test_missing_joint_rnea_matches_pinocchio(missing_joint_pair):
             acceleration.numpy(),
         )
     )
-    np.testing.assert_allclose(tau_br, tau_pin, atol=2e-6, rtol=1e-6)
+    np.testing.assert_allclose(tau_br, tau_pin, atol=1e-12, rtol=1e-10)

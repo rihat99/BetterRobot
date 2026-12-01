@@ -74,13 +74,15 @@ def test_fk_batched_matches_pinocchio(panda_both, batch_shape):
             np.testing.assert_allclose(
                 pose_br[:3].detach().cpu().numpy(),
                 np.asarray(pin_data.oMf[pin_fid].translation),
-                atol=2e-6,
+                atol=1e-12,
+                rtol=1e-10,
                 err_msg=f"batch {batch_index}, frame {br_name}",
             )
             np.testing.assert_allclose(
                 rot_matrix_from_pose(pose_br),
                 np.asarray(pin_data.oMf[pin_fid].rotation),
-                atol=2e-6,
+                atol=1e-12,
+                rtol=1e-10,
                 err_msg=f"batch {batch_index}, frame {br_name}",
             )
 

@@ -84,12 +84,14 @@ def _rotation_difference(q0: torch.Tensor, q1: torch.Tensor) -> torch.Tensor:
 def _se2_coefficients(angle: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """``a = sin θ / θ`` and ``b = (1 - cos θ) / θ``, the entries of the SE(2) left Jacobian ``[[a, -b], [b, a]]``.
 
-    Below the threshold the Taylor series keeps the derivative finite at ``θ = 0``.
+    Below the threshold the Taylor series keeps the derivative finite at ``θ = 0``. Above it ``b`` is written
+    ``2 sin²(θ/2) / θ``: ``1 - cos θ`` cancels for a small ``θ`` and loses a relative ``eps / θ²``.
     """
     small = angle.abs() < torch.finfo(angle.dtype).eps ** 0.25
     safe = torch.where(small, torch.ones_like(angle), angle)
+    half_sine = torch.sin(safe / 2.0)
     a = torch.where(small, 1.0 - angle * angle / 6.0, torch.sin(safe) / safe)
-    b = torch.where(small, angle / 2.0 - angle * angle * angle / 24.0, (1.0 - torch.cos(safe)) / safe)
+    b = torch.where(small, angle / 2.0 - angle * angle * angle / 24.0, 2.0 * half_sine * half_sine / safe)
     return a, b
 
 
