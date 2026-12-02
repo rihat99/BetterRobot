@@ -268,9 +268,12 @@ def irls(term: Term, weighted_value: torch.Tensor) -> torch.Tensor | float:
     if term.kernel is None:
         return 1.0
 
-    squared_norm = weighted_value.detach().square().sum(-1)
-    robust_weight = term.kernel.weight(squared_norm)
-    return robust_weight.sqrt().unsqueeze(-1)
+    # One expression, so that the batch-sized squared norms die inside it.
+    return (
+        term.kernel.weight(weighted_value.detach().square().sum(-1))
+        .sqrt()
+        .unsqueeze(-1)
+    )
 
 
 def evaluate(

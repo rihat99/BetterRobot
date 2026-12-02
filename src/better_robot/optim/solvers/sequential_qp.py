@@ -126,23 +126,22 @@ class SequentialQP(Solver):
             )
 
         # The first program is solved here, cold: a first state then has every key of
-        # a stepped one.
+        # a stepped one. The (B, N, N) damped matrix stays inline to die with the call.
         damping = torch.full_like(loss, self.damping)
         matrix, lower, upper = _program(problem, x, rows, self.gain, 1.0)
-        damped = _damped(normal, damping)
-        solution = solve_qp(damped, normal.g, rows=matrix, lower=lower, upper=upper)
+        solution = solve_qp(
+            _damped(normal, damping), normal.g, rows=matrix, lower=lower, upper=upper
+        )
 
-        # The gradient of the loss plus the rows' multipliers.
-        growth = torch.full_like(loss, 2.0)
-        radius = torch.full_like(loss, torch.inf)
-        multiplier_gradient = (solution.dual.unsqueeze(-2) @ matrix).squeeze(-2)
-        grad_norm = (normal.g + multiplier_gradient).abs().amax(-1)
-
+        # `grad_norm` is the gradient of the loss plus the rows' multipliers, in one
+        # expression so that its (B, N) terms die inside it.
         extra: dict[str, Any] = {
             "damping": damping,
-            "growth": growth,
-            "radius": radius,
-            "grad_norm": grad_norm,
+            "growth": torch.full_like(loss, 2.0),
+            "radius": torch.full_like(loss, torch.inf),
+            "grad_norm": (normal.g + (solution.dual.unsqueeze(-2) @ matrix).squeeze(-2))
+            .abs()
+            .amax(-1),
             "step_norm": torch.zeros_like(loss),
             "accepted": torch.zeros_like(loss, dtype=torch.bool),
             "violation": torch.zeros_like(loss) if rows is None else rows.violation,
@@ -168,11 +167,11 @@ class SequentialQP(Solver):
         )
         point, point_loss = state.extra["iterate"]
 
-        # The program at the iterate, warm-started from the last one.
+        # The program at the iterate, warm-started from the last one. The (B, N, N)
+        # damped matrix stays inline to die with the call.
         matrix, lower, upper = _program(problem, point, rows, self.gain, 1.0)
-        damped = _damped(normal, damping)
         solution = solve_qp(
-            damped,
+            _damped(normal, damping),
             normal.g,
             rows=matrix,
             lower=lower,
@@ -206,12 +205,16 @@ class SequentialQP(Solver):
 
             # Two prices of a unit of violation that multipliers drifting apart on
             # redundant rows do not raise: the share of the multipliers' pull along a
-            # row, and what the step's repair costs the loss model.
-            dual_gradient = (dual.unsqueeze(-2) @ rows.jacobian).transpose(-1, -2)
-            pull = (rows.jacobian @ dual_gradient).squeeze(-1).abs()
-            held = dual != 0
-            row_squares = rows.jacobian.square().sum(-1).clamp_min(tiny)
-            along = torch.where(held, pull / row_squares, 0.0).amax(-1)
+            # row, and what the step's repair costs the loss model. Each is one
+            # expression, so that its batch-sized temporaries die inside it.
+            pull = (
+                (rows.jacobian @ (dual.unsqueeze(-2) @ rows.jacobian).transpose(-1, -2))
+                .squeeze(-1)
+                .abs()
+            )
+            along = torch.where(
+                dual != 0, pull / rows.jacobian.square().sum(-1).clamp_min(tiny), 0.0
+            ).amax(-1)
             steering = torch.where(
                 repair > 0,
                 (-predicted).clamp_min(0.0) / (0.9 * repair).clamp_min(tiny),
@@ -246,12 +249,16 @@ class SequentialQP(Solver):
         new_radius = torch.where(state.done, radius, new_radius.clamp_min(1e-12))
 
         # Done once the iterate is within `tolerance` and the gradient of the loss plus
-        # the rows' multipliers, or a taken step, is small.
+        # the rows' multipliers, or a taken step, is small. The gradient is one
+        # expression, so that its (B, N) terms die inside it.
         gradient_tolerance, _, step_tolerance = tolerances(
             state.loss.dtype, self.gradient_tolerance, None, self.step_tolerance
         )
-        multiplier_gradient = (solution.dual.unsqueeze(-2) @ matrix).squeeze(-2)
-        grad_norm = (normal.g + multiplier_gradient).abs().amax(-1)
+        grad_norm = (
+            (normal.g + (solution.dual.unsqueeze(-2) @ matrix).squeeze(-2))
+            .abs()
+            .amax(-1)
+        )
         inside = torch.where(accept, violation_new, violation) <= self.tolerance
         settled = inside & (
             (grad_norm < gradient_tolerance) | (accept & (step_norm < step_tolerance))
@@ -397,18 +404,15 @@ def track(
     reach = (matrix[:, :count].abs() * travel).sum(-1)
     reserve = torch.minimum(_RESERVE * reach, (upper[:, :count] - lower[:, :count]) / 2)
 
-    # The program, with the damping on its diagonal and the reserve on its rows.
+    # The program, with the damping on its diagonal and the reserve on its rows. Its
+    # (B, N, N) and (B, M) arguments stay inline to die with the call.
     diagonal = torch.full_like(normal.g, damping)
-    hessian = normal.H + torch.diag_embed(diagonal)
-    held_lower = torch.cat((lower[:, :count] + reserve, lower[:, count:]), dim=1)
-    held_upper = torch.cat((upper[:, :count] - reserve, upper[:, count:]), dim=1)
-
     solution = solve_qp(
-        hessian,
+        normal.H + torch.diag_embed(diagonal),
         normal.g,
         rows=matrix,
-        lower=held_lower,
-        upper=held_upper,
+        lower=torch.cat((lower[:, :count] + reserve, lower[:, count:]), dim=1),
+        upper=torch.cat((upper[:, :count] - reserve, upper[:, count:]), dim=1),
         iterations=iterations,
         warm=warm,
     )
