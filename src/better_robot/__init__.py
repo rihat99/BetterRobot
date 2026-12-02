@@ -1,8 +1,10 @@
-"""``better_robot``: batched robot kinematics, dynamics and nonlinear least squares in PyTorch.
+"""Batched robot kinematics, dynamics and nonlinear least squares.
 
-The root lists its twelve subpackages and the fourteen names a first script needs; every
-other public name is reached as ``better_robot.<package>.<name>``. Importing the root imports no optional package:
-``Viewer`` loads viser when it starts a server. ``__version__`` is the installed distribution's version.
+The library builds on PyTorch. The root `better_robot` lists its twelve subpackages and
+the fourteen names a first script needs. Every other public name is reached as
+`better_robot.<package>.<name>`. Importing the root imports no optional package:
+`Viewer` loads viser when it starts a server. `__version__` is the installed
+distribution's version.
 """
 
 from importlib import metadata as _metadata
