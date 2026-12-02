@@ -21,6 +21,7 @@ TREE = (-1, 0, 0, 1, 1)
     ],
 )
 def test_build_subtrees(parent_joint_ids, expected):
+    """`build_subtrees` gives each joint its subtree as a tuple."""
     st = build_subtrees(parent_joint_ids)
     for node, subtree in expected.items():
         assert isinstance(st[node], tuple)
@@ -35,6 +36,7 @@ def test_build_subtrees(parent_joint_ids, expected):
     ],
 )
 def test_build_supports(parent_joint_ids, expected):
+    """`build_supports` gives each joint the joints from the root to it."""
     sp = build_supports(parent_joint_ids)
     for node, support in expected.items():
         assert sp[node] == support
