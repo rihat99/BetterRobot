@@ -17,17 +17,20 @@ from better_robot.model import (
 
 @pytest.fixture
 def mixed_dof_model():
+    """A free-flyer root with a ball, a hinge and a planar joint."""
     builder = ModelBuilder("mixed_dof_permutation")
     base = builder.add_body("base")
     ball_link = builder.add_body("ball_link")
     hinge_link = builder.add_body("hinge_link")
     plane_link = builder.add_body("plane_link")
+
     builder.add_joint("root", kind=JointFreeFlyer(), parent="world", child=base)
     builder.add_joint("ball", kind=JointSpherical(), parent=base, child=ball_link)
     builder.add_joint(
         "hinge", kind=JointRevolute(axis=(0.0, 0.0, 1.0)), parent=base, child=hinge_link
     )
     builder.add_joint("plane", kind=JointPlanar(), parent=ball_link, child=plane_link)
+
     return build_model(builder.finalize())
 
 
@@ -38,14 +41,19 @@ def _reference_name_remap(
     *,
     tangent: bool,
 ) -> torch.Tensor:
-    """Slow synthetic oracle matching the former per-joint remap structure."""
+    """Remap `values` from `other_order` to the model order, slice by slice.
+
+    It is a slow synthetic oracle matching the former per-joint remap structure.
+    """
     dimensions = model.nvs if tangent else model.nqs
+
     external_slices: dict[str, torch.Tensor] = {}
     offset = 0
     for name in other_order:
         width = dimensions[model.joint_id(name)]
         external_slices[name] = values[..., offset : offset + width]
         offset += width
+
     return torch.cat(
         [
             external_slices[name]
@@ -57,6 +65,7 @@ def _reference_name_remap(
 
 
 def test_q_permutation_maps_multi_dof_joint_slices(mixed_dof_model):
+    """`q_permutation` gives long indices of each joint's q and v slices."""
     external_order = ("plane", "root", "hinge", "ball")
     perm_q, perm_v = mixed_dof_model.q_permutation(external_order)
 
@@ -69,8 +78,10 @@ def test_q_permutation_maps_multi_dof_joint_slices(mixed_dof_model):
 
 
 def test_q_permutation_roundtrip_and_batched_trailing_gather(mixed_dof_model):
+    """Batched gathers match the slow oracle, and `argsort` undoes them."""
     external_order = ("plane", "root", "hinge", "ball")
     perm_q, perm_v = mixed_dof_model.q_permutation(external_order)
+
     q_external = torch.arange(
         2 * 3 * mixed_dof_model.nq,
         dtype=torch.float32,
@@ -82,29 +93,21 @@ def test_q_permutation_roundtrip_and_batched_trailing_gather(mixed_dof_model):
 
     q_model = q_external[..., perm_q]
     v_model = v_external[..., perm_v]
-    torch.testing.assert_close(
-        q_model,
-        _reference_name_remap(
-            mixed_dof_model,
-            external_order,
-            q_external,
-            tangent=False,
-        ),
+    expected_q = _reference_name_remap(
+        mixed_dof_model, external_order, q_external, tangent=False
     )
-    torch.testing.assert_close(
-        v_model,
-        _reference_name_remap(
-            mixed_dof_model,
-            external_order,
-            v_external,
-            tangent=True,
-        ),
+    torch.testing.assert_close(q_model, expected_q)
+    expected_v = _reference_name_remap(
+        mixed_dof_model, external_order, v_external, tangent=True
     )
+    torch.testing.assert_close(v_model, expected_v)
+
     torch.testing.assert_close(q_model[..., torch.argsort(perm_q)], q_external)
     torch.testing.assert_close(v_model[..., torch.argsort(perm_v)], v_external)
 
 
 def test_q_permutation_identity_accepts_zero_dof_names(mixed_dof_model):
+    """The model's own order gives the identity, zero-dof names included."""
     perm_q, perm_v = mixed_dof_model.q_permutation(mixed_dof_model.joint_names)
     torch.testing.assert_close(perm_q, torch.arange(mixed_dof_model.nq))
     torch.testing.assert_close(perm_v, torch.arange(mixed_dof_model.nv))
@@ -124,5 +127,6 @@ def test_q_permutation_rejects_invalid_joint_orders(
     error,
     match,
 ):
+    """A duplicate, unknown or missing joint name raises its error."""
     with pytest.raises(error, match=match):
         mixed_dof_model.q_permutation(order)

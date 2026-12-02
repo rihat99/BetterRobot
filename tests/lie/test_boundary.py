@@ -1,7 +1,8 @@
-"""Every public ``lie`` function checks its tensor inputs at its boundary (principle 2.8, C-ERR-1).
+"""Every public `lie` function checks its tensor inputs at its boundary.
 
-The table lists the trailing shape of each tensor parameter; it must cover ``__all__`` of ``so3``, ``se3`` and
-``tangents`` exactly, so a new public function cannot skip the check unseen. ``tests/support/boundary.py`` holds the
+This is principle 2.8 and contract C-ERR-1. The table lists the trailing shape of each
+tensor parameter. It must cover `__all__` of `so3`, `se3` and `tangents` exactly, so a
+new public function cannot skip the check unseen. `tests/support/boundary.py` holds the
 checks each entry runs.
 """
 
@@ -13,7 +14,8 @@ from better_robot.lie import se3, so3, tangents
 from tests.support.boundary import check_boundary
 from tests.support.cases import failures
 
-#: ``module.function`` -> trailing shape of each tensor parameter, in order (``()`` takes any shape).
+# `module.function` to the trailing shape of each tensor parameter, in order. An empty
+# shape `()` takes any shape.
 PARAMETERS: dict[str, tuple[tuple[int, ...], ...]] = {
     "so3.act": ((4,), (3,)),
     "so3.compose": ((4,), (4,)),
@@ -53,17 +55,20 @@ PARAMETERS: dict[str, tuple[tuple[int, ...], ...]] = {
     "tangents.vee_se3": ((4, 4),),
     "tangents.vee_so3": ((3, 3),),
 }
-#: Public functions without tensor inputs.
+
+# Public functions without tensor inputs.
 NO_TENSOR_INPUTS = {"so3.identity", "se3.identity"}
 MODULES = {"so3": so3, "se3": se3, "tangents": tangents}
 
 
 def _function(qualified: str):
+    """Return the public function named `module.function`."""
     module, name = qualified.split(".")
     return getattr(MODULES[module], name)
 
 
 def test_the_table_covers_every_public_function() -> None:
+    """The table and the no-input set list exactly the modules' `__all__`."""
     public = {
         f"{module}.{name}"
         for module, namespace in MODULES.items()
@@ -73,10 +78,14 @@ def test_the_table_covers_every_public_function() -> None:
 
 
 def _check(qualified: str) -> None:
+    """Run the boundary checks on one table entry."""
     function, shapes = _function(qualified), PARAMETERS[qualified]
-    check_boundary(function, dict(zip(inspect.signature(function).parameters, shapes)))
+    parameters = inspect.signature(function).parameters
+    shape_of_parameter = dict(zip(parameters, shapes))
+    check_boundary(function, shape_of_parameter)
 
 
 def test_public_functions_reject_bad_inputs() -> None:
+    """Every table entry rejects each bad input with the typed error."""
     failed = failures(_check, sorted(PARAMETERS))
     assert not failed, "\n".join(failed)
