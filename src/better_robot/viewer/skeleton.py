@@ -1,16 +1,24 @@
-"""The abstract skeleton of a robot: ``SkeletonRecipe`` and the layout that turns a ``Model`` into blocks.
+"""The abstract skeleton of a robot, and its layout from a `Model`.
 
-A skeleton is drawn from three unit meshes (a cylinder, a ball and a chamfered box), each instanced many times.
-``build_skeleton`` solves the layout once, at the neutral configuration: sizes from the robot's extent and the mass
-each joint carries, one glyph per joint kind (a drum for a revolute joint, a sleeve and rail for a prismatic one, a ball for a
-spherical one, a thin plate for a planar one, a block for a translation, a cube for a free-flyer), or with
-``glyphs="ball"`` one ball per cluster of close joints, joined by rods or sticks whose ends follow them: a stick
-figure. Close joints never overlap: a drum slides along its own axis until it clears its
-neighbours and shrinks only when no slide does, so every axis line stays exact and joints that share a point (a
-hip, a waist, a knuckle) come out as a short stack of separate drums. Every block is rigid in one joint frame or
-follows two anchors, so ``Skeleton.place`` poses a step with one pose composition per block.
+`SkeletonRecipe` says how the skeleton is drawn, and `build_skeleton` turns a `Model`
+into blocks. A skeleton is drawn from three unit meshes (a cylinder, a ball and a
+chamfered box), each instanced many times.
 
-Nothing here imports viser: the robot visual sends the arrays. Poses are ``[tx, ty, tz, qx, qy, qz, qw]``.
+`build_skeleton` solves the layout once, at the neutral configuration. Sizes come from
+the robot's extent and the mass each joint carries. Each joint kind has one glyph: a
+drum for a revolute joint, a sleeve and rail for a prismatic one, a ball for a
+spherical one, a thin plate for a planar one, a block for a translation and a cube for
+a free-flyer. With `glyphs="ball"` it is instead one ball per cluster of close joints.
+Rods or sticks whose ends follow the glyphs join them into a stick figure.
+
+Close joints never overlap. A drum slides along its own axis until it clears its
+neighbours, and shrinks only when no slide does. So every axis line stays exact, and
+joints that share a point (a hip, a waist, a knuckle) come out as a short stack of
+separate drums. Every block is rigid in one joint frame or follows two anchors, so
+`Skeleton.place` poses a step with one pose composition per block.
+
+Nothing here imports viser: the robot visual sends the arrays. Poses are
+[tx, ty, tz, qx, qy, qz, qw].
 """
 
 from __future__ import annotations
@@ -49,65 +57,105 @@ from ..model import (
 from .layer import from_z
 from .theme import RGB, Theme
 
-_TWIST = float(
-    np.cos(np.radians(35.0))
-)  # a joint axis within 35 degrees of its limb twists the limb
-_CARRY = 0.026  # m: the glyph radius of a joint that carries 1 kg; it grows with the cube root of the mass
-_HALF = 0.8  # half length of a drum over its radius
-_SLEEVE = 0.6  # half length of a sleeve along its rail over the joint radius
-_MARKER = (
-    0.6  # radius of the plain marker of an unlisted joint kind over the joint radius
-)
-_TRUNK_PAD = (
-    0.7  # a trunk's box pads its sphere centres by this share of their median radius
-)
-_HEAD_CAP = 0.64  # a second frame of a body is a ball of at most this share of the body's smallest half extent
-_HEAD_MIN = 0.3  # and of at least this share: a smaller frame (a sensor) is no head
-_TIP = (
-    0.55,
-    0.7,
-)  # the smallest and the largest ball that ends a leaf, over the leaf joint's radius
-_LEAF_CAP = 1.25  # a leaf glyph is at most this share of the half thickness of the body it moves
-_LEAF_FLOOR = 0.2  # and at least this share of the reference radius: a thin placeholder shape is not a body
-_FIXED_CAP = 0.4  # a glyph that cannot slide is at most this share of its shortest bone
-_LOW = 0.65  # a glyph of its kind is at least this many reference radii: a wrist, an ankle, a knee reads as a motor
-_REACH = 1.75  # a glyph slides at most this many of its radii from its start, unless no size down to _KEEP clears there
-_KEEP = (
-    0.7  # a glyph keeps this share of its size while a slide of any length clears it
-)
-_LEAST = (
-    0.1  # the least share of its size a glyph shrinks to when nothing clears it nearer
-)
-_SPACING = 0.35  # on rods, a drum is at most this share of its shortest bone, not under _ROD rod radii
-_ROD = 2.5  # on rods, a drum is at least this many rod radii, and a rod thins beside a smaller drum
+# A joint axis within 35 degrees of its limb twists the limb.
+_TWIST = float(np.cos(np.radians(35.0)))
+
+# The glyph radius in metres of a joint that carries 1 kg. It grows with the cube root
+# of the mass.
+_CARRY = 0.026
+
+# Half length of a drum over its radius.
+_HALF = 0.8
+
+# Half length of a sleeve along its rail over the joint radius.
+_SLEEVE = 0.6
+
+# Radius of the plain marker of an unlisted joint kind over the joint radius.
+_MARKER = 0.6
+
+# A trunk's box pads its sphere centres by this share of their median radius.
+_TRUNK_PAD = 0.7
+
+# A second frame of a body is a ball of at most this share of the body's smallest
+# half extent, and of at least _HEAD_MIN of it: a smaller frame (a sensor) is no head.
+_HEAD_CAP = 0.64
+_HEAD_MIN = 0.3
+
+# The smallest and the largest ball that ends a leaf, over the leaf joint's radius.
+_TIP = (0.55, 0.7)
+
+# A leaf glyph is at most _LEAF_CAP of the half thickness of the body it moves, and at
+# least _LEAF_FLOOR of the reference radius: a thin placeholder shape is not a body.
+_LEAF_CAP = 1.25
+_LEAF_FLOOR = 0.2
+
+# A glyph that cannot slide is at most this share of its shortest bone.
+_FIXED_CAP = 0.4
+
+# A glyph of its kind is at least this many reference radii: a wrist, an ankle, a knee
+# reads as a motor.
+_LOW = 0.65
+
+# A glyph slides at most this many of its radii from its start, unless no size down to
+# _KEEP clears there.
+_REACH = 1.75
+
+# A glyph keeps this share of its size while a slide of any length clears it.
+_KEEP = 0.7
+
+# The least share of its size a glyph shrinks to when nothing clears it nearer.
+_LEAST = 0.1
+
+# On rods, a drum is at most _SPACING of its shortest bone and at least _ROD rod
+# radii, and a rod thins beside a smaller drum.
+_SPACING = 0.35
+_ROD = 2.5
+
 _ARC = 24  # segments of a limit arc
+
 _KINDS = {
-    JointFixed: "fixed", JointRevolute: "revolute", JointRevoluteUnbounded: "revolute", JointHelical: "revolute",
-    JointPrismatic: "prismatic", JointSpherical: "spherical", JointFreeFlyer: "free", JointPlanar: "planar",
-    JointTranslation: "translation",
+    JointFixed: "fixed", JointRevolute: "revolute",
+    JointRevoluteUnbounded: "revolute", JointHelical: "revolute",
+    JointPrismatic: "prismatic", JointSpherical: "spherical",
+    JointFreeFlyer: "free", JointPlanar: "planar", JointTranslation: "translation",
 }  # fmt: skip
-#: Per joint kind, its blocks: (unit mesh, part, rigid in the parent group or in the child, scale over the radius).
+
+# Per joint kind, its blocks: (unit mesh, part, rigid in the parent group or in the
+# child, scale over the radius). The planar plate is thin in the joint's xy plane.
 _GLYPHS = {
-    "revolute": (("cylinders", "drum", True, (1.0, 1.0, 2 * _HALF)), ("cylinders", "face", True, (0.8, 0.8, 2.2 * _HALF))),
-    "prismatic": (("boxes", "sleeve", False, (1.6, 1.6, 2 * _SLEEVE)), ("cylinders", "rail", True, (0.5, 0.5, 4.4 * _HALF))),
+    "revolute": (
+        ("cylinders", "drum", True, (1.0, 1.0, 2 * _HALF)),
+        ("cylinders", "face", True, (0.8, 0.8, 2.2 * _HALF)),
+    ),
+    "prismatic": (
+        ("boxes", "sleeve", False, (1.6, 1.6, 2 * _SLEEVE)),
+        ("cylinders", "rail", True, (0.5, 0.5, 4.4 * _HALF)),
+    ),
     "spherical": (("balls", "ball", False, (1.0, 1.0, 1.0)),),
     "free": (("boxes", "base", False, (1.5, 1.5, 1.5)),),
-    "planar": (("boxes", "plate", False, (2.0, 2.0, 0.4)),),  # a thin plate in the joint's xy plane
+    "planar": (("boxes", "plate", False, (2.0, 2.0, 0.4)),),
     "translation": (("boxes", "block", False, (1.2, 1.2, 1.2)),),
     "other": (("balls", "marker", False, (1.0, 1.0, 1.0)),),
 }  # fmt: skip
+
 _Shade = Literal["joint", "face", "body", "bone", "stick"]
-#: The shade each part of the skeleton takes from the robot's hue: light rods, mid drums, dark drum faces. A
-#: ``head`` (the ball of a head over its trunk, where the glyphs are drawn) and a ``cap`` (the round end of the rod
-#: that ends a chain) take the rods' shade: no ball but a spherical joint's reads as a joint. A ``knob`` (the small
-#: ball that ends a chain of balls, or their head) takes the shade of the balls but draws no joint.
+
+# The shade each part of the skeleton takes from the robot's hue: light rods, mid
+# drums, dark drum faces. A `head` (the ball of a head over its trunk, where the
+# glyphs are drawn) and a `cap` (the round end of the rod that ends a chain) take the
+# rods' shade: no ball but a spherical joint's reads as a joint. A `knob` (the small
+# ball that ends a chain of balls, or their head) takes the shade of the balls but
+# draws no joint.
 _ROLE: dict[str, _Shade] = {
-    "drum": "joint", "sleeve": "joint", "ball": "joint", "knob": "joint", "plate": "joint", "block": "joint",
+    "drum": "joint", "sleeve": "joint", "ball": "joint", "knob": "joint",
+    "plate": "joint", "block": "joint",
     "face": "face", "marker": "face", "base": "face",
     "rod": "bone", "rail": "bone", "head": "bone", "cap": "bone",
     "stick": "stick",
 }  # fmt: skip
+
 _MESHES = ("cylinders", "balls", "boxes")
+
 # The blocks that draw a joint; a free base is no motor.
 _JOINT_PARTS = ("drum", "face", "sleeve", "ball", "plate", "block", "marker")
 
@@ -115,33 +163,49 @@ _JOINT_PARTS = ("drum", "face", "sleeve", "ball", "plate", "block", "marker")
 @final
 @dataclass(frozen=True, kw_only=True)
 class SkeletonRecipe:
-    """How a robot's skeleton is drawn; ``MEDIUM`` (the defaults) and ``MINIMAL`` are the two presets.
+    """How a robot's skeleton is drawn.
 
-    ``glyphs="kind"`` draws one glyph per joint kind joined by rods, ``"ball"`` one ball per cluster of close joints
-    joined by sticks: a stick figure, whose sticks run on from the last joint of a chain to the end of its body (to a
-    small ball there with ``"ball"``, else to a round cap of the rod's width), and whose trunks draw only their heads,
-    as balls. ``bones`` is the radius of a rod or stick over the reference glyph radius; 0 draws none. ``limits``
-    draws the limit arc of each bounded revolute joint, with a tick at the current angle (``glyphs="kind"``). Joints
-    closer than ``cluster`` times the robot's size share one ball (``glyphs="ball"``; a glyph of its kind is always its
-    joint's own). ``twists=False`` draws no glyph for a lone joint whose axis runs along its limb; the rod runs
-    through. ``sides`` tints the left side of the robot lighter and the right side darker. ``size`` multiplies every
-    glyph radius.
+    `MEDIUM` (the defaults) and `MINIMAL` are the two presets.
 
-    ``joint_size`` maps a joint name to a multiplier of its glyph's radius, applied after the layout's size rules, so
-    it changes that glyph only: 0 hides it and the rods run on through its place, and the glyphs after it keep their
-    size. The factor wins over the layout's narrowing towards the tips, so above 1 a glyph may be wider than the one
-    before it; a ball of ``glyphs="ball"`` takes the mean factor of the joints it stands for. ``joint_radius`` is the
-    radius in metres of every joint's glyph, or of the joints named, in place of the layout's size rules; a glyph of
-    its kind keeps it where it meets another, ``joint_size`` still multiplies it, and ``None`` keeps the layout's
-    sizes. ``bodies=True`` lays the sticks along the robot's bodies: two or more child joints hang from a hub (a left
-    and right pair from a bar), a chain runs on to the end of its last body and a trunk shows its head; ``False``
-    joins each joint to its parent joint and stops at the last joint of a chain, the plain joint tree. ``color`` maps
-    a joint name to the colour of its glyph, in place of the robot's hue.
-
-    ``growth`` is the pair ``(low, high)`` of finite factors, ``0 < low <= high``, of a glyph's radius at the bottom
-    and at the top of the value range over its own, with joint values shown as size
-    (``RobotVisual(values_as="size")``). Only the glyph changes size: the rods and sticks keep the thickness of the
-    skeleton without values.
+    Attributes:
+        glyphs: "kind" draws one glyph per joint kind, joined by rods. "ball" draws
+            one ball per cluster of close joints, joined by sticks. The sticks of the
+            figure run on from the last joint of a chain to the end of its body: to a
+            small ball there with "ball", else to a round cap of the rod's width. Its
+            trunks draw only their heads, as balls.
+        bones: Radius of a rod or stick over the reference glyph radius; 0 draws
+            none.
+        limits: If True, draw the limit arc of each bounded revolute joint, with a
+            tick at the current angle (`glyphs="kind"`).
+        cluster: Joints closer than `cluster` times the robot's size share one ball
+            (`glyphs="ball"`). A glyph of its kind is always its joint's own.
+        twists: If False, draw no glyph for a lone joint whose axis runs along its
+            limb; the rod runs through.
+        sides: If True, tint the left side of the robot lighter and the right side
+            darker.
+        size: Multiplier of every glyph radius.
+        joint_size: Multiplier of a joint's glyph radius, by joint name. It applies
+            after the layout's size rules, so it changes that glyph only. 0 hides the
+            glyph and the rods run on through its place, and the glyphs after it keep
+            their size. The factor wins over the layout's narrowing towards the tips,
+            so above 1 a glyph may be wider than the one before it. A ball of
+            `glyphs="ball"` takes the mean factor of the joints it stands for.
+        joint_radius: Radius in metres of every joint's glyph, or of the joints
+            named, in place of the layout's size rules. A glyph of its kind keeps it
+            where it meets another, and `joint_size` still multiplies it. None keeps
+            the layout's sizes.
+        bodies: If True, lay the sticks along the robot's bodies: two or more child
+            joints hang from a hub (a left and right pair from a bar), a chain runs
+            on to the end of its last body and a trunk shows its head. If False, join
+            each joint to its parent joint and stop at the last joint of a chain: the
+            plain joint tree.
+        color: Colour of a joint's glyph, by joint name, in place of the robot's
+            hue.
+        growth: Pair `(low, high)` of finite factors, 0 < low <= high, of a glyph's
+            radius at the bottom and at the top of the value range over its own,
+            with joint values shown as size (`RobotVisual(values_as="size")`). Only
+            the glyph changes size: the rods and sticks keep the thickness of the
+            skeleton without values.
     """
 
     glyphs: Literal["kind", "ball"] = "kind"
@@ -158,9 +222,13 @@ class SkeletonRecipe:
     growth: tuple[float, float] = (1.0, 2.0)
 
     def __post_init__(self) -> None:
-        """Raise ``ArgumentError`` for an unknown ``glyphs`` word or a size out of range or not finite."""
+        """Raise `ArgumentError` for an unknown `glyphs` word or a bad size.
+
+        A size is bad when it is out of range or not finite.
+        """
         if self.glyphs not in ("kind", "ball"):
             raise ArgumentError(f"glyphs must be 'kind' or 'ball', got {self.glyphs!r}")
+
         if (
             not all(
                 math.isfinite(value)
@@ -177,9 +245,12 @@ class SkeletonRecipe:
             or min(self.joint_size.values(), default=0.0) < 0.0
         ):
             raise ArgumentError(
-                f"bones, cluster and joint_size must be finite and at least 0, size finite and above 0, got bones={self.bones}, "
-                f"cluster={self.cluster}, size={self.size}, joint_size={dict(self.joint_size)}"
+                "bones, cluster and joint_size must be finite and at least 0, size "
+                f"finite and above 0, got bones={self.bones}, "
+                f"cluster={self.cluster}, size={self.size}, "
+                f"joint_size={dict(self.joint_size)}"
             )
+
         radii = (
             self.joint_radius.values()
             if isinstance(self.joint_radius, Mapping)
@@ -189,8 +260,10 @@ class SkeletonRecipe:
             isinstance(r, Real) and 0.0 < r < math.inf for r in radii
         ):
             raise ArgumentError(
-                f"joint_radius must be a finite radius above 0 or a mapping of them, got {self.joint_radius!r}"
+                "joint_radius must be a finite radius above 0 or a mapping of them, "
+                f"got {self.joint_radius!r}"
             )
+
         ends = self.growth
         real = (
             isinstance(ends, tuple)
@@ -199,7 +272,8 @@ class SkeletonRecipe:
         )
         if not (real and 0.0 < ends[0] <= ends[1] < math.inf):
             raise ArgumentError(
-                f"growth must be a pair (low, high) of finite factors, 0 < low <= high, got {ends!r}"
+                "growth must be a pair (low, high) of finite factors, "
+                f"0 < low <= high, got {ends!r}"
             )
 
 
@@ -212,21 +286,32 @@ MINIMAL = SkeletonRecipe(
 @final
 @dataclass(frozen=True)
 class Blocks:
-    """``N`` instances of one unit mesh.
+    """N instances of one unit mesh.
 
-    Instance ``i`` is rigid in the frame of joint ``body[i]`` at ``local[i]``, with per-axis ``scale[i]``. A moving
-    instance (``anchors[i, 0] >= 0``) instead sits midway between two anchors of its ``Skeleton``; a moving
-    cylinder also points from the first to the second and takes their distance as its length.
+    Instance i is rigid in the frame of joint `body[i]` at `local[i]`, with per-axis
+    `scale[i]`. A moving instance (`anchors[i, 0] >= 0`) instead sits midway between
+    two anchors of its `Skeleton`. A moving cylinder also points from the first to the
+    second and takes their distance as its length.
+
+    Attributes:
+        body: (N,) joint index.
+        local: (N, 7) pose in that joint's frame.
+        scale: (N, 3) per-axis scale.
+        anchors: (N, 2) anchor indices, -1 for a rigid instance.
+        owner: (N,) the joint a block draws or belongs to.
+        part: A key of `_ROLE` per instance.
+        side: (N,) +1 left, -1 right, 0 neither or sides off.
+        color: The recipe's colour for the instance, if any.
     """
 
-    body: np.ndarray  # (N,) joint index
-    local: np.ndarray  # (N, 7) pose in that joint's frame
-    scale: np.ndarray  # (N, 3)
-    anchors: np.ndarray  # (N, 2) anchor indices, -1 for a rigid instance
-    owner: np.ndarray  # (N,) the joint a block draws or belongs to
-    part: tuple[str, ...]  # a key of _ROLE per instance
-    side: np.ndarray  # (N,) +1 left, -1 right, 0 neither or sides off
-    color: tuple[RGB | None, ...]  # the recipe's colour for the instance, if any
+    body: np.ndarray
+    local: np.ndarray
+    scale: np.ndarray
+    anchors: np.ndarray
+    owner: np.ndarray
+    part: tuple[str, ...]
+    side: np.ndarray
+    color: tuple[RGB | None, ...]
 
     def __len__(self) -> int:
         """The number of instances."""
@@ -236,109 +321,156 @@ class Blocks:
 @final
 @dataclass(frozen=True)
 class Skeleton:
-    """The blocks of one robot under one recipe: ``build_skeleton`` makes it, ``place`` poses it.
+    """The blocks of one robot under one recipe.
 
-    ``scale`` is the robot's size (diagonal of the box of its joint origins at neutral), ``radius`` the reference
-    glyph radius and ``radii (njoints,)`` the radius each joint's glyph is sized by, before ``joint_size`` (a fixed
-    joint's is that of the joint its body is welded to, the universe's the reference). ``slides`` (metres along the joint's own axis) and ``shrinks`` (factor in ``[0, 1]``, 0: no glyph fits) list, by
-    joint name, the glyphs the layout moved or shrank.
+    `build_skeleton` makes it, and `place` poses it.
+
+    Attributes:
+        scale: The robot's size, the diagonal of the box of its joint origins at
+            neutral.
+        radius: The reference glyph radius.
+        radii: (njoints,) radius each joint's glyph is sized by, before
+            `joint_size`. A fixed joint's is that of the joint its body is welded to,
+            and the universe's is the reference.
+        blocks: The blocks per unit mesh: "cylinders", "balls" and "boxes", in that
+            order.
+        points_body: (P,) the joint each anchor point is rigid in.
+        points_local: (P, 3) anchor points in the frame of their joint.
+        weights: (K, P) weights: anchor k is the weighted mean of the points.
+        line_body: (L,) the joint each segment of the limit arcs and ticks is rigid
+            in.
+        line_local: (L, 2, 3) end points of those segments in the frame of their
+            joint.
+        slides: The glyphs the layout moved, by joint name, in metres along the
+            joint's own axis.
+        shrinks: The glyphs the layout shrank, by joint name, as a factor in [0, 1].
+            0 means that no glyph fits.
     """
 
     scale: float
     radius: float
-    radii: np.ndarray  # (njoints,)
-    blocks: Mapping[
-        str, Blocks
-    ]  # per unit mesh: "cylinders", "balls" and "boxes", in that order
-    points_body: np.ndarray  # (P,) the joint each anchor point is rigid in
-    points_local: np.ndarray  # (P, 3)
-    weights: np.ndarray  # (K, P): anchor k is the weighted mean of the points
-    line_body: (
-        np.ndarray
-    )  # (L,) limit arcs and ticks as segments rigid in a joint frame
-    line_local: np.ndarray  # (L, 2, 3)
+    radii: np.ndarray
+    blocks: Mapping[str, Blocks]
+    points_body: np.ndarray
+    points_local: np.ndarray
+    weights: np.ndarray
+    line_body: np.ndarray
+    line_local: np.ndarray
     slides: Mapping[str, float]
     shrinks: Mapping[str, float]
 
     def place(
         self, joint_poses: np.ndarray
     ) -> dict[str, tuple[np.ndarray, np.ndarray]]:
-        """World poses and scales of every block at ``joint_poses (..., njoints, 7)``.
+        """Return the world poses and scales of every block.
 
-        Returns ``{"cylinders" | "balls" | "boxes": (poses (..., N, 7), scales)}``; ``scales`` is ``(N, 3)``, or
-        ``(..., N, 3)`` for the cylinders of a skeleton with moving sticks, whose lengths follow the pose.
+        Args:
+            joint_poses: (..., njoints, 7) world pose of each joint.
+
+        Returns:
+            `{mesh: (poses, scales)}` for the meshes "cylinders", "balls" and
+            "boxes". `poses` is (..., N, 7). `scales` is (N, 3), or (..., N, 3) for
+            the cylinders of a skeleton with moving sticks, whose lengths follow the
+            pose.
         """
         poses = torch.from_numpy(np.ascontiguousarray(joint_poses))
+
+        # The anchors that moving blocks sit between, each a weighted mean of points.
         anchors = None
         if len(self.weights):
             local = torch.from_numpy(self.points_local).to(poses.dtype)
             points = se3.act(poses[..., self.points_body, :], local).numpy()
             anchors = self.weights.astype(points.dtype) @ points  # (..., K, 3)
+
+        # One composition for every block.
         body = np.concatenate([blocks.body for blocks in self.blocks.values()])
-        local = torch.from_numpy(
-            np.concatenate([blocks.local for blocks in self.blocks.values()])
-        ).to(poses.dtype)
-        every = se3.compose(
-            poses[..., body, :], local
-        ).numpy()  # one composition for every block
-        placed, first = {}, 0
+        block_locals = np.concatenate([blocks.local for blocks in self.blocks.values()])
+        local = torch.from_numpy(block_locals).to(poses.dtype)
+        every = se3.compose(poses[..., body, :], local).numpy()
+
+        # Split the poses per mesh, and move each moving block between its anchors. A
+        # moving cylinder points from one anchor to the other and takes their
+        # distance as its length.
+        placed = {}
+        first = 0
         for name, blocks in self.blocks.items():
-            world, first = (
-                every[..., first : first + len(blocks), :],
-                first + len(blocks),
-            )
+            world = every[..., first : first + len(blocks), :]
+            first = first + len(blocks)
             scale = blocks.scale
             moving = blocks.anchors[:, 0] >= 0
             if anchors is not None and moving.any():
-                start, end = (
-                    anchors[..., blocks.anchors[moving, 0], :],
-                    anchors[..., blocks.anchors[moving, 1], :],
-                )
+                start = anchors[..., blocks.anchors[moving, 0], :]
+                end = anchors[..., blocks.anchors[moving, 1], :]
                 world[..., moving, :3] = (start + end) / 2
                 if name == "cylinders":
                     world[..., moving, 3:] = from_z(end - start)
-                    scale = np.broadcast_to(scale, (*world.shape[:-1], 3)).astype(
-                        world.dtype
-                    )
+                    broadcast = np.broadcast_to(scale, (*world.shape[:-1], 3))
+                    scale = broadcast.astype(world.dtype)
                     scale[..., moving, 2] = np.linalg.norm(end - start, axis=-1)
             placed[name] = (world, scale)
         return placed
 
     def lines(self, joint_poses: np.ndarray) -> np.ndarray:
-        """World end points ``(..., L, 2, 3)`` of the limit arcs and ticks at ``joint_poses (..., njoints, 7)``."""
+        """Return the world end points of the limit arcs and ticks.
+
+        Args:
+            joint_poses: (..., njoints, 7) world pose of each joint.
+
+        Returns:
+            (..., L, 2, 3) end points of each segment.
+        """
         poses = torch.from_numpy(np.ascontiguousarray(joint_poses))
         local = torch.from_numpy(self.line_local).to(poses.dtype)
         return se3.act(poses[..., self.line_body, None, :], local).numpy()
 
     def glyphs(self, mesh: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """The blocks of ``mesh`` that draw joints: ``(rows (n,), joints (n, njoints) bool, faces (n,) bool)``.
+        """Return the blocks of one unit mesh that draw joints.
 
-        A glyph of its kind (a drum and its faces, a sleeve, a ball, a plate, a block, a marker) stands for its
-        joint, a ball of ``glyphs="ball"`` for every joint of its cluster; ``faces`` marks the blocks in the dark
-        shade of a drum's faces. A stick or rod, a rail, a head, a knob, a cap and the cube of a free base draw no
-        joint.
+        A glyph of its kind (a drum and its faces, a sleeve, a ball, a plate, a block,
+        a marker) stands for its joint, and a ball of `glyphs="ball"` for every joint
+        of its cluster. A stick or rod, a rail, a head, a knob, a cap and the cube of a
+        free base draw no joint.
+
+        Args:
+            mesh: "cylinders", "balls" or "boxes".
+
+        Returns:
+            `(rows, joints, faces)`: the (n,) rows of those blocks in the mesh, an
+            (n, njoints) bool array of the joints each stands for, and an (n,) bool
+            array that marks the blocks in the dark shade of a drum's faces.
         """
-        blocks, njoints = self.blocks[mesh], len(self.radii)
+        blocks = self.blocks[mesh]
+        njoints = len(self.radii)
         rows = np.array(
             [i for i, part in enumerate(blocks.part) if part in _JOINT_PARTS],
             dtype=np.int64,
         )
+
         joints = np.zeros((len(rows), njoints), dtype=bool)
         for k, i in enumerate(rows):
-            anchor = blocks.anchors[
-                i, 0
-            ]  # a ball of a cluster sits at the mean of its joints' origins
+            # A ball of a cluster sits at the mean of its joints' origins.
+            anchor = blocks.anchors[i, 0]
             joints[k] = (
                 self.weights[anchor, :njoints] > 0.0
                 if anchor >= 0
                 else np.arange(njoints) == blocks.owner[i]
             )
+
         faces = np.array([_ROLE[blocks.part[i]] == "face" for i in rows], dtype=bool)
         return rows, joints, faces
 
     def colors(self, hue: RGB, theme: Theme) -> dict[str, np.ndarray]:
-        """Colours ``(N, 3)`` in ``[0, 1]`` of every block: ``theme.shade`` of ``hue`` for its part and side, or the
-        recipe's colour for it (a drum face takes that colour's shade)."""
+        """Return the colour of every block.
+
+        A block takes `theme.shade` of `hue` for its part and side, or the recipe's
+        colour for it. A drum face takes the shade of that colour.
+
+        Args:
+            hue: The robot's colour.
+
+        Returns:
+            (N, 3) colours in [0, 1] per unit mesh name.
+        """
         colors = {}
         for name, blocks in self.blocks.items():
             rows = np.zeros((len(blocks), 3), dtype=np.float32)
@@ -362,12 +494,21 @@ def build_skeleton(
     geometry: Geometry | None = None,
     mesh_vertices: Callable[[int, Mesh], np.ndarray | None] | None = None,
 ) -> Skeleton:
-    """Lay out the skeleton of ``model`` under ``recipe``, from one forward-kinematics pass at ``q_neutral``.
+    """Lay out the skeleton of a model under a recipe.
 
-    Leaf glyphs, heads and the ends of chains are sized from the first source a body has: the collision shapes of
-    ``geometry`` (a mesh only through ``mesh_vertices(body, mesh)``, which returns the vertices ``(V, 3)`` of its
-    file, or ``None`` to leave it out), the ``spheres`` on its frames, its inertia. A name of ``recipe`` that the
-    model does not have raises ``UnknownNameError``.
+    The layout comes from one forward-kinematics pass at `q_neutral`. Leaf glyphs,
+    heads and the ends of chains are sized from the first source a body has: the
+    collision shapes of `geometry`, the `spheres` on its frames, its inertia.
+
+    Args:
+        spheres: Collision spheres on the model's frames, or None.
+        geometry: Collision shapes of the bodies, or None.
+        mesh_vertices: Called as `mesh_vertices(body, mesh)`, it returns the (V, 3)
+            vertices of a mesh's file, or None to leave the mesh out. A mesh of
+            `geometry` counts only through it.
+
+    Raises:
+        UnknownNameError: A joint name of `recipe` that the model does not have.
     """
     given = recipe.joint_radius
     for name in (
@@ -377,18 +518,19 @@ def build_skeleton(
     ):
         if name not in model.joint_names:
             raise UnknownNameError("joint", name, valid=model.joint_names)
+
     tree = _tree(model)
     clouds = _clouds(tree, spheres, geometry, mesh_vertices)
-    tree = _leaf_caps(
-        _sizes(tree, recipe, clouds), clouds, kind=recipe.glyphs == "kind"
-    )
+    sized = _sizes(tree, recipe, clouds)
+    tree = _leaf_caps(sized, clouds, kind=recipe.glyphs == "kind")
     factor = {j: recipe.joint_size.get(model.joint_names[j], 1.0) for j in tree.glyphs}
     rows = _Rows(tree, recipe)
     if recipe.glyphs == "ball":
         tree = _given(tree, recipe)
         _stick_figure(tree, recipe, rows, clouds, factor=factor)
         return rows.pack(slides={}, shrinks={}, radii=tree.radius)
-    # on rods, a row of close drums (a wrist) keeps rod between them
+
+    # On rods, a row of close drums (a wrist) keeps rod between them.
     spaced = {j: _SPACING * min(tree.bones(j), default=np.inf) for j in tree.glyphs}
     least = _ROD * recipe.bones * tree.reference
     radius = {
@@ -396,7 +538,9 @@ def build_skeleton(
         for j, r in tree.radius.items()
     }
     tree = _given(replace(tree, radius=radius), recipe)
-    # joint_size scales a glyph after the size rules, so the glyphs after it keep theirs
+
+    # joint_size scales a glyph after the size rules, so the glyphs after it keep
+    # theirs.
     drawn = replace(tree, radius={j: factor[j] * tree.radius[j] for j in tree.glyphs})
     hidden = {j for j in tree.glyphs if _mimic(tree, j) or drawn.radius[j] <= 0.0}
     if not recipe.twists:
@@ -405,8 +549,11 @@ def build_skeleton(
             for j, after in tree.children.items()
             if j and len(after) == 1 and _twists(tree, j, after)
         }
+
+    # Slide and shrink the glyphs apart. A given radius is drawn as given, also where
+    # glyphs meet.
     slide, shrink = _solve(drawn, hidden, clouds)
-    if given is not None:  # a given radius is drawn as given, also where glyphs meet
+    if given is not None:
         named = given if isinstance(given, Mapping) else model.joint_names
         shrink = {
             j: 1.0 if model.joint_names[j] in named else k for j, k in shrink.items()
@@ -414,9 +561,9 @@ def build_skeleton(
     reach = {
         j: 0.0 if j in hidden else shrink[j] * drawn.radius[j] for j in tree.glyphs
     }
-    ends = {
-        j: max(shrink[j], _LEAST) * tree.radius[j] for j in tree.glyphs
-    }  # a chain's end is sized by it: never 0
+    # The end of a chain is sized by this radius, which is never 0.
+    ends = {j: max(shrink[j], _LEAST) * tree.radius[j] for j in tree.glyphs}
+
     _stick_figure(
         tree, recipe, rows, clouds, factor=factor, glyphs=(slide, reach, ends)
     )
@@ -427,7 +574,7 @@ def build_skeleton(
     )
 
 
-# ------------------------------------------------------------------------------------------------ numpy helpers
+# ------------------------------------------------------------------- numpy helpers
 
 
 def _numpy(tensor: torch.Tensor) -> np.ndarray:
