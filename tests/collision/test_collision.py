@@ -291,15 +291,20 @@ def test_terms_pass_check_jacobian(panda):
 
 
 def test_clearance_jacobians_cover_every_shape_and_the_closest_pairs(panda):
-    """The analytic clearance Jacobians (a pullback of ``distance_fn`` times ``point_jacobian``) equal autodiff for
-    every shipped shape, ``K`` obstacles per sphere and the unhinged inequality; ``closest=k`` keeps the k nearest
-    pairs, or sphere-obstacle distances, rows and Jacobian alike."""
+    """The analytic clearance Jacobians equal autodiff for every shipped shape.
+
+    The analytic clearance Jacobians (a pullback of `distance_fn` times
+    `point_jacobian`) equal autodiff for every shipped shape, `K` obstacles per sphere
+    and the unhinged inequality. `closest=k` keeps the k nearest pairs, or
+    sphere-obstacle distances, rows and Jacobian alike.
+    """
     spheres = _spheres(panda)
-    center, size = torch.tensor([0.3, 0.0, 0.5], dtype=DT), torch.tensor(0.1, dtype=DT)
-    rotation, grid = (
-        torch.linalg.qr(_randn(3, 3, seed=12))[0],
-        0.2 * _randn(10, 10, 10, seed=13),
-    )
+    center = torch.tensor([0.3, 0.0, 0.5], dtype=DT)
+    size = torch.tensor(0.1, dtype=DT)
+    rotation = torch.linalg.qr(_randn(3, 3, seed=12))[0]
+    grid = 0.2 * _randn(10, 10, 10, seed=13)
+
+    # Every shipped shape, and two walls as K = 2 obstacles per sphere.
     shapes = {
         "sphere": lambda c, r: collision.sphere_sphere(
             c, r, center_b=center, radius_b=size
@@ -328,6 +333,8 @@ def test_clearance_jacobians_cover_every_shape_and_the_closest_pairs(panda):
             torch.stack((c[..., 0] + 0.1, 0.3 - c[..., 0]), -1) - r[..., None]
         ),  # K = 2
     }
+
+    # Each shape as a hinged and an unhinged term, then the self and closest terms.
     q = terms.random_start(
         panda,
         panda.q_neutral.expand(16, -1),
@@ -350,6 +357,7 @@ def test_clearance_jacobians_cover_every_shape_and_the_closest_pairs(panda):
         spheres, shapes["walls"], margin=0.1, hinge=False, closest=3
     )
     problem.residual("walls/closest", walls)
+
     residuals = problem.residuals()
     assert residuals["walls"].shape == (16, 8) and residuals["closest"].shape == (16, 2)
     torch.testing.assert_close(
@@ -362,14 +370,18 @@ def test_clearance_jacobians_cover_every_shape_and_the_closest_pairs(panda):
         atol=0,
     )
     assert all(bool((value > 0).any()) for value in residuals.values())
+
     errors = optim.check_jacobian(problem)
     assert max(errors.values()) < 1e-12, errors
 
 
 def test_self_clearance_takes_a_margin_per_pair(panda):
-    """A ``(P,)`` margin gives each pair its own: the rows are ``margin - distance`` pair by pair, the ``closest`` ones
-    are those with the least room, not the nearest, the analytic Jacobians match autodiff in both forms, and a
-    margin that is the same for every pair equals the number bitwise."""
+    """A (P,) margin gives each pair its own margin.
+
+    The rows are `margin - distance` pair by pair. The `closest` ones are those with the
+    least room, not the nearest. The analytic Jacobians match autodiff in both forms,
+    and a margin that is the same for every pair equals the number bitwise.
+    """
     spheres = _spheres(panda)
     pairs = collision.self_collision_pairs(panda, spheres)
     q = terms.random_start(
@@ -381,6 +393,7 @@ def test_self_clearance_takes_a_margin_per_pair(panda):
         spheres, forward_kinematics(panda, q), pairs=pairs
     )
     margins = torch.linspace(0.05, 0.6, pairs.shape[0], dtype=DT)
+
     problem = optim.Problem({"q": q}, manifolds={"q": terms.RobotManifold(panda)})
     problem.cached(terms.kinematic_state(panda), name="state")
     problem.residual(
@@ -404,6 +417,7 @@ def test_self_clearance_takes_a_margin_per_pair(panda):
             spheres, pairs=pairs, margin=torch.full_like(margins, 0.3), closest=2
         ),
     )
+
     residuals = problem.residuals()
     torch.testing.assert_close(
         residuals["rows"], margins - distance, rtol=0, atol=1e-15
@@ -416,6 +430,7 @@ def test_self_clearance_takes_a_margin_per_pair(panda):
     )
     torch.testing.assert_close(residuals["same"], residuals["number"], rtol=0, atol=0)
     assert bool((residuals["hinged"] > 0).any())
+
     errors = optim.check_jacobian(problem)
     assert max(errors.values()) < 1e-12, errors
     with pytest.raises(ShapeError):
@@ -423,16 +438,22 @@ def test_self_clearance_takes_a_margin_per_pair(panda):
 
 
 def test_a_new_obstacle_shape_is_only_a_function(panda):
-    """C-EXT-8: shapes the library does not ship, a floor and two walls, plug in as distance functions returning
-    ``(B..., S)`` or ``(B..., S, K)``; ``sphere_clearance`` and the solver take them unchanged."""
+    """Shapes the library does not ship plug in as distance functions (C-EXT-8).
+
+    The shapes are a floor and two walls, as distance functions returning (B..., S) or
+    (B..., S, K). `sphere_clearance` and the solver take them unchanged.
+    """
     spheres = _spheres(panda)
 
-    def above_floor(centers, radii):  # (B..., S, 3), (S,) -> (B..., S)
+    def above_floor(centers, radii):
+        """Map (B..., S, 3) centres and (S,) radii to (B..., S) floor clearances."""
         return centers[..., 2] - radii
 
-    def between_walls(
-        centers, radii
-    ):  # walls x = -1 and x = 1: (B..., S, 3), (S,) -> (B..., S, 2)
+    def between_walls(centers, radii):
+        """Map (B..., S, 3) centres and (S,) radii to (B..., S, 2) wall clearances.
+
+        The walls are x = -1 and x = 1.
+        """
         return (
             torch.stack((centers[..., 0] + 1.0, 1.0 - centers[..., 0]), -1)
             - radii[..., None]
@@ -447,17 +468,22 @@ def test_a_new_obstacle_shape_is_only_a_function(panda):
     problem.residual(
         "walls", terms.sphere_clearance(spheres, between_walls, margin=2.0)
     )
+
     residuals, count = problem.residuals(), spheres.radii.shape[0]
     assert residuals["floor"].shape == (2, count) and residuals["walls"].shape == (
         2,
         2 * count,
     )
+
     normal, _ = problem.linearize()
     assert torch.isfinite(normal.solve(damping=1e-3)).all()
 
 
 class _Floor(torch.autograd.Function):
-    """``z - 0.3`` of each centre as an old-style ``autograd.Function`` (no ``setup_context``): ``torch.func`` refuses it."""
+    """The height z - 0.3 of each centre, as an old-style `autograd.Function`.
+
+    It has no `setup_context`, so `torch.func` refuses it.
+    """
 
     @staticmethod
     def forward(ctx, centers):
@@ -469,9 +495,13 @@ class _Floor(torch.autograd.Function):
 
 
 def test_a_distance_fn_torch_func_cannot_transform_takes_the_autodiff_route(panda):
-    """C-EXT-8: a ``distance_fn`` outside the analytic Jacobian's requirements, here an old-style
-    ``torch.autograd.Function``, registers as ``optim.TermFn(fn=term.fn, reads=term.reads)``: autodiff gives the
-    normal equations the analytic route gives for the same distance written in torch."""
+    """A `distance_fn` that `torch.func` cannot transform takes the autodiff route.
+
+    This is C-EXT-8. A `distance_fn` outside the analytic Jacobian's requirements, here
+    an old-style `torch.autograd.Function`, registers as
+    `optim.TermFn(fn=term.fn, reads=term.reads)`. Autodiff gives the normal equations
+    the analytic route gives for the same distance written in torch.
+    """
     spheres = _spheres(panda)
     q = terms.random_start(
         panda,
@@ -480,6 +510,7 @@ def test_a_distance_fn_torch_func_cannot_transform_takes_the_autodiff_route(pand
     )
 
     def linearized(term):
+        """Return the normal equations of a problem with the one term."""
         problem = optim.Problem({"q": q}, manifolds={"q": terms.RobotManifold(panda)})
         problem.cached(terms.kinematic_state(panda), name="state")
         problem.residual("floor", term)
@@ -492,14 +523,19 @@ def test_a_distance_fn_torch_func_cannot_transform_takes_the_autodiff_route(pand
     analytic = linearized(
         terms.sphere_clearance(spheres, lambda c, r: c[..., 2] - 0.3 - r, margin=1.0)
     )
+
     assert bool((analytic.g != 0).any())
     torch.testing.assert_close(autodiff.H, analytic.H, rtol=1e-12, atol=1e-12)
     torch.testing.assert_close(autodiff.g, analytic.g, rtol=1e-12, atol=1e-12)
 
 
 def test_a_per_knot_jacobian_on_a_time_variable_needs_window_1(panda):
-    """A term whose analytic Jacobian is per knot (the clearance terms, ``frame_pose``) on a time variable registered
-    without ``window=`` fails at linearisation with a ``ShapeError`` naming ``window=1``, not torch's reshape error."""
+    """A per-knot term on a time variable without `window=` raises `ShapeError`.
+
+    A term whose analytic Jacobian is per knot (the clearance terms, `frame_pose`) on a
+    time variable registered without `window=` fails at linearisation with a
+    `ShapeError` naming `window=1`, not torch's reshape error.
+    """
     spheres = _spheres(panda)
     q = terms.random_start(
         panda,
@@ -507,9 +543,9 @@ def test_a_per_knot_jacobian_on_a_time_variable_needs_window_1(panda):
         generator=torch.Generator().manual_seed(16),
     )
     path = q[:, None].expand(2, 3, -1).clone()
-    goal = forward_kinematics(panda, path).frame_poses[
-        ..., panda.frame_id("panda_hand"), :
-    ]
+    path_state = forward_kinematics(panda, path)
+    goal = path_state.frame_poses[..., panda.frame_id("panda_hand"), :]
+
     per_knot = (
         terms.sphere_clearance(spheres, lambda c, r: c[..., 2] - r, margin=1.0),
         terms.self_clearance(
@@ -517,6 +553,7 @@ def test_a_per_knot_jacobian_on_a_time_variable_needs_window_1(panda):
         ),
         terms.frame_pose(panda, frame="panda_hand", target="goal"),
     )
+
     for term in per_knot:
         problem = optim.Problem(
             {"q": path},
@@ -531,6 +568,7 @@ def test_a_per_knot_jacobian_on_a_time_variable_needs_window_1(panda):
 
 
 def test_pairs_ignore_frame_pairs(panda):
+    """Ignored frame pairs, by name or id, give no pair, and an unknown name raises."""
     spheres = _spheres(panda)  # 0 link3, 1 link5, 2 hand, 3 link4
     ignore = [
         ("panda_hand", "panda_link3"),
@@ -540,6 +578,7 @@ def test_pairs_ignore_frame_pairs(panda):
         [0, 1],
         [2, 3],
     ]
+
     with pytest.raises(br.exceptions.UnknownNameError):
         collision.self_collision_pairs(
             panda, spheres, ignore=[("no_such_frame", "panda_hand")]
@@ -547,6 +586,7 @@ def test_pairs_ignore_frame_pairs(panda):
 
 
 def test_spheres_to_and_batched_offsets(panda):
+    """`to` casts the tables, and each sample of batched offsets poses its own."""
     spheres = _spheres(panda)
     moved = spheres.to(dtype=torch.float32)
     assert (
@@ -554,13 +594,16 @@ def test_spheres_to_and_batched_offsets(panda):
         and moved.frame_ids.dtype == torch.long
     )
     assert spheres.to(device="cpu", dtype=DT).offsets.dtype == DT
-    # Per-sample offsets (B, S, 3) broadcast against a (B,) state: sample b uses its own offsets.
+
+    # Per-sample offsets (B, S, 3) broadcast against a (B,) state: sample b uses its own
+    # offsets.
     q = 0.3 * _randn(2, panda.nq, seed=3)
     state = forward_kinematics(panda, q)
     offsets = torch.stack([spheres.offsets, spheres.offsets + 0.1])
     batched = collision.RobotSpheres(
         frame_ids=spheres.frame_ids, offsets=offsets, radii=spheres.radii
     )
+
     centers = batched.centers(state)
     assert centers.shape == (2, 4, 3)
     for b in range(2):
@@ -568,6 +611,7 @@ def test_spheres_to_and_batched_offsets(panda):
             frame_ids=spheres.frame_ids, offsets=offsets[b], radii=spheres.radii
         )
         assert torch.allclose(centers[b], single.centers(state)[b])
+
     pairs = collision.self_collision_pairs(panda, spheres)
     assert collision.self_distances(batched, state, pairs=pairs).shape == (
         2,
