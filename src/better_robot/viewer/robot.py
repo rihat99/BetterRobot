@@ -766,7 +766,10 @@ class RobotVisual(Layer):
         return [RigidMeshLayer(part, specs, body_poses=self._poses, opacity=opacity)]
 
     def _triad_joints(self) -> list[int]:
-        """The joint each triad of the frames part hangs on: every moving joint, or each frame's parent joint."""
+        """Return the joint each triad of the frames part hangs on.
+
+        These are every moving joint, or each frame's parent joint.
+        """
         if self._triads is True:
             return self._moving()
         return [self.model.frame_parent_joint_ids[f] for f in self._triads or ()]
@@ -779,23 +782,25 @@ class RobotVisual(Layer):
         ]
 
     def _derive(self, part: str, layer: Any) -> Any:
-        """Fill the arrays of the ``frames`` or sphere ``collision`` layer from the joint poses."""
+        """Fill the `frames` or sphere `collision` layer from the joint poses."""
         model, poses = self.model, torch.from_numpy(self._poses)
-        if part == "frames":  # the set the node was built for, also while it is hidden
+        if part == "frames":
+            # The set the node was built for, also while it is hidden.
             if self._triads is True:
                 layer.poses[...] = self._poses[:, self._moving()]
             else:
                 ids = list(self._triads or ())
                 parents = self._triad_joints()
-                layer.poses[...] = se3.compose(
+                world = se3.compose(
                     poses[:, parents], model.frame_placements[ids].to(poses)
-                ).numpy()
+                )
+                layer.poses[...] = world.numpy()
         elif self.spheres is not None:
             layer.centers[...] = _centers(model, self.spheres, poses)
         return layer
 
     def _drop(self, part: str) -> None:
-        """Remove the nodes of ``part``; it is built again the next time it is shown."""
+        """Remove the nodes of `part`, built again the next time it is shown."""
         if part in self._parts:
             frame, layers = self._parts.pop(part)
             for layer in layers:
@@ -803,11 +808,17 @@ class RobotVisual(Layer):
             frame.remove()
 
     def _apply(self) -> None:
-        """Build what is shown for the first time, show and hide the parts' frames, push the step to the new ones. A
-        hidden robot builds nothing: a part switched on while it is hidden is built when it is shown."""
+        """Build, show and hide the parts as they are switched.
+
+        A part shown for the first time is built. The parts' frames are shown and
+        hidden, and a part that turns visible gets the step. A hidden robot builds
+        nothing: a part switched on while it is hidden is built when it is shown.
+        """
         if self._scene is None:
             return
+
         with self._lock():
+            # Build the shown parts that have no nodes yet.
             for part in self._shown() if self._visible else ():
                 if part not in self._parts:
                     frame = self._scene.add_frame(
@@ -818,6 +829,8 @@ class RobotVisual(Layer):
                         layer.build(self._scene, f"{self._path}/{part}")
                     self._parts[part] = (frame, layers)
                     frame.visible = False  # so that the loop below pushes its step
+
+            # Show and hide the frames. A part that turns visible gets the step first.
             for part, (frame, layers) in self._parts.items():
                 show = self._visible and part in self._shown()
                 if show and not frame.visible:
@@ -827,22 +840,40 @@ class RobotVisual(Layer):
                     frame.visible = show
 
     def set_style(self, style: Style) -> None:
-        """Show the robot as ``style``; the first use of a style builds its nodes, later ones only show them."""
+        """Show the robot as `style`.
+
+        The first use of a style builds its nodes, later ones only show them.
+
+        Args:
+            style: "meshes", "minimal" or "medium", one of `styles`.
+
+        Raises:
+            ArgumentError: A style the robot cannot show.
+        """
         if style not in self.styles:
             raise ArgumentError(
-                f"style must be one of {list(self.styles)} for robot {self.name!r}, got {style!r}"
+                f"style must be one of {list(self.styles)} for robot {self.name!r}, "
+                f"got {style!r}"
             )
-        with (
-            self._lock()
-        ):  # the triads over the meshes are larger: another size is another node
+
+        # The triads over the meshes are larger: another size is another node.
+        with self._lock():
             if (style == "meshes") != (self.style == "meshes"):
                 self._drop("frames")
             self.style = style
             self._apply()
         self._show("Style", style)
 
-    def set_collision(self, visible: bool) -> None:  # noqa: FBT001 - the switch is the main operand
-        """Show or hide the collision overlay: the spheres, or the collision shapes of the geometry."""
+    # The switch is the main operand, so it is positional.
+    def set_collision(self, visible: bool) -> None:  # noqa: FBT001
+        """Show or hide the collision overlay.
+
+        The overlay is the spheres, or the collision shapes of the geometry.
+
+        Raises:
+            ArgumentError: A `visible` that is not a bool, or `True` for a robot with
+                no spheres and no collision shapes.
+        """
         if not isinstance(visible, bool):
             raise ArgumentError(f"collision must be True or False, got {visible!r}")
         if visible and not self._has_collision:
@@ -853,23 +884,33 @@ class RobotVisual(Layer):
         self._apply()
         self._show("Collision", visible)
 
-    def set_frames(self, frames: bool | Sequence[int | str]) -> None:  # noqa: FBT001 - the switch is the main operand
-        """Draw a triad per moving joint (``True``), per frame of ``frames`` (ids or names), or none (``False``)."""
-        if isinstance(frames, str):  # a string is a sequence of one-letter names
+    # The switch is the main operand, so it is positional.
+    def set_frames(self, frames: bool | Sequence[int | str]) -> None:  # noqa: FBT001
+        """Draw a triad per moving joint, per frame given, or none.
+
+        Args:
+            frames: `True` for every moving joint, a sequence of frame ids or names,
+                or `False` for none.
+
+        Raises:
+            ArgumentError: A string for `frames`.
+        """
+        # A string is a sequence of one-letter names.
+        if isinstance(frames, str):
             raise ArgumentError(
-                f"frames must be True, False or a sequence of frame ids or names, got {frames!r}"
+                "frames must be True, False or a sequence of frame ids or names, "
+                f"got {frames!r}"
             )
         chosen = (
             frames
             if isinstance(frames, bool)
             else tuple(self.model.frame_id(frame) for frame in frames)
         )
-        with (
-            self._lock()
-        ):  # the playback thread must not push a step to the node being dropped
-            if (
-                chosen and chosen != self._triads
-            ):  # another set of frames is another node
+
+        # The playback thread must not push a step to the node being dropped. Another
+        # set of frames is another node.
+        with self._lock():
+            if chosen and chosen != self._triads:
                 self._drop("frames")
                 self._triads = chosen
             self._frames = chosen
@@ -878,18 +919,25 @@ class RobotVisual(Layer):
 
     @property
     def collision(self) -> bool:
-        """Whether the collision overlay is shown; ``set_collision`` switches it."""
+        """Whether the collision overlay is shown; `set_collision` switches it."""
         return self._collision
 
     @property
     def frames(self) -> bool | tuple[int, ...]:
-        """The triads shown: ``False``, ``True`` for every moving joint, or the frame ids; ``set_frames`` sets them."""
+        """The triads shown.
+
+        `False`, `True` for every moving joint, or the frame ids. `set_frames` sets
+        them.
+        """
         return self._frames
 
     @override
     def set_opacity(self, opacity: float) -> None:
-        """Draw every style at ``opacity`` in ``(0, 1]`` (1 is opaque), live and in the styles built later; the
-        collision overlay and the triads keep their own look."""
+        """Draw every style at `opacity` in (0, 1], where 1 is opaque.
+
+        The change is live and holds in the styles built later. The collision overlay
+        and the triads keep their own look.
+        """
         with self._lock():
             self._store_opacity(opacity)
             for part, (_, layers) in self._parts.items():
@@ -897,11 +945,14 @@ class RobotVisual(Layer):
                     layer.set_opacity(opacity)
 
     def _show(self, label: str, value: Any) -> None:
-        """Move the Robot section's control, shared by every robot, to what code set; no robot's callback runs."""
+        """Move the shared control of the Robot section to what code set.
+
+        Every robot shares the control, and no robot's callback runs.
+        """
         if self.viewer is not None:
             self.viewer.sidebar.set_value("Robot", label, value=value)
 
-    # ------------------------------------------------------------------ the Layer contract
+    # --------------------------------------------------------------- the Layer contract
 
     @override
     def build(self, scene: Any, root: str) -> None:
@@ -917,15 +968,13 @@ class RobotVisual(Layer):
 
     @override
     def build_gui(self, sidebar: Sidebar) -> None:
-        def style(
-            value: str,
-        ) -> (
-            None
-        ):  # the dropdown is shared: another robot may have a style this one lacks
+        # The dropdown is shared: another robot may have a style this one lacks.
+        def style(value: str) -> None:
             if value in self.styles:
                 self.set_style(value)  # type: ignore[arg-type]
 
-        # A robot that joins controls another robot made keeps its own state and moves them to it, as code does.
+        # A robot that joins controls another robot made keeps its own state and moves
+        # them to it, as code does.
         sidebar.dropdown(
             "Robot", "Style", options=self.styles, value=self.style, on_change=style
         )
@@ -948,9 +997,9 @@ class RobotVisual(Layer):
 
     @override
     def apply_theme(self, theme: Theme) -> None:
-        if (
-            self._index is None
-        ):  # the first hue no other robot has: a robot that replaces one takes its hue back
+        # Take the first hue no other robot has: a robot that replaces one takes its
+        # hue back.
+        if self._index is None:
             others = self.viewer.layers if self.viewer is not None else ()
             taken = {
                 layer.hue
@@ -959,20 +1008,23 @@ class RobotVisual(Layer):
             }
             free = [k for k in range(len(theme.hues)) if theme.hue(k) not in taken]
             self._index = free[0] if free else len(taken)
-        body, overlay = (
-            self._theme.shade(self.hue, "body"),
-            (self._theme.collision, self._theme.collision_opacity),
-        )
+
+        # The skeletons recolour in place.
+        body = self._theme.shade(self.hue, "body")
+        overlay = (self._theme.collision, self._theme.collision_opacity)
         self._theme = theme
         for part in _SKELETONS:
             if part in self._parts:
                 self._blocks(part).recolor(self.hue, theme)
+
+        # The meshes and the overlay take their colours when they are built, so a
+        # part whose colours changed is dropped and built again.
         stale = {
             "meshes": body != theme.shade(self.hue, "body"),
             "collision": overlay != (theme.collision, theme.collision_opacity),
         }
         for part, old in stale.items():
-            if old:  # their colours are set when they are built
+            if old:
                 self._drop(part)
         self._apply()
 
