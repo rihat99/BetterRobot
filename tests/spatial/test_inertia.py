@@ -170,7 +170,7 @@ def test_shapes_match_pinocchio(seed: int) -> None:
 
 
 def test_shape_limits_reduce_to_the_sphere() -> None:
-    """Shape limits reduce to the sphere, and a cube has moments m 8 / 12.
+    """Shape limits reduce to the sphere, and a side-2 cube has moments m 8/12.
 
     A capsule of length 0 and an ellipsoid with equal semi-axes are spheres of the same
     mass and radius.

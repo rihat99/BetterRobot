@@ -18,7 +18,7 @@ SEEDS = [0, 1, 2]
 
 
 def test_slerp_endpoints():
-    """Slerp returns q1 at t=0 and q2 up to sign at t=1."""
+    """Slerp returns q1 at t=0 and q2 up to entry signs at t=1."""
     q1 = so3.exp(torch.tensor([0.3, -0.4, 0.5]))
     q2 = so3.exp(torch.tensor([-0.2, 0.6, 0.1]))
     out0 = so3.slerp(q1, q2, 0.0)
@@ -63,7 +63,7 @@ def test_slerp_near_identical(seed):
 
 
 def test_slerp_identical():
-    """Slerp of a quaternion with itself returns it at every t, with no 0/0."""
+    """Slerp of q with itself returns q at four values of t, with no 0/0."""
     q = so3.exp(torch.tensor([0.2, -0.3, 0.4]))
     for t in [0.0, 0.3, 0.7, 1.0]:
         out = so3.slerp(q, q, t)
@@ -112,7 +112,7 @@ def test_slerp_batched(seed):
 
 
 def test_slerp_t_broadcast():
-    """A time grid t gives a trajectory from q1 to q2 up to sign."""
+    """A grid t gives a trajectory from q1 to q2, the end up to entry signs."""
     identity = so3.identity()
     q1 = identity.expand(10, 4).clone()
     quarter_turn = so3.from_axis_angle(
@@ -182,7 +182,7 @@ def test_slerp_gradient_finite():
 
 
 def test_sclerp_endpoints():
-    """Sclerp returns T1 at t=0 and T2 at t=1, the quaternion up to sign."""
+    """Sclerp gives T1 at t=0 and T2 at t=1, the quaternion up to entry signs."""
     T1 = se3.exp(torch.tensor([0.1, 0.2, -0.3, 0.2, -0.1, 0.3]))
     T2 = se3.exp(torch.tensor([-0.2, 0.3, 0.5, -0.4, 0.2, 0.1]))
     out0 = se3.sclerp(T1, T2, 0.0)
@@ -195,7 +195,7 @@ def test_sclerp_endpoints():
 
 
 def test_sclerp_pure_translation():
-    """Sclerp of a pure translation interpolates the translation linearly."""
+    """Sclerp of a pure translation at t=0.5 gives the midpoint, no rotation."""
     T1 = torch.tensor([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0])
     T2 = torch.tensor([2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0])
     out = se3.sclerp(T1, T2, 0.5)

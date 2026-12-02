@@ -204,7 +204,7 @@ def test_right_jacobian_se3_small_angle():
 
 @pytest.mark.parametrize("theta", [1e-7, 1e-3, 0.19, 0.21, 1.0, 2.0, 3.0, math.pi, 4.5])
 def test_right_jacobian_se3_exact_at_any_angle(theta):
-    """`Jr_SE3` and its inverse match the float64 power series at any angle."""
+    """`Jr_SE3` and its inverse match the float64 series from 1e-7 to 4.5 rad."""
     xi = _xi_with_angle(theta)
     reference = _series_right_jacobian_se3(xi)
 

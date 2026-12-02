@@ -37,7 +37,7 @@ def _sample_q(model, count: int, seed: int) -> torch.Tensor:
 
 
 def test_hg_linear_equals_mass_times_vcom():
-    """`h_g[:3] = m_total · v_com` for any (q, v)."""
+    """`h_g[:3] = m_total · v_com` at four sampled (q, v)."""
     model = _panda()
     qs = _sample_q(model, 4, seed=0)
     rng = torch.Generator().manual_seed(1)

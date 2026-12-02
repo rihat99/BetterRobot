@@ -193,7 +193,7 @@ def test_the_torque_jacobian_of_forward_dynamics_is_the_inverse_mass_matrix(
 def test_float32_accuracy_does_not_depend_on_distance_from_the_world_origin(
     g1: br.Model,
 ) -> None:
-    """A float32 mass matrix 100 m away stays positive and within 1e-5."""
+    """A float32 mass matrix 100 m away is positive, 1e-5 relative to float64."""
     # World quantities are taken about the first joint, so a robot 100 m away keeps
     # short lever arms.
     q, v, _ = _inputs(g1, (4,), seed=3)

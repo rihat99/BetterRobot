@@ -19,7 +19,7 @@ from better_robot.lie.checks import broadcast_batch, check_broadcast, check_dtyp
 
 
 def test_the_dtype_rule_keeps_float32_and_float64() -> None:
-    """`check_dtype` returns float32 and float64 and rejects other dtypes.
+    """`check_dtype` keeps float32 and float64 and rejects int64 and a string.
 
     `check_dtype` is the rule `io.build_model` and `Model.to` apply to their `dtype`
     argument.

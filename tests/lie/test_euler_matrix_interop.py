@@ -47,7 +47,7 @@ def test_from_euler_gradcheck() -> None:
 def test_se3_homogeneous_roundtrip_and_batch_shapes(
     batch_shape: tuple[int, ...],
 ) -> None:
-    """Matrices are valid homogeneous transforms and round-trip at any batch."""
+    """Matrices are homogeneous transforms and round-trip at three batches."""
     generator = torch.Generator().manual_seed(41)
     tangent = (
         torch.randn((*batch_shape, 6), generator=generator, dtype=torch.float64) * 0.3

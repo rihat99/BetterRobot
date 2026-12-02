@@ -121,7 +121,7 @@ def test_float64_vertex_gradcheck() -> None:
 
 
 def test_matches_trimesh_reference() -> None:
-    """Mass, centre of mass and rotational inertia match trimesh within 1e-12."""
+    """Mass, com and rotational inertia match trimesh at atol and rtol 1e-12."""
     vertices, faces = box_mesh(torch.float64)
     reference = trimesh.Trimesh(
         vertices=vertices.numpy(), faces=faces.numpy(), process=False

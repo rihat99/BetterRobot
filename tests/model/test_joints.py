@@ -114,10 +114,11 @@ BAD_AXES = {
 
 
 def test_axis_must_be_a_unit_tuple() -> None:
-    """An axis kind accepts only a tuple of three finite floats of unit norm.
+    """Each axis kind rejects each axis of `BAD_AXES` with an ArgumentError.
 
-    The kinds are hashable values, and a non-unit axis would scale the placement and
-    the Jacobian column.
+    An axis must be a tuple of three finite floats of unit norm. The kinds are
+    hashable values, and a non-unit axis would scale the placement and the Jacobian
+    column.
     """
 
     def check(case: str) -> None:
