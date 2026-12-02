@@ -398,6 +398,7 @@ class Skeleton:
             first = first + len(blocks)
             scale = blocks.scale
             moving = blocks.anchors[:, 0] >= 0
+
             if anchors is not None and moving.any():
                 start = anchors[..., blocks.anchors[moving, 0], :]
                 end = anchors[..., blocks.anchors[moving, 1], :]
@@ -408,6 +409,7 @@ class Skeleton:
                     scale = broadcast.astype(world.dtype)
                     scale[..., moving, 2] = np.linalg.norm(end - start, axis=-1)
             placed[name] = (world, scale)
+
         return placed
 
     def lines(self, joint_poses: np.ndarray) -> np.ndarray:
@@ -483,6 +485,7 @@ class Skeleton:
                 else:
                     rows[i] = theme.shade(own, role) if role == "face" else own
             colors[name] = rows
+
         return colors
 
 
@@ -523,6 +526,7 @@ def build_skeleton(
     clouds = _clouds(tree, spheres, geometry, mesh_vertices)
     sized = _sizes(tree, recipe, clouds)
     tree = _leaf_caps(sized, clouds, kind=recipe.glyphs == "kind")
+
     factor = {j: recipe.joint_size.get(model.joint_names[j], 1.0) for j in tree.glyphs}
     rows = _Rows(tree, recipe)
     if recipe.glyphs == "ball":
@@ -600,7 +604,7 @@ def _gaps(
     half: np.ndarray,
     others: Sequence[_OrientedBox],
 ) -> np.ndarray:
-    """Return the signed gap from each placement of one oriented box to the others.
+    """Return the gap from each placement of an oriented box to the others.
 
     The gap is to the nearest of `others`, by the 15-axis separating-axis test:
     positive is clear space, negative the penetration depth. With no other box the
@@ -732,6 +736,8 @@ def _tree(model: Model) -> _Tree:
         for j in glyphs
         if kind[j] in ("revolute", "prismatic")
     }
+
+    # No sizes yet: `_sizes` adds them.
     return _Tree(
         model,
         kind,
@@ -792,6 +798,7 @@ def _sizes(
             mass, center, total = solid
             half = _solid(mass, np.diag(total))
             points.append(np.stack([center - half, center + half]))
+
     extent = np.concatenate(points)
     widths = np.ptp(extent, axis=0)
     scale = float(np.linalg.norm(widths))
@@ -824,6 +831,7 @@ def _sizes(
             if carried[0] > 0.0 and kind[j] != "free"
             else reference
         )
+
         low = 0.5
         if recipe.glyphs == "kind":
             low = max(
@@ -831,6 +839,7 @@ def _sizes(
             )
         radius[j] = recipe.size * float(np.clip(own, low * reference, 1.2 * reference))
         radius[j] *= _MARKER if kind[j] == "other" else 1.0
+
         # A glyph that cannot slide is capped by its shortest bone.
         if kind[j] in ("spherical", "planar", "translation", "other") and tree.bones(j):
             radius[j] = min(radius[j], _FIXED_CAP * min(tree.bones(j)))
@@ -864,6 +873,7 @@ def _leaf_caps(tree: _Tree, clouds: Mapping[int, list[_Cloud]], *, kind: bool) -
     for j in tree.glyphs:
         if tree.children[j] or j not in clouds:
             continue
+
         radii = [cloud.radii for cloud in clouds[j] if cloud.radii is not None]
         if radii:
             size = float(np.median(np.concatenate(radii)))
@@ -877,6 +887,7 @@ def _leaf_caps(tree: _Tree, clouds: Mapping[int, list[_Cloud]], *, kind: bool) -
             local = (points - tree.origin[j]) @ tree.rotation[j]
             extents = np.sort(np.ptp(local, axis=0))
             size = float(extents[1]) / 2
+
         radius[j] = min(radius[j], max(_LEAF_CAP * size, _LEAF_FLOOR * tree.reference))
     return replace(tree, radius=radius)
 
@@ -958,6 +969,7 @@ def _solve(
         # On its parent: away from its children.
         if np.linalg.norm(limb) <= tree.radius[j] and tree.children[j]:
             limb = origin[list(tree.children[j])].mean(axis=0) - origin[j]
+
         length = float(np.linalg.norm(limb))
         along = (
             float(tree.axis[j] @ limb) / length
@@ -1023,7 +1035,7 @@ def _solve(
 
 
 def _half(tree: _Tree, joint: int, reach: float) -> np.ndarray:
-    """Return the half extents of the box around a glyph drawn with radius `reach`.
+    """Return the half extents of the box around a glyph of radius `reach`.
 
     The box is that of a drum with its faces or a sleeve along z, of a free base's
     cube, or else of a ball.
@@ -1075,6 +1087,7 @@ def _fit(
         while True:
             half = _half(tree, joint, shrink * radius)
             offsets = [0.0]
+
             if axis is not None:
                 step = 0.25 * half[2]
                 distance = half[2] + max(
@@ -1086,6 +1099,7 @@ def _fit(
                     for m in range(1, steps + 1)
                     for side in (sign, -sign)
                 ]
+
             candidates = base * shrink + np.array(offsets)
             centers = origin + candidates[:, None] * (
                 axis if axis is not None else np.zeros(3)
@@ -1094,6 +1108,7 @@ def _fit(
             spaced = gaps >= 0.1 * shrink * radius
             close = np.abs(candidates - base * shrink) <= reach
             clear = spaced & close
+
             if clear.any():
                 return float(candidates[np.argmax(clear)]), shrink
             if shrink <= least:
@@ -1158,6 +1173,7 @@ def _clouds(
             shapes.setdefault(attached.body, []).append(
                 points @ _matrix(placement[3:]).T + placement[:3]
             )
+
     for joint, parts in shapes.items():
         cloud = _Cloud(
             joint, tree.rotation[joint], tree.origin[joint], np.concatenate(parts), None
@@ -1171,6 +1187,7 @@ def _clouds(
         radii = _numpy(spheres.radii)
         placements = _numpy(model.frame_placements)
         shaped = set(found)
+
         for f in np.unique(frame_ids):
             joint = model.frame_parent_joint_ids[f]
             placement = placements[f]
@@ -1189,7 +1206,7 @@ def _shape_points(
     shape: object,
     mesh_vertices: Callable[[int, Mesh], np.ndarray | None] | None,
 ) -> np.ndarray | None:
-    """Return points on the surface of a shape on `body`, in the shape's own frame.
+    """Return points on the surface of a shape, in the shape's own frame.
 
     Returns:
         (n, 3) points, or None for a mesh without `mesh_vertices` or whose vertices
@@ -1212,6 +1229,7 @@ def _shape_points(
         ring = circle * shape.radius
         top = shape.length / 2 + (shape.radius if isinstance(shape, Capsule) else 0.0)
         tip = np.array([[0.0, 0.0, top]])
+
         return np.concatenate(
             [
                 ring + [0.0, 0.0, shape.length / 2],
@@ -1261,6 +1279,7 @@ def _inertia(tree: _Tree, group: int) -> tuple[float, np.ndarray, np.ndarray] | 
             @ np.array([[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]])
             @ tree.rotation[b].T
         )
+
         arm = centers[b] - center
         shift = inertias[b, 0] * (float(arm @ arm) * np.eye(3) - np.outer(arm, arm))
         total += own + shift
@@ -1279,7 +1298,7 @@ def _solid(mass: float, moments: np.ndarray) -> np.ndarray:
 def _crowns(
     tree: _Tree, clouds: Mapping[int, list[_Cloud]], heads: Mapping[int, _Head]
 ) -> dict[int, int]:
-    """Find the leaf groups that are heads, each with the first joint of its neck.
+    """Find the leaf groups that are heads, with the first joint of each neck.
 
     Of each trunk (the root, or two or more child joints) without a head in `heads`,
     the head is the end of a chain of at most two joints from it (a neck's pan and
@@ -1298,6 +1317,7 @@ def _crowns(
             or len(tree.children[g]) > 1
         ):
             continue
+
         height = tree.origin @ tree.rotation[tree.root[g]][:, 2]
         for first in tree.children[g]:
             chain = (first, *tree.children[first])
@@ -1310,6 +1330,7 @@ def _crowns(
                 or tree.kind[first] == "free"
             ):
                 continue
+
             if height[first] <= max((height[j] for j in others), default=-np.inf):
                 continue
 
@@ -1380,12 +1401,14 @@ def _head(
         )
         low = cloud.points.min(axis=0) - pad
         high = cloud.points.max(axis=0) + pad
+
         # A moving body reaches its branches.
         if body is None and not root:
             branches = tree.origin[list(tree.children[group])] - cloud.origin
             kids = branches @ cloud.rotation
             low = np.minimum(low, kids.min(axis=0))
             high = np.maximum(high, kids.max(axis=0))
+
         # The robot's own body takes in its inertia's box.
         solid = _inertia(tree, group) if body is None and root else None
         if solid is not None:
@@ -1395,6 +1418,7 @@ def _head(
             )
             low = np.minimum(low, middle - half)
             high = np.maximum(high, middle + half)
+
         center = cloud.origin + cloud.rotation @ ((low + high) / 2)
         half = (high - low) / 2
         if body is None:
@@ -1414,6 +1438,7 @@ def _head(
     # Without such a frame, the frames of the group that rise above the body.
     placements = _numpy(tree.model.frame_placements)
     top = float(np.abs(body[1].T @ up) @ body[2])  # the body's half extent along up
+
     above = [
         where
         for f, joint in enumerate(tree.model.frame_parent_joint_ids)
@@ -1451,6 +1476,7 @@ def _extent(tree: _Tree, group: int, clouds: Sequence[_Cloud]) -> np.ndarray | N
         return np.concatenate(
             [cloud.origin + cloud.points @ cloud.rotation.T for cloud in clouds]
         )
+
     solid = _inertia(tree, group)
     return (
         None
@@ -1515,6 +1541,7 @@ class _Rows:
     def __init__(self, tree: _Tree, recipe: SkeletonRecipe) -> None:
         self.tree, self.recipe = tree, recipe
         self.rows: dict[str, list[tuple]] = {mesh: [] for mesh in _MESHES}
+
         # Anchor points, each rigid in a joint; the first ones are the joint origins.
         self.points: list[tuple[int, np.ndarray]] = [
             (j, np.zeros(3)) for j in range(tree.model.njoints)
@@ -1604,6 +1631,7 @@ class _Rows:
         """
         if np.linalg.norm(self.where[end] - self.where[start]) > 1e-6 and radius > 0.0:
             center = (self.where[start] + self.where[end]) / 2
+
             self.add(
                 "cylinders",
                 part,
@@ -1640,11 +1668,13 @@ class _Rows:
                 world[:, :3] = np.stack([row[1] for row in rows])
                 rotations = torch.from_numpy(np.stack([row[2] for row in rows]))
                 world[:, 3:] = so3.from_matrix(rotations).numpy()
+
             inverse = se3.inverse(torch.from_numpy(tree.neutral[body]))
             local_poses = se3.compose(inverse, torch.from_numpy(world)).numpy()
             scales = np.array([row[3] for row in rows]).reshape(len(rows), 3)
             anchor_rows = np.array([row[4] for row in rows], dtype=np.int64)
             anchor_pairs = anchor_rows.reshape(len(rows), 2)
+
             packed[mesh] = Blocks(
                 body=body,
                 local=local_poses,
@@ -1702,6 +1732,7 @@ def _placed(
         else tree.origin[j]
         for j in tree.glyphs
     }
+
     frame = {
         j: _matrix(from_z(tree.axis[j])) if j in tree.axis else tree.rotation[j]
         for j in tree.glyphs
@@ -1735,6 +1766,7 @@ def _glyph(
                 center + sum(travel) / 2 * tree.axis[joint],
                 travel[1] - travel[0],
             )
+
         body = tree.group[joint] if in_parent else joint
         rows.add(mesh, part, body, place, size, rotation=frame, owner=joint)
 
@@ -1906,6 +1938,7 @@ def _stick_figure(
             if all(_mimic(tree, j) for j in joints)
             else float(np.mean([factor[j] for j in joints]))
         )
+
         floating = [j for j in joints if tree.kind[j] == "free" and tree.group[j] == 0]
         if floating:
             base[c] = floating[0]
@@ -1945,6 +1978,7 @@ def _stick_figure(
 
     # A stick on to the end of each leaf's body.
     capped: set[int] = set()
+
     for j in (j for j in tree.glyphs if not tree.children[j] and recipe.bodies):
         a = anchor[cluster[j]]
         knob = _knob(
@@ -1958,6 +1992,7 @@ def _stick_figure(
             part=tip,
             head=j in crowned,
         )
+
         capped |= (
             {end for _, end, _ in knob}
             if glyphs is not None and j not in crowned
@@ -2033,7 +2068,7 @@ def _heads(
     *,
     part: str,
 ) -> dict[int, _Head]:
-    """Add the heads of the trunks, each a ball of `part` as small as a joint's.
+    """Add the head of each trunk, a ball of `part` as small as a joint's.
 
     A head is what `_head` finds: a second frame outside the body.
 
@@ -2073,7 +2108,7 @@ def _knob(
     tree: _Tree, recipe: SkeletonRecipe, rows: _Rows, group: int,
     clouds: Sequence[_Cloud], *, start: int, radius: float, part: str, head: bool,
 ) -> list[tuple[int, int, int]]:  # fmt: skip
-    """Add the stick of leaf `group` on to the end of its body, and its end ball.
+    """Add the stick on to the end of leaf `group`'s body, and its end ball.
 
     The stick runs from the leaf's ball (anchor `start`, drawn radius `radius`) to
     the end of its body (`_tip`). The stick and the small ball of `part` that ends it
@@ -2098,6 +2133,7 @@ def _knob(
         end = tree.origin[group] + tree.rotation[group] @ (
             (points.min(axis=0) + points.max(axis=0)) / 2
         )
+
     toward = end - rows.where[start]
     length = float(np.linalg.norm(toward))
     if length <= radius:
@@ -2114,6 +2150,7 @@ def _knob(
     ball = (
         ball if head or part == "knob" else min(recipe.bones * tree.reference, radius)
     )
+
     # A surface end: the ball ends there.
     end = end if centred or head else end - ball * toward / length
     if ball > 0.0 and (head or part == "knob"):  # a knob, wider than its stick
@@ -2179,6 +2216,7 @@ def _sticks(
                     rotation=tree.rotation[root],
                     owner=root,
                 )
+
             # Else the first joint moves the root body itself: nothing is below it.
             if root != joint:
                 sticks.append((bases[root], anchor[c], joint))
@@ -2189,6 +2227,7 @@ def _sticks(
             where = np.mean([origin[joint] for joint in first.values()], axis=0)
             hub = hubs[group] = rows.point(group, where)
             sticks.append((anchor[own], hub, group))
+
             bars: dict[frozenset[int], int] = {}
             for c, joint in first.items():
                 twin = next(
@@ -2198,6 +2237,7 @@ def _sticks(
                 if twin is None:
                     sticks.append((hub, anchor[c], joint))
                     continue
+
                 pair = frozenset((c, twin))
                 if pair not in bars:
                     middle = (rows.where[anchor[c]] + rows.where[anchor[twin]]) / 2
@@ -2282,6 +2322,7 @@ def unit_ball(rings: int = 16, sides: int = 32) -> tuple[np.ndarray, np.ndarray]
     bottom = len(vertices) - 1
     i = np.arange(sides)
     j = (i + 1) % sides
+
     faces = [np.stack([np.full(sides, top), i, j], axis=1)]
     for ring in range(rings - 2):
         a = ring * sides
@@ -2327,6 +2368,7 @@ def unit_box(chamfer: float = 0.12) -> tuple[np.ndarray, np.ndarray]:
             continue
         height = vertices @ direction
         ring = np.flatnonzero(height > height.max() - 1e-9)
+
         across = np.cross(
             direction, [1.0, 0.0, 0.0] if abs(direction[0]) < 0.5 else [0.0, 1.0, 0.0]
         )
