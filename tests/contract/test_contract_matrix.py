@@ -3,9 +3,9 @@
 For each `## C-<AREA>-<n>` heading on a page, the paragraph starting with
 `Enforcement:` names its enforcers: test paths (`tests/...py`, optionally
 `::test_name`), ruff codes (`[ruff:CODE,...]`) or `[review]`. The matrix row for
-that rule must carry exactly the same set. Every ruff code must be a rule ruff
-knows, selected and not ignored in `pyproject.toml`; no enforcer is
-`[planned]`. A rule that only `[review]` checks waits in
+that rule must carry exactly the same set. Every cited test file exists. Every
+ruff code must be a rule ruff knows, selected and not ignored in
+`pyproject.toml`; no enforcer is `[planned]`. A rule that only `[review]` checks waits in
 `tests/contract/ratchets/review_only.json` (rule id to reason) for a test or
 its deletion; the ratchet only shrinks.
 """
@@ -87,6 +87,13 @@ def test_every_rule_in_matrix_with_same_enforcers() -> None:
     }
     mismatch = {r: (sorted(rules[r][1]), sorted(rows[r])) for r in rules if rules[r][1] != rows[r]}
     assert not mismatch, mismatch
+
+
+def test_cited_test_files_exist() -> None:
+    """A test file the matrix cites exists: the change that removes or renames a test updates its rows."""
+    cited = {enforcer.split("::")[0] for row in _matrix_rows().values() for enforcer in row}
+    missing = sorted(path for path in cited if path.startswith("tests/") and not (ROOT / path).is_file())
+    assert not missing, f"cited in docs/contracts/00-index.md, but no such file: {missing}"
 
 
 @cache
