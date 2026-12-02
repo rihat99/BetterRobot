@@ -36,10 +36,10 @@ Enforcement: `tests/docs/test_snippets.py` (runs every snippet in page order and
 ## C-DOC-3 Every contract rule has an enforcer (MUST)
 
 Each rule in `docs/contracts/` names a `ruff` code, a test file, or `[review]`. The enforcement matrix in
-`00-index` lists them, and every test file it cites exists.
+`00-index` lists them, and every test file and test function it cites exists.
 
-Enforcement: `tests/contract/test_contract_matrix.py` (the matrix equals the pages, a cited test file exists, no
-enforcer is planned, a cited ruff code is selected).
+Enforcement: `tests/contract/test_contract_matrix.py` (the matrix equals the pages, a cited test file and test
+function exist, no enforcer is planned, a cited ruff code is selected).
 
 ## C-TEST-1 Tests pin contracts and parity; no trivial tests (SHOULD)
 
