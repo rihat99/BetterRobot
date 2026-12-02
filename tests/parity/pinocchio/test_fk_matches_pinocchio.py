@@ -1,4 +1,4 @@
-"""Forward kinematics parity — BetterRobot vs Pinocchio."""
+"""Forward kinematics parity, BetterRobot against Pinocchio."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from .conftest import rot_matrix_from_pose, sample_panda_q
 
 @pytest.mark.parametrize("i", range(8))
 def test_fk_panda_translation_matches(panda_both, i):
+    """Each mapped frame's translation matches Pinocchio at Panda sample `i`."""
     br_model, pin_model, pin_data, frame_map = panda_both
     qs = sample_panda_q(n=8)
     q = qs[i]
@@ -36,11 +37,13 @@ def test_fk_panda_translation_matches(panda_both, i):
 
 @pytest.mark.parametrize("i", range(8))
 def test_fk_panda_rotation_matches(panda_both, i):
+    """Each mapped frame's rotation matches Pinocchio at Panda sample `i`."""
     br_model, pin_model, pin_data, frame_map = panda_both
     qs = sample_panda_q(n=8)
     q = qs[i]
 
     state = br.forward_kinematics(br_model, q)
+
     q_pin = q.detach().cpu().double().numpy()
     pin.forwardKinematics(pin_model, pin_data, q_pin)
     pin.updateFramePlacements(pin_model, pin_data)
@@ -56,10 +59,8 @@ def test_fk_panda_rotation_matches(panda_both, i):
 def test_fk_batched_matches_pinocchio(panda_both, batch_shape):
     """One BR batched call matches Pinocchio looped over every q slice."""
     br_model, pin_model, pin_data, frame_map = panda_both
-    qs = sample_panda_q(n=int(np.prod(batch_shape)), seed=20).reshape(
-        *batch_shape,
-        br_model.nq,
-    )
+    count = int(np.prod(batch_shape))
+    qs = sample_panda_q(n=count, seed=20).reshape(*batch_shape, br_model.nq)
 
     state = br.forward_kinematics(br_model, qs)
 
@@ -71,16 +72,22 @@ def test_fk_batched_matches_pinocchio(panda_both, batch_shape):
         for br_name, pin_fid in frame_map.items():
             br_fid = br_model.frame_id(br_name)
             pose_br = state.frame_poses[batch_index + (br_fid,)]
+
+            t_br = pose_br[:3].detach().cpu().numpy()
+            t_pin = np.asarray(pin_data.oMf[pin_fid].translation)
             np.testing.assert_allclose(
-                pose_br[:3].detach().cpu().numpy(),
-                np.asarray(pin_data.oMf[pin_fid].translation),
+                t_br,
+                t_pin,
                 atol=1e-12,
                 rtol=1e-10,
                 err_msg=f"batch {batch_index}, frame {br_name}",
             )
+
+            R_br = rot_matrix_from_pose(pose_br)
+            R_pin = np.asarray(pin_data.oMf[pin_fid].rotation)
             np.testing.assert_allclose(
-                rot_matrix_from_pose(pose_br),
-                np.asarray(pin_data.oMf[pin_fid].rotation),
+                R_br,
+                R_pin,
                 atol=1e-12,
                 rtol=1e-10,
                 err_msg=f"batch {batch_index}, frame {br_name}",
@@ -88,7 +95,7 @@ def test_fk_batched_matches_pinocchio(panda_both, batch_shape):
 
 
 def test_fk_panda_fp32_matches_pinocchio(panda_both):
-    """Panda FK retains its existing 2e-6 URDF parity band in fp32."""
+    """Panda FK in fp32 stays within its 2e-6 URDF parity band."""
     br_model_fp64, pin_model, pin_data, frame_map = panda_both
     br_model = br_model_fp64.to(dtype=torch.float32)
     qs = sample_panda_q(n=4, seed=40).to(torch.float32)
@@ -101,15 +108,21 @@ def test_fk_panda_fp32_matches_pinocchio(panda_both):
         for br_name, pin_fid in frame_map.items():
             br_fid = br_model.frame_id(br_name)
             pose_br = state.frame_poses[br_fid]
+
+            t_br = pose_br[:3].double().numpy()
+            t_pin = np.asarray(pin_data.oMf[pin_fid].translation)
             np.testing.assert_allclose(
-                pose_br[:3].double().numpy(),
-                np.asarray(pin_data.oMf[pin_fid].translation),
+                t_br,
+                t_pin,
                 atol=2e-6,
                 err_msg=f"frame {br_name}",
             )
+
+            R_br = rot_matrix_from_pose(pose_br)
+            R_pin = np.asarray(pin_data.oMf[pin_fid].rotation)
             np.testing.assert_allclose(
-                rot_matrix_from_pose(pose_br),
-                np.asarray(pin_data.oMf[pin_fid].rotation),
+                R_br,
+                R_pin,
                 atol=2e-6,
                 err_msg=f"frame {br_name}",
             )
