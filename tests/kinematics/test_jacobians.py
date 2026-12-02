@@ -1,5 +1,8 @@
-"""Kinematics Jacobians: a joint's equals its coincident frame's, and the point Jacobian equals finite differences of
-forward kinematics."""
+"""Kinematics Jacobians against their oracles.
+
+A joint's Jacobian equals its coincident frame's, and the point Jacobian equals finite
+differences of forward kinematics.
+"""
 
 from __future__ import annotations
 
@@ -23,10 +26,12 @@ from tests.support.robots import g1_urdf, one_revolute_arm_ir
 
 
 def _chain_model():
+    """Build a two-joint chain: a revolute joint about z, then one about y."""
     b = ModelBuilder("chain")
     b.add_body("root")
     b.add_body("l1")
     b.add_body("l2")
+
     b.add_joint(
         "j1",
         kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
@@ -36,6 +41,7 @@ def _chain_model():
         lower=-math.pi,
         upper=math.pi,
     )
+
     b.add_joint(
         "j2",
         kind=JointRevolute(axis=(0.0, 1.0, 0.0)),
@@ -50,17 +56,19 @@ def _chain_model():
 
 @pytest.fixture(scope="module")
 def arm():
+    """Build the one-revolute-joint arm."""
     return build_model(one_revolute_arm_ir())
 
 
 @pytest.fixture(scope="module")
 def chain():
+    """Build the two-joint chain."""
     return _chain_model()
 
 
 @pytest.mark.parametrize("reference", ("world", "local_world_aligned", "local"))
 def test_joint_jacobian_matches_coincident_frame(arm, chain, reference):
-    """``joint_jacobian`` equals the Jacobian of the joint's body frame.
+    """`joint_jacobian` equals the Jacobian of the joint's body frame.
 
     Builder body frames sit at their parent joint (identity local placement),
     so the joint path and the (separately pinocchio-anchored) frame path must
@@ -70,6 +78,7 @@ def test_joint_jacobian_matches_coincident_frame(arm, chain, reference):
         q = model.q_neutral.clone()
         for index in range(model.nv):
             q[index] = 0.3 * (index + 1)
+
         state = forward_kinematics(model, q)
         frame_id = model.frame_id(frame_name)
         joint_id = model.frame_parent_joint_ids[frame_id]
@@ -79,6 +88,10 @@ def test_joint_jacobian_matches_coincident_frame(arm, chain, reference):
 
 
 def test_point_jacobian_matches_finite_differences_on_a_floating_base():
+    """The point Jacobian matches finite differences on a floating-base G1.
+
+    It also rejects float32 points and an empty frame list.
+    """
     from better_robot.io import load  # noqa: PLC0415
 
     model = load(g1_urdf(), root_joint=JointFreeFlyer(), dtype=torch.float64)
@@ -88,6 +101,8 @@ def test_point_jacobian_matches_finite_differences_on_a_floating_base():
         model.q_neutral.expand(3, -1),
         0.3 * torch.randn(3, model.nv, generator=generator, dtype=torch.float64),
     )
+
+    # Four points on three frames: left_ankle_roll_link carries two.
     frames = [
         "left_ankle_roll_link",
         "right_wrist_yaw_link",
@@ -98,14 +113,15 @@ def test_point_jacobian_matches_finite_differences_on_a_floating_base():
     ids = [model.frame_id(frame) for frame in frames]
 
     def positions(configuration):
-        transform = forward_kinematics(model, configuration).frame_transforms[
-            ..., ids, :, :
-        ]
-        return (transform[..., :3] @ points.unsqueeze(-1)).squeeze(-1) + transform[
-            ..., 3
-        ]
+        """Return the (..., F, 3) world positions of the points at `configuration`."""
+        posed = forward_kinematics(model, configuration)
+        transform = posed.frame_transforms[..., ids, :, :]
+        rotated = (transform[..., :3] @ points.unsqueeze(-1)).squeeze(-1)
+        return rotated + transform[..., 3]
 
     eps = 1e-6
+
+    # Central differences along each tangent direction, stacked on the last axis.
     numeric = torch.stack(
         [
             (
@@ -117,10 +133,12 @@ def test_point_jacobian_matches_finite_differences_on_a_floating_base():
         ],
         dim=-1,
     )
+
     state = forward_kinematics(model, q)
     jacobian = point_jacobian(model, state, frames=frames, points=points)
     assert jacobian.shape == (3, len(frames), 3, model.nv)
     torch.testing.assert_close(jacobian, numeric, rtol=0, atol=1e-8)
+
     with pytest.raises(DtypeMismatchError):
         point_jacobian(model, state, frames=frames, points=points.float())
     with pytest.raises(ValueError, match="empty"):
