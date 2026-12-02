@@ -1,8 +1,8 @@
 """C-STATE-1 / C-STATE-2: public dataclasses are frozen.
 
-Every dataclass of the ``__all__`` tree (``better_robot.testing.public_objects``) must be declared
-``frozen=True``. The exceptions are listed in ``MUTABLE_DATACLASSES`` with
-their reason, and each entry must still name a public mutable dataclass.
+Every dataclass of the `__all__` tree (`better_robot.testing.public_objects`) must be
+declared `frozen=True`. The exceptions are listed in `MUTABLE_DATACLASSES` with their
+reason, and each entry must still name a public mutable dataclass.
 """
 
 from __future__ import annotations
@@ -46,7 +46,10 @@ def test_public_dataclasses_are_frozen() -> None:
 
 
 def test_mutable_list_names_public_mutable_dataclasses() -> None:
-    """An entry whose class was frozen, renamed or removed leaves ``MUTABLE_DATACLASSES``."""
+    """Each entry of `MUTABLE_DATACLASSES` names a public mutable dataclass.
+
+    An entry whose class was frozen, renamed or removed leaves `MUTABLE_DATACLASSES`.
+    """
     found = dict(DATACLASSES)
     stale = [
         name
