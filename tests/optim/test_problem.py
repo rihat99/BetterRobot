@@ -751,6 +751,19 @@ def test_cached_returns_its_name_and_unknown_cached_read_fails_at_registration()
         problem.residual("bad", lambda tripled: tripled, reads=("tripled",))
 
 
+def test_a_cached_partial_needs_a_name():
+    """A ``functools.partial`` has no ``__name__`` to default the name to: ``ArgumentError`` asks for ``name=``, where
+    the builtin ``AttributeError`` of ``partial.__name__`` escaped."""
+
+    def scaled(x, scale):
+        return scale * x
+
+    problem = optim.Problem({"x": torch.ones(2, 3)})
+    with pytest.raises(exceptions.ArgumentError, match="needs name="):
+        problem.cached(functools.partial(scaled, scale=2.0))
+    assert problem.cached(functools.partial(scaled, scale=2.0), name="doubled") == "doubled"
+
+
 @pytest.mark.parametrize(
     "solver",
     [

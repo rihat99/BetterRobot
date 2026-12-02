@@ -254,10 +254,15 @@ class Problem:
         """Register a value shared by terms, computed at most once per evaluation; returns its name.
 
         Usable as a decorator; the name defaults to the function name. Terms read the value by that name. ``reads``
-        defaults as for ``residual``.
+        defaults as for ``residual``. A ``functools.partial``, which has no ``__name__``, needs ``name=``
+        (``ArgumentError``).
         """
         if isinstance(fn, TermFn):
             fn, reads = fn.fn, reads if reads is not None else fn.reads
+        if not name and isinstance(fn, functools.partial):
+            raise ArgumentError(
+                f"Problem.cached needs name= for {fn!r}: a functools.partial has no __name__ to name it by"
+            )
         name = name or fn.__name__
         self._require_unsealed(name)
         self._require_new_name(name)
