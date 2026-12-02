@@ -81,9 +81,10 @@ def _so2_compose(
     """
     cos_d = torch.cos(angle)
     sin_d = torch.sin(angle)
-    cos_sum = cos_t * cos_d - sin_t * sin_d
-    sin_sum = sin_t * cos_d + cos_t * sin_d
-    pair = torch.stack((cos_sum, sin_sum), dim=-1)
+    # One statement, so the summed cosine and sine die inside it.
+    pair = torch.stack(
+        (cos_t * cos_d - sin_t * sin_d, sin_t * cos_d + cos_t * sin_d), dim=-1
+    )
     return pair / pair.norm(dim=-1, keepdim=True)
 
 
@@ -106,15 +107,13 @@ def _circle_difference(q0: torch.Tensor, q1: torch.Tensor) -> torch.Tensor:
 
 
 def _rotation_integrate(q: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
-    step = so3.exp_raw(v)
-    rotation = so3.compose_raw(q, step)
-    return so3.normalize_raw(rotation)
+    # One statement, so the step and the product die inside it.
+    return so3.normalize_raw(so3.compose_raw(q, so3.exp_raw(v)))
 
 
 def _rotation_difference(q0: torch.Tensor, q1: torch.Tensor) -> torch.Tensor:
-    inverse = so3.inverse_raw(q0)
-    relative = so3.compose_raw(inverse, q1)
-    return so3.log_raw(so3.normalize_raw(relative))
+    # One statement, so the inverse and the relative rotation die inside it.
+    return so3.log_raw(so3.normalize_raw(so3.compose_raw(so3.inverse_raw(q0), q1)))
 
 
 def _se2_coefficients(angle: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -174,14 +173,13 @@ def _plane_difference(q0: torch.Tensor, q1: torch.Tensor) -> torch.Tensor:
 
 
 def _rigid_integrate(q: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
-    step = se3.exp_raw(v)
-    pose = se3.compose_raw(q, step)
-    return se3.normalize_raw(pose)
+    # One statement, so the step and the product die inside it.
+    return se3.normalize_raw(se3.compose_raw(q, se3.exp_raw(v)))
 
 
 def _rigid_difference(q0: torch.Tensor, q1: torch.Tensor) -> torch.Tensor:
-    inverse = se3.inverse_raw(q0)
-    return se3.log_raw(se3.compose_raw(inverse, q1))
+    # One statement, so the inverse dies inside it.
+    return se3.log_raw(se3.compose_raw(se3.inverse_raw(q0), q1))
 
 
 FIXED = JointManifold(

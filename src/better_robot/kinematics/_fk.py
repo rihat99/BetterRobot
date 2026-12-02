@@ -114,18 +114,21 @@ def world_transforms(
         quaternion = q_full[:, plan.quaternion_columns]  # (N, n, 4)
         outer = quaternion.unsqueeze(-1) * quaternion.unsqueeze(-2)
         # The trace is |q|², so the quotient holds the products of the unit quaternion.
-        squared_norm = outer.diagonal(dim1=-2, dim2=-1).sum(-1)
-        outer = outer / squared_norm[..., None, None]
+        # One statement, so the trace dies inside it.
+        outer = outer / outer.diagonal(dim1=-2, dim2=-1).sum(-1)[..., None, None]
         features.append(outer.flatten(-3))
 
     if plan.linear_columns.numel():
         features.append(q_full.index_select(-1, plan.linear_columns))
 
-    # Each joint's own features, in level order.
+    # Each joint's own features, in level order. One statement, so the concatenated
+    # features die inside it.
     if features:
-        flat = torch.cat(features, dim=-1)
-        selected = flat.index_select(1, plan.feature_index)
-        gathered = selected.view(count, nj, plan.feature_index.numel() // nj)
+        gathered = (
+            torch.cat(features, dim=-1)
+            .index_select(1, plan.feature_index)
+            .view(count, nj, plan.feature_index.numel() // nj)
+        )
     else:
         gathered = plan.bias.new_zeros(count, nj, 1)
 
@@ -146,11 +149,11 @@ def world_transforms(
         )
         joint = plan.bias + torch.einsum("njf,jfab->njab", gathered, plan.weight)
 
-        # A rare joint kind writes the matrix of its own `placement` into its slot.
+        # A rare joint kind writes the matrix of its own `placement` into its slot, in
+        # one statement so the matrix dies inside it.
         for slot, joint_id, start, width in plan.fallbacks:
             pose = model.joints[joint_id].placement(q_full[:, start : start + width])
-            matrix = se3.to_matrix_raw(pose).unsqueeze(1)
-            joint = joint.index_copy(1, slot, matrix)
+            joint = joint.index_copy(1, slot, se3.to_matrix_raw(pose).unsqueeze(1))
         local = placements @ joint  # (N, nj, 4, 4), level order
 
     # Chain the local transforms down the tree, one matmul per level.

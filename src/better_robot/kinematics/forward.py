@@ -1,7 +1,6 @@
-"""Forward kinematics: from a configuration to a frozen `KinematicState`.
+"""`forward_kinematics`: from a configuration to a frozen `KinematicState`.
 
-`forward_kinematics` turns a configuration into a frozen `KinematicState` of world
-transforms.
+The state holds the world transforms of the configuration.
 """
 
 from __future__ import annotations

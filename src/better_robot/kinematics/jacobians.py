@@ -158,17 +158,21 @@ def point_jacobian_of_ids(
     Returns:
         (B..., K, 3, nv) Jacobian of each point.
     """
-    # The column table masked by the support of each frame's parent joint.
-    fk = fk_plan(model, dtype=state.q.dtype, device=state.q.device)
-    joints = fk.frame_parents[frame_ids]
+    # The column table masked by the support of each frame's parent joint. One
+    # statement, so the full-width masked table dies inside it.
+    forward_plan = fk_plan(model, dtype=state.q.dtype, device=state.q.device)
+    joints = forward_plan.frame_parents[frame_ids]
     plan = jacobian_plan(model, dtype=state.q.dtype, device=state.q.device)
-    masked = state.jacobian_columns.unsqueeze(-3) * plan.support_mask[joints]
-    world = reduced_columns(model, masked)  # (B..., K, 6, nv)
+    world = reduced_columns(
+        model, state.jacobian_columns.unsqueeze(-3) * plan.support_mask[joints]
+    )  # (B..., K, 6, nv)
 
-    # The world linear rows, moved from the world origin to each point.
+    # The world linear rows, moved from the world origin to each point. One statement,
+    # so the rotated offsets die inside it.
     transform = state.frame_transforms[..., frame_ids, :, :]  # (B..., K, 3, 4)
-    rotated = (transform[..., :3] @ points.unsqueeze(-1)).squeeze(-1)
-    position = rotated + transform[..., 3]
+    position = (transform[..., :3] @ points.unsqueeze(-1)).squeeze(-1) + transform[
+        ..., 3
+    ]
     return world[..., :3, :] - _cross(position.unsqueeze(-1), world[..., 3:, :], dim=-2)
 
 
@@ -246,20 +250,15 @@ def joint_jacobian_time_variation(
 def _check_tangent(model: Model, state: KinematicState, v: torch.Tensor) -> None:
     """Check `v`, whose batch V... must broadcast with the state's batch.
 
-    The kernels broadcast it.
-
     Args:
-        v: (V..., nv) velocity.
+        v: (V..., nv) velocity, which the kernels broadcast with the state.
     """
     check_tensor("v", v, shape=(model.nv,), dtype=model.dtype, device=model.device)
     _check_broadcast("v", tuple(v.shape[:-1]), state)
 
 
 def _check_broadcast(name: str, batch: tuple[int, ...], state: KinematicState) -> None:
-    """Raise `ShapeError` unless `batch` broadcasts with the state's batch.
-
-    The rule is C-TENS-2.
-    """
+    """Raise `ShapeError` unless `batch` broadcasts with the state (C-TENS-2)."""
     try:
         broadcast_batch(batch, state.q.shape[:-1])
     except ShapeError as error:
@@ -307,17 +306,18 @@ def _world_time_variation(
 
     # The world spatial velocity of each column's owner, J_owner v, sums the columns
     # that support it, weighted by v: one (6, nv_full) product, not a Jacobian per
-    # joint.
-    weighted = columns * full_tangent(model, v).unsqueeze(-2)
-    owner = (weighted @ plan.owner_support).transpose(-1, -2)
+    # joint. One statement, so the weighted table dies inside it.
+    owner = (
+        (columns * full_tangent(model, v).unsqueeze(-2)) @ plan.owner_support
+    ).transpose(-1, -2)
 
     # Each full-width column [a; b] drifts with its owner's twist [u; w]:
     # ad([u; w]) = [[ŵ, û], [0, ŵ]], one cross per block, so the drift is
-    # [w × a + u × b; w × b].
+    # [w × a + u × b; w × b]. One statement, so w × a and u × b die inside it.
     column = columns.transpose(-1, -2)  # (B..., nv_full, 6), as owner
-    w_cross_a = _cross(owner[..., 3:], column[..., :3])
-    u_cross_b = _cross(owner[..., :3], column[..., 3:])
-    linear = w_cross_a + u_cross_b
+    linear = _cross(owner[..., 3:], column[..., :3]) + _cross(
+        owner[..., :3], column[..., 3:]
+    )
     angular = _cross(owner[..., 3:], column[..., 3:])
 
     # The drift of the whole table, (B..., 6, nv_full), masked by the joint's support
@@ -348,10 +348,16 @@ def _express(
     if reference == "world":
         return world
 
-    # Move the linear rows from the world origin to the point.
+    # Move the linear rows from the world origin to the point, in one statement so the
+    # moved rows die inside it.
     angular = world[..., 3:, :]
-    linear = world[..., :3, :] - _cross(translation.unsqueeze(-1), angular, dim=-2)
-    aligned = torch.cat((linear, angular), dim=-2)
+    aligned = torch.cat(
+        (
+            world[..., :3, :] - _cross(translation.unsqueeze(-1), angular, dim=-2),
+            angular,
+        ),
+        dim=-2,
+    )
     if reference == "local_world_aligned":
         return aligned
 
