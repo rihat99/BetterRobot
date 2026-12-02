@@ -396,6 +396,8 @@ def test_self_clearance_takes_a_margin_per_pair(panda):
 
     problem = optim.Problem({"q": q}, manifolds={"q": terms.RobotManifold(panda)})
     problem.cached(terms.kinematic_state(panda), name="state")
+
+    # Unhinged rows, the closest of them, and hinged rows.
     problem.residual(
         "rows", terms.self_clearance(spheres, pairs=pairs, margin=margins, hinge=False)
     )
@@ -408,6 +410,8 @@ def test_self_clearance_takes_a_margin_per_pair(panda):
     problem.residual(
         "hinged", terms.self_clearance(spheres, pairs=pairs, margin=margins, closest=3)
     )
+
+    # One margin as a number and as a tensor of equal entries.
     problem.residual(
         "number", terms.self_clearance(spheres, pairs=pairs, margin=0.3, closest=2)
     )
@@ -440,8 +444,9 @@ def test_self_clearance_takes_a_margin_per_pair(panda):
 def test_a_new_obstacle_shape_is_only_a_function(panda):
     """Shapes the library does not ship plug in as distance functions.
 
-    This is C-EXT-8. The shapes are a floor and two walls, as distance functions returning (B..., S) or
-    (B..., S, K). `sphere_clearance` and the solver take them unchanged.
+    This is C-EXT-8. The shapes are a floor and two walls, as distance functions
+    returning (B..., S) or (B..., S, K). `sphere_clearance` and the solver take them
+    unchanged.
     """
     spheres = _spheres(panda)
 
