@@ -303,28 +303,43 @@ class _Blocks(Layer):
 
 @final
 class RobotVisual(Layer):
-    """One robot: its ``model`` at the configurations ``q``, shown in one of three styles.
+    """One robot: its `model` at the configurations `q`, shown in one of three styles.
 
-    ``"meshes"`` draws the visual shapes of ``geometry`` (mesh files are found under ``root``, the description file
-    or its folder, and under each folder above it) or the ``skin``; ``"minimal"`` and ``"medium"`` draw the skeleton
-    of the recipes ``minimal`` and ``medium``. ``style=None`` is ``"meshes"`` when there is something to show as
-    meshes, else ``"medium"``. ``collision`` overlays the ``spheres``, or without
-    them the collision shapes of ``geometry``, as a pale glass shell over any style; ``frames`` draws a triad per
-    moving joint (``True``) or per frame given, by id or name, sized by its joint's glyph and larger over the meshes,
-    which would hide it. Every part is built the first time it is shown, not
-    while the robot is hidden; ``set_style``, ``set_collision`` and ``set_frames`` switch them while the viewer runs,
-    and the sidebar gets the same three controls, shared by every robot in the viewer: a switch from code moves the
-    control and leaves the other robots as they are, and a robot added later keeps its own state and moves the
-    controls to it (``style``, ``collision`` and ``frames`` read it).
+    "meshes" draws the visual shapes of `geometry` or the `skin`. Mesh files are found
+    under `root`, the description file or its folder, and under each folder above it.
+    "minimal" and "medium" draw the skeleton of the recipes `minimal` and `medium`.
+    `style=None` is "meshes" when there is something to show as meshes, else "medium".
 
-    ``q`` is ``(nq,)`` or a clip ``(T, nq)``; ``None`` is ``model.q_neutral``. ``hue=None`` takes the first of the
-    theme's hues that no other robot of the viewer is drawn in (``hue``); a ``hue`` that is not three numbers raises
-    ``ShapeError``, one outside ``[0, 1]`` ``ArgumentError``. ``name`` defaults to the model's name. ``opacity`` in
-    ``(0, 1]`` draws every style see-through, a ghost of the robot beside or over another (``set_opacity`` changes
-    it); below 1 it casts and catches no shadow, a mesh file with its own colours or texture keeps them at that
-    opacity, and the overlay and the triads keep their own look. ``joint_values`` colours the joint glyphs of the
-    skeleton styles at each step through the theme's ``ramp`` over ``value_range``, such as a joint's load
-    (``set_joint_values``); with ``values_as="size"`` they size the glyphs instead.
+    `collision` overlays the `spheres`, or without them the collision shapes of
+    `geometry`, as a pale glass shell over any style. `frames` draws a triad per moving
+    joint (`True`) or per frame given, by id or name. A triad is sized by its joint's
+    glyph, and larger over the meshes, which would hide it.
+
+    Every part is built the first time it is shown, not while the robot is hidden.
+    `set_style`, `set_collision` and `set_frames` switch them while the viewer runs.
+    The sidebar gets the same three controls, shared by every robot in the viewer. A
+    switch from code moves the control and leaves the other robots as they are. A
+    robot added later keeps its own state and moves the controls to it (`style`,
+    `collision` and `frames` read it).
+
+    Args:
+        q: (nq,) configuration or (T, nq) clip. `None` is `model.q_neutral`.
+        name: The layer's name, by default the model's name.
+        hue: The robot's colour. `None` takes the first of the theme's hues that no
+            other robot of the viewer is drawn in (`hue`).
+        opacity: In (0, 1], draws every style see-through, a ghost of the robot beside
+            or over another (`set_opacity` changes it). Below 1 it casts and catches
+            no shadow, a mesh file with its own colours or texture keeps them at that
+            opacity, and the overlay and the triads keep their own look.
+        joint_values: (T, njoints) or (njoints,) values that colour the joint glyphs
+            of the skeleton styles at each step through the theme's `ramp` over
+            `value_range`, such as a joint's load (`set_joint_values`). With
+            `values_as="size"` they size the glyphs instead.
+
+    Raises:
+        ShapeError: A `hue` that is not three numbers, or a `q` that is not (nq,) or
+            (T, nq).
+        ArgumentError: A `hue` outside [0, 1], or a `style` the robot cannot show.
     """
 
     def __init__(
@@ -353,6 +368,7 @@ class RobotVisual(Layer):
             raise ShapeError(f"hue must be an RGB triple, got {hue!r}")
         if hue is not None and not unit_numbers(hue):
             raise ArgumentError(f"hue must be three numbers in [0, 1], got {hue!r}")
+
         self.model, self.geometry, self.spheres, self.skin = (
             model,
             geometry,
@@ -365,12 +381,15 @@ class RobotVisual(Layer):
         self._root_folder = None if root is None else Path(root)
         self._recipes = {"minimal": minimal, "medium": medium}
         self._skeletons: dict[str, Skeleton] = {}
-        self._fit: _Fit | None = (
-            None  # what bounds needs that no step changes, the first time it is asked
-        )
-        self._meshes: dict[
-            str, Any
-        ] = {}  # mesh file name -> its trimesh, read once: a theme or style switch reuses it
+
+        # What bounds needs that no step changes, made the first time it is asked.
+        self._fit: _Fit | None = None
+
+        # The trimesh of each mesh file by its uri, read once: a theme or style switch
+        # reuses it.
+        self._meshes: dict[str, Any] = {}
+
+        # The styles: "meshes" needs a geometry with visual shapes or a skin.
         visual = geometry is not None and any(
             not attached.collision for attached in geometry.shapes
         )
@@ -380,28 +399,31 @@ class RobotVisual(Layer):
         self.style: Style = style or ("meshes" if "meshes" in self.styles else "medium")
         if self.style not in self.styles:
             raise ArgumentError(
-                f"style must be one of {list(self.styles)} for robot {self.name!r}, got {self.style!r}; 'meshes' "
-                "needs a geometry with visual shapes or a skin"
+                f"style must be one of {list(self.styles)} for robot {self.name!r}, "
+                f"got {self.style!r}; 'meshes' needs a geometry with visual shapes or "
+                "a skin"
             )
+
         self._has_collision = spheres is not None or (
             geometry is not None
             and any(attached.collision for attached in geometry.shapes)
         )
         self._collision = False
-        self._frames: bool | tuple[int, ...] = (
-            False  # what is shown now: every moving joint, or frame ids
-        )
-        self._triads: bool | tuple[int, ...] = (
-            False  # the last set shown: what the frames part draws once built
-        )
+
+        # The triads shown now (every moving joint, or frame ids), and the last set
+        # shown, which the frames part draws once built.
+        self._frames: bool | tuple[int, ...] = False
+        self._triads: bool | tuple[int, ...] = False
+
         self._hue, self._index = hue, None
         self._theme: Theme = LIGHT  # until the viewer applies its own
         self._scene: Any = None
         self._path = ""
         self._step = 0
-        self._parts: dict[
-            str, tuple[Any, list[Layer]]
-        ] = {}  # part -> (its frame node, its layers)
+
+        # Per part, its frame node and its layers.
+        self._parts: dict[str, tuple[Any, list[Layer]]] = {}
+
         self.joint_values: np.ndarray | None = None
         self.value_range = (0.0, 1.0)
         self.values_as: Literal["color", "size"] = "color"
@@ -411,13 +433,20 @@ class RobotVisual(Layer):
         self.set_collision(collision)
         self.set_frames(frames)
 
-    # ------------------------------------------------------------------ the configurations
+    # ------------------------------------------------------------- the configurations
 
     def _solve(
         self, q: torch.Tensor | np.ndarray | None
     ) -> tuple[torch.Tensor, np.ndarray]:
-        """``q`` as a detached copy ``(T, nq)`` and the joint poses ``(T, njoints, 7)`` of one forward-kinematics
-        pass."""
+        """Run one forward-kinematics pass over `q`.
+
+        Returns:
+            `q` as a (T, nq) detached copy, and the (T, njoints, 7) joint poses as a
+            float32 numpy array.
+
+        Raises:
+            ShapeError: A `q` that is not (nq,) or (T, nq).
+        """
         model = self.model
         q = (
             model.q_neutral
@@ -430,28 +459,38 @@ class RobotVisual(Layer):
             raise ShapeError(
                 f"q must be (nq,) or (T, nq) with nq = {model.nq}, got {tuple(q.shape)}"
             )
-        q = (
-            (q[None] if q.ndim == 1 else q).detach().clone()
-        )  # neither the caller's tensor nor its graph
+
+        # A copy: neither the caller's tensor nor its graph.
+        q = (q[None] if q.ndim == 1 else q).detach().clone()
         with torch.no_grad():
             poses = forward_kinematics(model, q).joint_poses
-        return q, np.ascontiguousarray(poses.cpu().numpy(), dtype=np.float32)
+        host_poses = poses.cpu().numpy()
+        return q, np.ascontiguousarray(host_poses, dtype=np.float32)
 
     def update(self, q: torch.Tensor | np.ndarray) -> None:
-        """Show the configurations ``q``, ``(T, nq)`` with the ``T`` the visual was made with or ``(nq,)`` for every
-        step: one forward-kinematics pass, then the shown parts are redrawn. A clip of another length is a new visual
-        (``Viewer.replace``)."""
-        every = (
-            np.ndim(q) == 1
-        )  # one configuration for every step, as joint_values (njoints,) is
+        """Show the configurations `q`.
+
+        One forward-kinematics pass runs, then the shown parts are redrawn. A clip of
+        another length is a new visual (`Viewer.replace`).
+
+        Args:
+            q: (T, nq) clip with the T the visual was made with, or (nq,) for every
+                step.
+
+        Raises:
+            ShapeError: A `q` of another shape, or a clip of another length.
+        """
+        # One configuration for every step, as joint_values (njoints,) is.
+        every = np.ndim(q) == 1
         q, poses = self._solve(q)
         if every:
             q = q.expand(self.nsteps, -1).clone()
         elif poses.shape[0] != self.nsteps:
             raise ShapeError(
-                f"q must be (nq,) for every step or keep the {self.nsteps} steps of robot {self.name!r}, got "
-                f"{poses.shape[0]}"
+                f"q must be (nq,) for every step or keep the {self.nsteps} steps of "
+                f"robot {self.name!r}, got {poses.shape[0]}"
             )
+
         with self._lock():
             self.q = q
             self._poses[...] = poses  # the parts read this array
@@ -470,50 +509,73 @@ class RobotVisual(Layer):
         value_range: tuple[float, float] | None = None,
         values_as: Literal["color", "size"] | None = None,
     ) -> None:
-        """Colour the joint glyphs of the skeleton styles by ``values (T, njoints)`` or ``(njoints,)``, one per model
-        joint and step, such as each joint's load ``|tau| / effort limit``: ``T`` is the visual's, and the joints run in
-        model order with joint 0, the universe, as ``Skin`` weights do. ``value_range`` ``(low, high)`` maps a value
-        onto the theme's ``ramp``, from its first colour at ``low`` to its second at ``high`` and clamped beyond;
-        ``None`` keeps the range in use. A drum takes the colour and its faces a darker shade of it, a ball of the
-        minimal stick figure the value of the largest magnitude among the joints it stands for; a NaN value, the
-        universe, a free base and the joints without a glyph keep the robot's colours, and the ``"meshes"`` style draws
-        no joint, so it shows no value. ``values=None`` takes the values away. A step costs one more write, of the
-        colours, to each skeleton node that holds a glyph. ``(T, njoints)`` float32 values are kept without a copy
-        (``joint_values``): an edit in place and ``redraw()`` show it; ``(njoints,)`` holds for every step of any clip,
-        kept as a read-only ``(T, njoints)`` view of it. ``values_as="size"`` shows the values as the glyphs' size
-        instead, from the first factor of the recipe's ``growth`` times a glyph's size at ``low`` to the second at
-        ``high`` (1 and 2 by default), in the robot's colours; ``"color"`` as colours;
-        ``None`` keeps the way in use. A step then costs one write of scales to each node that holds a glyph.
+        """Colour the joint glyphs of the skeleton styles by a value per joint.
 
-        Values of another shape raise ``ShapeError``, a ``values_as`` other than these ``ArgumentError``, values that are not numbers (strings) and a ``value_range`` that
-        is not two finite numbers, low below high, ``ArgumentError``.
+        There is one value per model joint and step, such as each joint's load
+        `|tau| / effort limit`. The joints run in model order with joint 0, the universe, as `Skin` weights do.
+        `value_range` maps a value onto the theme's `ramp`, from its first colour at
+        `low` to its second at `high`, and clamped beyond.
+
+        A drum takes the colour and its faces a darker shade of it. A ball of the
+        minimal stick figure takes the value of the largest magnitude among the joints
+        it stands for. A NaN value, the universe, a free base and the joints without a
+        glyph keep the robot's colours. The "meshes" style draws no joint, so it shows
+        no value. A step costs one more write, of the colours, to each skeleton node
+        that holds a glyph.
+
+        (T, njoints) float32 values are kept without a copy (`joint_values`): an edit
+        in place and `redraw()` show it. (njoints,) values hold for every step of any
+        clip, kept as a read-only (T, njoints) view of them.
+
+        `values_as="size"` shows the values as the glyphs' size instead, in the robot's
+        colours. A glyph goes from the first factor of the recipe's `growth` times its
+        size at `low` to the second at `high` (1 and 2 by default). A step then costs
+        one write of scales to each node that holds a glyph.
+
+        Args:
+            values: (T, njoints) values, T the visual's, or (njoints,) values for every
+                step. `None` takes the values away.
+            value_range: (low, high) that maps onto the ramp. `None` keeps the range
+                in use.
+            values_as: "color" shows the values as colours, "size" as sizes. `None`
+                keeps the way in use.
+
+        Raises:
+            ShapeError: Values of another shape, or a `value_range` that is not a
+                pair.
+            ArgumentError: A `values_as` other than these, values that are not numbers
+                (strings), or a `value_range` that is not two finite numbers, low below
+                high.
         """
         if value_range is not None:
             if np.shape(value_range) != (2,):
                 raise ShapeError(
                     f"value_range must be two numbers (low, high), got {value_range!r}"
                 )
+
+            # Real numbers only: float() would read a string.
             low, high = value_range
-            real = isinstance(low, Real) and isinstance(
-                high, Real
-            )  # float() would read a string
+            real = isinstance(low, Real) and isinstance(high, Real)
             if not (real and np.isfinite(low) and np.isfinite(high) and low < high):
                 raise ArgumentError(
-                    f"value_range must be two finite numbers, low below high, got {value_range!r}"
+                    "value_range must be two finite numbers, low below high, "
+                    f"got {value_range!r}"
                 )
             value_range = (float(low), float(high))
+
         if values is not None:
             values = np.asarray(
                 values.detach().cpu() if isinstance(values, torch.Tensor) else values
             )
-            if values.dtype.kind not in "biuf":  # numpy would read "0.5" as a number
+            # Numbers only: numpy would read "0.5" as a number.
+            if values.dtype.kind not in "biuf":
                 raise ArgumentError(
                     f"joint_values must be numbers, got {values.dtype} values"
                 )
+
+            # One row for every step is a read-only view, not T copies.
             values = values.astype(np.float32, copy=False)
-            row = values.shape == (
-                self.model.njoints,
-            )  # one row for every step: a read-only view, not T copies
+            row = values.shape == (self.model.njoints,)
             values = (
                 np.broadcast_to(values, (self.nsteps, values.shape[0]))
                 if row
@@ -521,10 +583,14 @@ class RobotVisual(Layer):
             )
             if values.shape != (self.nsteps, self.model.njoints):
                 raise ShapeError(
-                    f"joint_values must be (njoints,) = ({self.model.njoints},) for every step or (T, njoints) = "
-                    f"({self.nsteps}, {self.model.njoints}) for robot {self.name!r}, one value per model joint (the "
-                    f"universe included) and step, got {values.shape}"
+                    f"joint_values must be (njoints,) = ({self.model.njoints},) "
+                    "for every step or (T, njoints) = "
+                    f"({self.nsteps}, {self.model.njoints}) for robot {self.name!r}, "
+                    "one value per model joint (the universe included) and step, "
+                    f"got {values.shape}"
                 )
+
+        # Hand the values to the built skeleton styles, then redraw the step.
         with self._lock():
             if values_as is not None:
                 self._show_values_as(values_as)
@@ -542,7 +608,10 @@ class RobotVisual(Layer):
                 self.set_step(self._step)
 
     def _show_values_as(self, values_as: Literal["color", "size"]) -> None:
-        """Show the joint values as ``values_as``: a change drops the skeleton styles, built again when shown."""
+        """Show the joint values as `values_as`.
+
+        A change drops the skeleton styles, which are built again when shown.
+        """
         if values_as not in ("color", "size"):
             raise ArgumentError(
                 f"values_as must be 'color' or 'size', got {values_as!r}"
@@ -556,7 +625,7 @@ class RobotVisual(Layer):
     def _lock(self) -> Any:
         return self.viewer.lock if self.viewer is not None else nullcontext()
 
-    # ------------------------------------------------------------------ the parts
+    # ---------------------------------------------------------------------- the parts
 
     def _shown(self) -> tuple[str, ...]:
         return (
@@ -581,52 +650,72 @@ class RobotVisual(Layer):
         return self._skeletons[part]
 
     def _vertices(self, body: int, mesh: Mesh) -> np.ndarray | None:
-        """The vertices ``(V, 3)`` of the collision mesh file of ``mesh`` on ``body``, which a skeleton sizes the body
-        by. A file that ``_mesh`` cannot read gives ``None`` and a warning, and the skeleton sizes the body without
-        it: a skeleton does not need the file, while the collision overlay, which draws it, raises."""
+        """Read the (V, 3) vertices of the collision mesh file of `mesh` on `body`.
+
+        A skeleton sizes the body by them. A file that `_mesh` cannot read gives `None`
+        and a warning, and the skeleton sizes the body without it. A skeleton does not
+        need the file, while the collision overlay, which draws it, raises.
+        """
         try:
             return np.asarray(self._mesh(body, mesh).vertices)
         except ModelError as error:
-            warnings.warn(  # Python's default filter shows it once, however many skeletons and steps read the file
-                f"{error}; the skeleton sizes body {body} without it, from its other shapes, spheres or inertia",
+            # Python's default filter shows it once, however many skeletons and steps
+            # read the file.
+            warnings.warn(
+                f"{error}; the skeleton sizes body {body} without it, from its other "
+                "shapes, spheres or inertia",
                 stacklevel=2,
             )
             return None
 
     def _mesh(self, body: int, mesh: Mesh) -> Any:
-        """The ``trimesh.Trimesh`` of the mesh file of ``mesh`` on ``body``, before its scale; read once per visual.
-        ``ModelError`` names the body and the file when it is not found, does not load or has no faces."""
+        """Return the `trimesh.Trimesh` of the mesh file of `mesh` on `body`.
+
+        The mesh is before its scale, and read once per visual.
+
+        Raises:
+            ModelError: The file is not found, does not load or has no faces. The
+                message names the body and the file.
+        """
         if mesh.uri not in self._meshes:
             self._meshes[mesh.uri] = _read_mesh(body, mesh.uri, self._root_folder)
         return self._meshes[mesh.uri]
 
     @property
     def hue(self) -> RGB:
-        """The colour the robot is drawn in: the ``hue`` it was given, else its theme's hue for it, the first one no
-        other robot of its viewer is drawn in when it was added."""
+        """The colour the robot is drawn in.
+
+        It is the `hue` the robot was given, else its theme's hue for it: the first one
+        no other robot of its viewer is drawn in when it was added.
+        """
         return self._hue if self._hue is not None else self._theme.hue(self._index or 0)
 
     def _make(self, part: str) -> list[Layer]:
-        """The layers of ``part``, not yet built."""
+        """Make the layers of `part`, not yet built."""
         if part in _SKELETONS:
             return [
                 _Blocks(
-                    part, self._skeleton(part), self._poses, self.hue, self._theme, opacity=self.opacity,
-                    values=self.joint_values, value_range=self.value_range, sized=self.values_as == "size",
+                    part, self._skeleton(part), self._poses, self.hue, self._theme,
+                    opacity=self.opacity, values=self.joint_values,
+                    value_range=self.value_range, sized=self.values_as == "size",
                     growth=self._recipes[part].growth,
                 )
             ]  # fmt: skip
+
         if part == "meshes" and self.skin is not None:
             bind = self._solve(self.skin.bind)[1][0]
             return [
                 SkinnedMeshLayer(
-                    part, self.skin.vertices, faces=self.skin.faces, weights=self.skin.weights, bind_poses=bind,
-                    bone_poses=self._poses, color=self._theme.shade(self.hue, "body"), opacity=self.opacity,
+                    part, self.skin.vertices, faces=self.skin.faces,
+                    weights=self.skin.weights, bind_poses=bind,
+                    bone_poses=self._poses,
+                    color=self._theme.shade(self.hue, "body"), opacity=self.opacity,
                 )
             ]  # fmt: skip
-        if (
-            part == "frames"
-        ):  # a triad reaches one glyph radius out of its joint's drum: a finger's is a finger's size
+
+        # A triad reaches one glyph radius out of its joint's drum: a finger's is a
+        # finger's size.
+        if part == "frames":
             joints = self._triad_joints()
             poses = np.zeros((self.nsteps, len(joints), 7), np.float32)
             scales = self._skeleton("medium").radii[joints] * (
@@ -636,6 +725,7 @@ class RobotVisual(Layer):
                 part, poses, axes_length=_TRIAD[0], axes_radius=_TRIAD[1], scales=scales
             )
             return [self._derive(part, layer)]
+
         if part == "collision" and self.spheres is not None:
             radii = self.spheres.radii.detach().cpu().numpy()
             centers = np.zeros((self.nsteps, len(radii), 3), np.float32)
@@ -648,13 +738,17 @@ class RobotVisual(Layer):
                 opacity=theme.collision_opacity,
             )
             return [self._derive(part, layer)]
+
+        # The shapes of the geometry: the visual ones, or the collision ones.
         shapes = self.geometry.shapes if self.geometry is not None else ()
         collision = part == "collision"
         color = (
             self._theme.collision if collision else self._theme.shade(self.hue, "body")
         )
-        # viser has no depth offset: glass on a surface it shares with the meshes (the same file, or a hull that
-        # meets it) would show stripes of each in turn, so it stands a little off along its normals
+
+        # viser has no depth offset. Glass on a surface it shares with the meshes (the
+        # same file, or a hull that meets it) would show stripes of each in turn, so it
+        # stands a little off along its normals.
         margin = _GLASS * self._skeleton("medium").scale if collision else 0.0
         specs = [
             _shape_spec(
