@@ -1,32 +1,45 @@
-"""Interactive and offline viewing of robots, bodies and data clips, built on viser.
+"""Interactive and offline viewing of robots, bodies and data clips.
 
-A ``Viewer`` runs a viser server (``http://127.0.0.1:8080`` by default) and holds ``Layer``s under tags; a tag
-is toggled, placed (a pose) and removed as one unit. Every layer is fed preloaded numpy arrays with a leading time
-axis ``(T, ...)`` (static input counts as ``T = 1``) and keeps them as float32 attributes (``layer.points``), the
-input itself when it already is C-contiguous float32. One ``Timeline`` drives all layers: ``show(k)`` pushes frame
-``k``, ``layer.redraw()`` re-pushes one layer after its arrays were edited in place, ``serve()``
-plays by wall clock until interrupted, ``save(path)`` writes a ``.viser`` recording for viser's static web client,
-and ``record(path)`` draws the live scene in a headless Chromium into a video (``.mp4`` or ``.webm``) or a still
-(``.png``). The ``Sidebar`` holds the controls in ordered sections; one ``Theme`` sets the colours and the
-backdrop. ``PointsLayer`` (a list of arrays is a cloud whose size changes), ``LinesLayer``, ``ArrowsLayer``,
-``MeshLayer`` (one colour or one per vertex) and ``CameraLayer`` (a frustum from the intrinsics ``K``) draw data.
+The viewer is built on viser. A `Viewer` runs a viser server (`http://127.0.0.1:8080`
+by default) and holds `Layer`s under tags. A tag is toggled, placed (a pose) and
+removed as one unit. Every layer is fed preloaded numpy arrays with a leading time axis
+(T, ...), and static input counts as T = 1. A layer keeps its arrays as float32
+attributes (`layer.points`), the input itself when it already is C-contiguous float32.
 
-A robot is one layer, ``RobotVisual(model, q)``: it runs forward kinematics over ``q (nq,)`` or a clip ``(T, nq)``
-and shows the robot as its ``"meshes"`` (a ``Geometry`` from ``io.load_geometry``, or a ``Skin``) or as a
-``"minimal"`` or ``"medium"`` skeleton laid out by a ``SkeletonRecipe`` (``MINIMAL``, ``MEDIUM``), with a
-collision overlay and frame triads; the style switches while the viewer runs and ``update(q)``
-shows new configurations. ``load_meshes(geometry, root=)`` gives a geometry's shapes as arrays (``MeshSpec``) to code
-without a viewer.
-``viewer.tools`` adds a draggable ``PoseGizmo`` and numpy picking (``ray_hit``, ``vertices_in_sphere``,
-``vertices_in_rect``). ``LIGHT`` and ``DARK`` are the built-in ``Theme``s; ``Theme(up="+y")`` sets the up axis of
-the browser scene and of the ``record`` camera. viser is imported only when a ``Viewer`` is created.
+One `Timeline` drives all layers:
+
+- `show(k)` pushes frame `k`.
+- `layer.redraw()` pushes one layer again after its arrays were edited in place.
+- `serve()` plays by wall clock until interrupted.
+- `save(path)` writes a `.viser` recording for viser's static web client.
+- `record(path)` draws the live scene in a headless Chromium into a video (`.mp4` or
+  `.webm`) or a still (`.png`).
+
+The `Sidebar` holds the controls in ordered sections, and one `Theme` sets the colours
+and the backdrop. These layers draw data: `PointsLayer` (a list of arrays is a cloud
+whose size changes), `LinesLayer`, `ArrowsLayer`, `MeshLayer` (one colour or one per
+vertex) and `CameraLayer` (a frustum from the intrinsics `K`).
+
+A robot is one layer, `RobotVisual(model, q)`. It runs forward kinematics over a (nq,)
+`q` or a (T, nq) clip. It shows the robot as its `"meshes"` (a `Geometry` from
+`io.load_geometry`, or a `Skin`), or as a `"minimal"` or `"medium"` skeleton laid out
+by a `SkeletonRecipe` (`MINIMAL`, `MEDIUM`). It adds a collision overlay and frame
+triads. The style switches while the viewer runs, and `update(q)` shows new
+configurations. `load_meshes(geometry, root=)` gives a geometry's shapes as arrays
+(`MeshSpec`) to code without a viewer.
+
+`viewer.tools` adds a draggable `PoseGizmo` and numpy picking (`ray_hit`,
+`vertices_in_sphere`, `vertices_in_rect`). `LIGHT` and `DARK` are the built-in `Theme`s.
+`Theme(up="+y")` sets the up axis of the browser scene and of the `record` camera.
+viser is imported only when a `Viewer` is created.
 
 ```python
 import numpy as np
 from better_robot.viewer import PointsLayer, Viewer
 
 viewer = Viewer()
-viewer.add(PointsLayer("cloud", np.random.rand(100, 50, 3)))  # T = 100 frames of 50 points
+# T = 100 frames of 50 points
+viewer.add(PointsLayer("cloud", np.random.rand(100, 50, 3)))
 viewer.serve()  # plays and blocks until Ctrl-C
 ```
 """
