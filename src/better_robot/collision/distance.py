@@ -1,10 +1,12 @@
-"""Signed distances from spheres to spheres, capsules, half-spaces, oriented boxes and sampled SDF grids, and between
-two capsules.
+"""Signed distances from a sphere to simple shapes and between capsules.
 
-Each function takes a sphere ``center (..., 3)``, ``radius (...)`` and one shape (``capsule_capsule`` two capsules),
-and returns ``(...)``: positive is the gap between surfaces, negative is penetration depth. Leading batch axes
-broadcast; all inputs are in one common frame (usually ``WORLD``). The norm has a zero (not NaN) gradient at a zero
-vector, so gradients stay finite even when a centre lies exactly on a segment or on another centre.
+The shapes are spheres, capsules, half-spaces, oriented boxes and sampled SDF grids.
+Each function takes a sphere `center (..., 3)`, `radius (...)` and one shape
+(`capsule_capsule` takes two capsules), and returns `(...)`. Positive is the gap
+between surfaces, and negative is penetration depth. Leading batch axes broadcast, and
+all inputs are in one common frame (usually `WORLD`). The norm has a zero, not NaN,
+gradient at a zero vector, so gradients stay finite even when a centre lies exactly on
+a segment or on another centre.
 """
 
 from __future__ import annotations
@@ -18,8 +20,10 @@ from ..lie.checks import check_tensor, check_tensors
 
 
 def _norm(vector: torch.Tensor) -> torch.Tensor:
-    # The smallest normal number keeps the gradient at a zero vector zero and adds at most 1e-19 (float32), 1e-154
-    # (float64) to the norm; 1e-24 added 1e-12 to every distance between touching shapes.
+    # The smallest normal number keeps the gradient at a zero vector zero and adds at
+    # most 1e-19 (float32), 1e-154 (float64) to the norm. A floor of 1e-24 added 1e-12
+    # to every distance between touching shapes. One statement, so the squared norm
+    # dies inside it.
     return vector.square().sum(-1).clamp_min(torch.finfo(vector.dtype).tiny).sqrt()
 
 
@@ -30,7 +34,17 @@ def sphere_sphere(
     center_b: torch.Tensor,
     radius_b: torch.Tensor,
 ) -> torch.Tensor:
-    """Distance between spheres ``center_*: (..., 3)``, ``radius_*: (...)``. Returns ``(...)``."""
+    """Compute the signed distance between two spheres.
+
+    Args:
+        center_a: (..., 3) center of the first sphere.
+        radius_a: (...) radius of the first sphere.
+        center_b: (..., 3) center of the second sphere.
+        radius_b: (...) radius of the second sphere.
+
+    Returns:
+        (...) signed distance.
+    """
     check_tensors(
         center_a=(center_a, (3,)),
         radius_a=(radius_a, ()),
@@ -47,7 +61,17 @@ def sphere_sphere_raw(
     center_b: torch.Tensor,
     radius_b: torch.Tensor,
 ) -> torch.Tensor:
-    """`sphere_sphere` without input checks, for checked inputs: ``(..., 3), (...), (..., 3), (...) → (...)``."""
+    """Compute `sphere_sphere` without input checks, for checked inputs.
+
+    Args:
+        center_a: (..., 3) center of the first sphere.
+        radius_a: (...) radius of the first sphere.
+        center_b: (..., 3) center of the second sphere.
+        radius_b: (...) radius of the second sphere.
+
+    Returns:
+        (...) signed distance.
+    """
     return _norm(center_a - center_b) - radius_a - radius_b
 
 
@@ -59,10 +83,20 @@ def sphere_capsule(
     end: torch.Tensor,
     capsule_radius: torch.Tensor,
 ) -> torch.Tensor:
-    """Sphere ``center: (..., 3)``, ``radius: (...)`` to the capsule around segment ``start, end: (..., 3)`` with
-    ``capsule_radius: (...)``.
+    """Compute the signed distance from a sphere to a capsule.
 
-    A zero-length segment is a sphere at ``start``. Returns ``(...)``.
+    The capsule surrounds the segment from `start` to `end`. A zero-length segment is
+    a sphere at `start`.
+
+    Args:
+        center: (..., 3) sphere center.
+        radius: (...) sphere radius.
+        start: (..., 3) start of the capsule's segment.
+        end: (..., 3) end of the capsule's segment.
+        capsule_radius: (...) capsule radius.
+
+    Returns:
+        (...) signed distance.
     """
     check_tensors(
         center=(center, (3,)),
@@ -71,6 +105,8 @@ def sphere_capsule(
         end=(end, (3,)),
         capsule_radius=(capsule_radius, ()),
     )
+
+    # The point of the segment closest to the center, at a parameter in [0, 1].
     axis = end - start
     t = ((center - start) * axis).sum(-1) / axis.square().sum(-1).clamp_min(1e-24)
     closest = start + t.clamp(0.0, 1.0)[..., None] * axis
@@ -80,23 +116,34 @@ def sphere_capsule(
 def _closest_parameters(
     axis_a: torch.Tensor, axis_b: torch.Tensor, offset: torch.Tensor
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Parameters ``s, t (...)`` in ``[0, 1]`` of the closest points ``start_a + s axis_a``, ``start_b + t axis_b``.
+    """Find the parameters of the closest points of two segments.
 
-    ``offset = start_a - start_b``. Ericson (*Real-Time Collision Detection* 5.1.9) without branches: ``s`` from the
-    infinite lines, ``t`` closest to that point, ``s`` closest to the clamped ``t``. A zero denominator (a point, or
-    parallel segments) gives 0, which the next step makes exact, with a zero derivative.
+    The closest points are `start_a + s axis_a` and `start_b + t axis_b`, with `s` and
+    `t` in [0, 1]. The method is Ericson's (Real-Time Collision Detection 5.1.9)
+    without branches: `s` from the infinite lines, `t` closest to that point, then `s`
+    closest to the clamped `t`. A zero denominator (a point, or parallel segments)
+    gives 0, which the next step makes exact, with a zero derivative.
+
+    Args:
+        axis_a: (..., 3) first segment, from its start to its end.
+        axis_b: (..., 3) second segment, from its start to its end.
+        offset: (..., 3) `start_a - start_b`.
+
+    Returns:
+        (...) parameters `s` and `t`.
     """
-    axis_a, axis_b, offset = torch.broadcast_tensors(
-        axis_a, axis_b, offset
-    )  # linalg.cross does not broadcast ranks
-    length_a, length_b = axis_a.square().sum(-1), axis_b.square().sum(-1)
-    cross, along_a, along_b = (
-        (axis_a * axis_b).sum(-1),
-        (axis_a * offset).sum(-1),
-        (axis_b * offset).sum(-1),
-    )
-    # |a x b|² and (a x b).(b x offset), not their equals |a|²|b|² - (a.b)² and (a.b)(b.offset) - (a.offset)|b|²,
-    # which cancel to rounding noise for near-parallel axes (float32 put crossing segments 1e-4 apart).
+    # linalg.cross does not broadcast ranks.
+    axis_a, axis_b, offset = torch.broadcast_tensors(axis_a, axis_b, offset)
+    length_a = axis_a.square().sum(-1)
+    length_b = axis_b.square().sum(-1)
+    cross = (axis_a * axis_b).sum(-1)
+    along_a = (axis_a * offset).sum(-1)
+    along_b = (axis_b * offset).sum(-1)
+
+    # |a x b|² and (a x b).(b x offset), not their equals |a|²|b|² - (a.b)² and
+    # (a.b)(b.offset) - (a.offset)|b|², which cancel to rounding noise for
+    # near-parallel axes (float32 put crossing segments 1e-4 apart). One statement, so
+    # the two products die inside it.
     normal = torch.linalg.cross(axis_a, axis_b)
     s = _divide(
         (normal * torch.linalg.cross(axis_b, offset)).sum(-1), normal.square().sum(-1)
@@ -107,8 +154,12 @@ def _closest_parameters(
 
 
 def _divide(numerator: torch.Tensor, denominator: torch.Tensor) -> torch.Tensor:
-    """``numerator / denominator``, and 0 where the denominator is below the smallest normal number, with a zero
-    derivative there: dividing by that number instead overflows the derivative of a parameter that sits on a bound."""
+    """Divide, with 0 where the denominator is at most `finfo(dtype).tiny`.
+
+    That is the smallest normal number, and the result has a zero derivative there.
+    Dividing by that number instead overflows the derivative of a parameter that sits
+    on a bound.
+    """
     usable = denominator > torch.finfo(denominator.dtype).tiny
     return torch.where(usable, numerator / torch.where(usable, denominator, 1.0), 0.0)
 
@@ -122,10 +173,22 @@ def capsule_capsule(
     end_b: torch.Tensor,
     radius_b: torch.Tensor,
 ) -> torch.Tensor:
-    """Distance between the capsules around segments ``start_*, end_*: (..., 3)`` with radii ``radius_*: (...)``.
+    """Compute the signed distance between two capsules.
 
-    A zero-length segment is a sphere; parallel segments use one of their closest pairs. The first and second
-    derivatives are those of the distance. Returns ``(...)``.
+    Each capsule surrounds the segment from its start to its end. A zero-length
+    segment is a sphere, and parallel segments use one of their closest pairs. The
+    first and second derivatives are those of the distance.
+
+    Args:
+        start_a: (..., 3) start of the first segment.
+        end_a: (..., 3) end of the first segment.
+        radius_a: (...) radius of the first capsule.
+        start_b: (..., 3) start of the second segment.
+        end_b: (..., 3) end of the second segment.
+        radius_b: (...) radius of the second capsule.
+
+    Returns:
+        (...) signed distance.
     """
     check_tensors(
         start_a=(start_a, (3,)),
@@ -135,6 +198,7 @@ def capsule_capsule(
         end_b=(end_b, (3,)),
         radius_b=(radius_b, ()),
     )
+
     return capsule_capsule_raw(
         start_a,
         end_a,
@@ -154,13 +218,31 @@ def capsule_capsule_raw(
     end_b: torch.Tensor,
     radius_b: torch.Tensor,
 ) -> torch.Tensor:
-    """`capsule_capsule` without input checks, for checked inputs: segments ``(..., 3)``, radii ``(...) → (...)``."""
-    axis_a, axis_b, offset = end_a - start_a, end_b - start_b, start_a - start_b
+    """Compute `capsule_capsule` without input checks, for checked inputs.
+
+    Args:
+        start_a: (..., 3) start of the first segment.
+        end_a: (..., 3) end of the first segment.
+        radius_a: (...) radius of the first capsule.
+        start_b: (..., 3) start of the second segment.
+        end_b: (..., 3) end of the second segment.
+        radius_b: (...) radius of the second capsule.
+
+    Returns:
+        (...) signed distance.
+    """
+    axis_a = end_a - start_a
+    axis_b = end_b - start_b
+    offset = start_a - start_b
     s, t = _closest_parameters(axis_a, axis_b, offset)
-    fixed_s, fixed_t = s.detach(), t.detach()
-    # The distance is stationary in s and t at the closest points (or they sit on a bound), so fixed parameters give
-    # its exact gradient and keep the near-parallel division out of it. Their motion adds -|J Δ|² / (2 distance) with
-    # J Δ = Δs axis_a - Δt axis_b: zero in value and in gradient, it carries what they add to the second derivative.
+    fixed_s = s.detach()
+    fixed_t = t.detach()
+
+    # The distance is stationary in s and t at the closest points (or they sit on a
+    # bound), so fixed parameters give its exact gradient and keep the near-parallel
+    # division out of it. Their motion adds -|J Δ|² / (2 distance), with
+    # J Δ = Δs axis_a - Δt axis_b. That term is zero in value and in gradient, and it
+    # carries what the motion adds to the second derivative.
     distance = _norm(offset + fixed_s[..., None] * axis_a - fixed_t[..., None] * axis_b)
     shift = (s - fixed_s)[..., None] * axis_a - (t - fixed_t)[..., None] * axis_b
     return distance - 0.5 * shift.square().sum(-1) / distance - radius_a - radius_b
@@ -173,9 +255,18 @@ def sphere_halfspace(
     normal: torch.Tensor,
     offset: torch.Tensor | float,
 ) -> torch.Tensor:
-    """Sphere ``center: (..., 3)``, ``radius: (...)`` to the solid ``{x : normal . x <= offset}``.
+    """Compute the signed distance from a sphere to a half-space.
 
-    ``normal: (..., 3)`` has unit length, ``offset`` a number or ``(...)``. Returns ``(...)``.
+    The half-space is the solid `{x : normal . x <= offset}`.
+
+    Args:
+        center: (..., 3) sphere center.
+        radius: (...) sphere radius.
+        normal: (..., 3) unit normal of the boundary plane.
+        offset: (...) offset of the plane along `normal`, or a number.
+
+    Returns:
+        (...) signed distance.
     """
     tensors: dict[str, tuple[object, tuple[int, ...]]] = {
         "center": (center, (3,)),
@@ -196,10 +287,22 @@ def sphere_box(
     box_rotation: torch.Tensor,
     half_extents: torch.Tensor,
 ) -> torch.Tensor:
-    """Sphere ``center: (..., 3)``, ``radius: (...)`` to an oriented box ``box_center: (..., 3)``,
-    ``box_rotation: (..., 3, 3)``, ``half_extents: (..., 3)``.
+    """Compute the signed distance from a sphere to an oriented box.
 
-    Exact Euclidean distance outside the box; inside, minus the distance to the nearest face. Returns ``(...)``.
+    The distance is the exact Euclidean distance outside the box. Inside, it is minus
+    the distance to the nearest face.
+
+    Args:
+        center: (..., 3) sphere center.
+        radius: (...) sphere radius.
+        box_center: (..., 3) box center.
+        box_rotation: (..., 3, 3) rotation of the box. Its columns are the box axes in
+            the common frame, so the center in the box frame is
+            Rᵀ (center - box_center).
+        half_extents: (..., 3) half of the box size along each box axis.
+
+    Returns:
+        (...) signed distance.
     """
     check_tensors(
         center=(center, (3,)),
@@ -208,6 +311,8 @@ def sphere_box(
         box_rotation=(box_rotation, (3, 3)),
         half_extents=(half_extents, (3,)),
     )
+
+    # The center in the box frame, and its excess over the half extents on each axis.
     local = ((center - box_center)[..., None, :] @ box_rotation)[..., 0, :]
     excess = local.abs() - half_extents
     return _norm(excess.clamp_min(0.0)) + excess.amax(-1).clamp_max(0.0) - radius
@@ -221,10 +326,25 @@ def sphere_sdf(
     origin: torch.Tensor,
     voxel_size: float,
 ) -> torch.Tensor:
-    """Sphere ``center: (..., 3)``, ``radius: (...)`` to a sampled signed distance field, by trilinear interpolation.
+    """Compute the signed distance from a sphere to a sampled SDF grid.
 
-    ``grid: (X, Y, Z)`` (each at least 2) holds the field at ``origin + voxel_size * (i, j, k)``,
-    ``origin: (3,)``. Points outside the grid are clamped to its boundary. Returns ``(...)``.
+    The field is interpolated trilinearly. Points outside the grid are clamped to its
+    boundary.
+
+    Args:
+        center: (..., 3) sphere center.
+        radius: (...) sphere radius.
+        grid: (X, Y, Z) field values, each size at least 2, at the points
+            `origin + voxel_size * (i, j, k)`.
+        origin: (3,) position of the grid sample (0, 0, 0).
+        voxel_size: Spacing of the grid samples.
+
+    Returns:
+        (...) signed distance.
+
+    Raises:
+        ShapeError: A grid that is not (X, Y, Z) with each size at least 2, or an
+            origin that is not one-dimensional.
     """
     check_tensors(center=(center, (3,)), radius=(radius, ()), origin=(origin, (3,)))
     check_tensor(
@@ -232,14 +352,21 @@ def sphere_sdf(
     )
     if grid.ndim != 3 or min(grid.shape) < 2 or origin.ndim != 1:
         raise ShapeError(
-            f"grid must have shape (X, Y, Z) with each size at least 2 and origin (3,), got {tuple(grid.shape)} and "
-            f"{tuple(origin.shape)}"
+            "grid must have shape (X, Y, Z) with each size at least 2 and origin (3,), "
+            f"got {tuple(grid.shape)} and {tuple(origin.shape)}"
         )
+
+    # The grid index of each center, clamped to the grid, and the lower corner of its
+    # cell. The corner stays below the last sample, so the upper corner exists. One
+    # statement, so the floored index dies inside it.
     size = torch.tensor(grid.shape, dtype=center.dtype, device=center.device)
     index = torch.minimum(((center - origin) / voxel_size).clamp_min(0.0), size - 1)
     lower = torch.minimum(index.detach().floor(), size - 2)
     weight = index - lower
     lower = lower.long()
+
+    # Trilinear interpolation: the sum over the 8 corners of the cell of the sample
+    # times the product of the 1D weights.
     value = torch.zeros_like(radius * center[..., 0])
     for corner in itertools.product((0, 1), repeat=3):
         sample = grid[
@@ -247,6 +374,7 @@ def sphere_sdf(
             lower[..., 1] + corner[1],
             lower[..., 2] + corner[2],
         ]
+
         factor = torch.ones_like(sample)
         for axis, bit in enumerate(corner):
             factor = factor * (weight[..., axis] if bit else 1.0 - weight[..., axis])

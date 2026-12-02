@@ -1,12 +1,14 @@
-"""Robot cost terms for ``better_robot.optim``: plain functions with optional analytic Jacobians.
+"""Robot cost terms for `better_robot.optim`, as plain functions.
 
-Each factory returns a ``TermFn`` to register on a ``better_robot.optim.Problem``. ``kinematic_state`` is the cached
-forward-kinematics pass that ``frame_pose`` and ``frame_position`` read; ``joint_limits``, ``rest``,
-``finite_difference`` and ``velocity_limit`` act on the configuration ``q``; ``sphere_clearance`` and
-``self_clearance`` keep collision spheres apart, and ``manipulability`` keeps a frame away from singular
-configurations. ``RobotManifold`` steps ``q`` with ``kinematics.integrate``.
-``ik_problem`` and ``solve_ik`` are the inverse-kinematics recipe built from these terms, and ``random_start``
-draws the extra seeds.
+Each term is a plain function with an optional analytic Jacobian. Each factory
+returns a `TermFn` to register on a `better_robot.optim.Problem`. `kinematic_state`
+is the cached forward-kinematics pass that `frame_pose` and `frame_position` read.
+`joint_limits`, `rest`, `finite_difference` and `velocity_limit` act on the
+configuration `q`. `sphere_clearance` and `self_clearance` keep collision spheres
+apart, and `manipulability` keeps a frame away from singular configurations.
+`RobotManifold` steps `q` with `kinematics.integrate`. `ik_problem` and `solve_ik` are
+the inverse-kinematics recipe built from these terms, and `random_start` draws the
+extra seeds.
 """
 
 from __future__ import annotations
