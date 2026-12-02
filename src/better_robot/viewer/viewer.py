@@ -1,4 +1,4 @@
-"""``Viewer``: a viser server, tagged layers, one timeline, and the sidebar."""
+"""`Viewer`: a viser server, tagged layers, one timeline, and the sidebar."""
 
 from __future__ import annotations
 
@@ -30,22 +30,39 @@ if TYPE_CHECKING:
         Callable[[SceneClickEvent], None] | Callable[[SceneRectSelectEvent], None]
     )
 
-#: What the camera frames when no visible layer has bounds: a 2 x 2 x 1 m box standing on the origin.
+# What the camera frames when no visible layer has bounds: a 2 x 2 x 1 m box standing
+# on the origin.
 _EMPTY_SCENE: tuple[np.ndarray, np.ndarray] = (
     np.array([-1.0, -1.0, 0.0]),
     np.array([1.0, 1.0, 1.0]),
 )
-_FOV = math.radians(40.0)  # the vertical field of view of the browsers' camera
-_AIM_STEPS = 32  # ``aim`` reads at most this many evenly spaced samples of each layer, or steps of ``steps``
-_AIM_FILL = 0.8  # share of a 16:9 view's height (or width) the framed box spans
+
+# The vertical field of view of the browsers' camera.
+_FOV = math.radians(40.0)
+
+# `aim` reads at most this many evenly spaced samples of each layer, or steps of
+# `steps`.
+_AIM_STEPS = 32
+
+# Share of a 16:9 view's height (or width) the framed box spans.
+_AIM_FILL = 0.8
 _AIM_ASPECT = 16.0 / 9.0
-#: The default view of ``aim``: from the front-right of an x-forward robot, 30 degrees off its front, and from above.
+
+# The default view of `aim`: from the front-right of an x-forward robot, 30 degrees
+# off its front, and from above.
 _AZIMUTH, _ELEVATION = math.radians(60.0), math.radians(25.0)
-_UNIT = 1e-3  # how far from 1 a pose's quaternion norm may be; within it the quaternion is normalised
+
+# How far from 1 a pose's quaternion norm may be. Within it the quaternion is
+# normalised.
+_UNIT = 1e-3
 
 
 def _as_times(times: np.ndarray | Sequence[float]) -> np.ndarray:
-    """``add``'s ``times`` as float64, once they are finite and non-decreasing."""
+    """Check `add`'s `times` and return them as float64.
+
+    Raises:
+        ArgumentError: Times that are not finite, or that decrease.
+    """
     times = np.asarray(times, dtype=np.float64)
     if not np.all(np.isfinite(times)):
         raise ArgumentError("times must be finite")
@@ -55,27 +72,39 @@ def _as_times(times: np.ndarray | Sequence[float]) -> np.ndarray:
 
 
 def _as_pose(pose: np.ndarray | Sequence[float]) -> np.ndarray:
-    """``add``'s and ``set_pose``'s ``pose`` as a new float64 ``(7,)`` of finite numbers: a translation ``(3,)`` gains
-    the identity rotation, and a quaternion whose norm is within ``1e-3`` of 1 is normalised (one further off
-    raises)."""
+    """Return `add`'s and `set_pose`'s `pose` as a new float64 (7,) array.
+
+    The pose must hold finite numbers. A translation (3,) gains the identity rotation,
+    and a quaternion whose norm is within 1e-3 of 1 is normalised.
+
+    Raises:
+        ArgumentError: A pose that is not finite numbers, or a quaternion whose norm
+            is further off 1.
+        ShapeError: A pose that is not (7,) or (3,).
+    """
     try:
         pose = np.array(pose, dtype=np.float64)
     except (TypeError, ValueError) as error:
         raise ArgumentError(
-            f"pose must be numbers [tx, ty, tz, qx, qy, qz, qw] or [tx, ty, tz], got {pose!r}"
+            "pose must be numbers [tx, ty, tz, qx, qy, qz, qw] or [tx, ty, tz], "
+            f"got {pose!r}"
         ) from error
+
     if pose.shape == (3,):
         pose = np.concatenate([pose, [0.0, 0.0, 0.0, 1.0]])
     if pose.shape != (7,):
         raise ShapeError(
-            f"pose must be (7,) [tx, ty, tz, qx, qy, qz, qw] or a translation (3,), got {pose.shape}"
+            "pose must be (7,) [tx, ty, tz, qx, qy, qz, qw] or a translation (3,), "
+            f"got {pose.shape}"
         )
     if not np.all(np.isfinite(pose)):
         raise ArgumentError(f"pose must be finite, got {pose.tolist()}")
+
     norm = np.linalg.norm(pose[3:])
     if not abs(norm - 1.0) < _UNIT:
         raise ArgumentError(
-            f"the quaternion [qx, qy, qz, qw] of pose must have unit norm, got {pose[3:].tolist()}"
+            "the quaternion [qx, qy, qz, qw] of pose must have unit norm, "
+            f"got {pose[3:].tolist()}"
         )
     pose[3:] /= norm
     return pose
@@ -84,33 +113,56 @@ def _as_pose(pose: np.ndarray | Sequence[float]) -> np.ndarray:
 def _placed(
     low: np.ndarray, high: np.ndarray, pose: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
-    """The world boxes ``(low (M, 3), high (M, 3))`` round boxes given in a tag frame placed at ``pose (7,)``."""
-    rotation = so3.to_matrix(torch.from_numpy(pose[3:])).numpy()
-    centre, half = (
-        ((low + high) / 2.0) @ rotation.T + pose[:3],
-        ((high - low) / 2.0) @ np.abs(rotation).T,
-    )
+    """Return the world boxes round boxes given in a tag frame placed at `pose`.
+
+    Args:
+        low: (M, 3) low corners in the tag frame.
+        high: (M, 3) high corners in the tag frame.
+        pose: (7,) pose of the tag frame in the world.
+
+    Returns:
+        (M, 3) low and (M, 3) high corners of the world boxes.
+    """
+    matrix = so3.to_matrix(torch.from_numpy(pose[3:]))
+    rotation = matrix.numpy()
+    centre = ((low + high) / 2.0) @ rotation.T + pose[:3]
+    half = ((high - low) / 2.0) @ np.abs(rotation).T
     return centre - half, centre + half
 
 
 def _label(tag: str) -> str:
-    """A tag as its Layers checkbox reads, in sentence case: ``"left_arm"`` -> ``"Left arm"``."""
+    """Return a tag as its Layers checkbox reads it, in sentence case.
+
+    For example "left_arm" reads "Left arm".
+    """
     return tag[:1].upper() + tag[1:].replace("_", " ")
 
 
 @final
 @dataclass
 class _Entry:
+    """One added layer, with what the viewer keeps for it.
+
+    Attributes:
+        layer: The layer.
+        root: The scene path `/<first tag>/<layer.name>` the layer builds under.
+        node: The frame at `root`, hidden on samples the layer's `valid` marks
+            invalid.
+        times: (nsteps,) sample times in seconds from `add(times=)`, `None` for one
+            sample per step.
+        step: The last step pushed, -1 for never.
+        framed: The automatic aim's read of the layer's boxes per sample, so adding a
+            robot does not read every other robot again. A sample's boxes are
+            (M, 3) low and (M, 3) high corners, or `None` without bounds. `redraw`,
+            `show()` and `set_visible`, the pushes that follow an edit of the arrays,
+            empty it. A plain step change keeps it.
+    """
+
     layer: Layer
-    root: str  # the scene path ``/<first tag>/<layer.name>`` the layer builds under
-    node: Any  # the frame at ``root``; hidden on samples the layer's ``valid`` marks invalid
-    times: np.ndarray | None = (
-        None  # ``add(times=)``: sample times (nsteps,) in seconds; None = one sample per step
-    )
-    step: int = -1  # last step pushed; -1 = never
-    # The automatic aim's read of the layer's boxes per sample, (low (M, 3), high (M, 3)) or None without bounds, so
-    # adding a robot does not read every other robot again. ``redraw``, ``show()`` and ``set_visible``, the pushes
-    # that follow an edit of the arrays, empty it; a plain step change keeps it.
+    root: str
+    node: Any
+    times: np.ndarray | None = None
+    step: int = -1
     framed: dict[int, tuple[np.ndarray, np.ndarray] | None] = field(
         default_factory=dict
     )
@@ -119,28 +171,47 @@ class _Entry:
 @final
 @dataclass
 class _Tag:
-    node: Any  # the frame ``/<tag>``: parent of the layers whose first tag this is
-    pose: np.ndarray | None = (
-        None  # ``set_pose``: the frame's pose (7,) in the world; None is the identity
-    )
+    """The frame of one tag.
+
+    Attributes:
+        node: The frame `/<tag>`, parent of the layers whose first tag this is.
+        pose: (7,) pose of the frame in the world from `set_pose`, `None` for the
+            identity.
+    """
+
+    node: Any
+    pose: np.ndarray | None = None
 
 
 @final
 class Viewer:
-    """Interactive viewer: ``add`` layers under tags, ``show`` a step, ``serve`` the page.
+    """An interactive viewer of tagged layers on one timeline.
 
-    Every layer lives under the scene node ``/<tag>/<layer.name>`` of its first tag; a tag is the unit for placement,
-    visibility and removal (``set_pose``, ``set_visible``, ``remove``), and the sidebar's Layers section has one
-    checkbox per tag once there are two. ``show(k)`` is the only place steps are pushed: visible layers receive
-    ``set_step(_index(layer, k))`` inside one ``server.atomic()`` block, and layers that already show that step are
-    skipped. ``lock`` is the one lock: adding and removing layers, every push and every sidebar callback hold it.
+    `add` layers under tags, `show` a step, and `serve` the page. Every layer lives
+    under the scene node `/<tag>/<layer.name>` of its first tag. A tag is the unit for
+    placement, visibility and removal (`set_pose`, `set_visible`, `remove`). The
+    sidebar's Layers section has one checkbox per tag once there are two.
 
-    ``server`` is the underlying ``viser.ViserServer`` (escape hatch for custom GUI); pass one in to reuse a server
-    or a fake in tests (``testing.FakeServer``, hence typed ``Any``), without ``host`` or ``port``, which are the
-    server's (``ArgumentError`` otherwise): ``url`` is its own address. Without a server, ``host`` defaults to
-    ``127.0.0.1``, loopback only, and ``port`` to 8080. ``ground``
-    adds a ``GroundLayer`` under the tag ``ground``. Until ``aim`` is called, the camera is aimed at the scene after
-    each ``add``, which reads a layer's ``bounds`` again only after ``redraw``, ``show()`` or ``set_visible``.
+    `show(k)` is the only place steps are pushed. Visible layers receive
+    `set_step(_index(layer, k))` inside one `server.atomic()` block, and layers that
+    already show that step are skipped. `lock` is the one lock: adding and removing
+    layers, every push and every sidebar callback hold it.
+
+    `server` is the underlying `viser.ViserServer`, an escape hatch for custom GUI.
+    Until `aim` is called, the camera is aimed at the scene after each `add`, which
+    reads a layer's `bounds` again only after `redraw`, `show()` or `set_visible`.
+
+    Args:
+        host: The address to listen on without a server, by default 127.0.0.1,
+            loopback only.
+        port: The port to listen on without a server, by default 8080.
+        ground: Add a `GroundLayer` under the tag "ground".
+        server: A server to reuse, or a fake in tests (`testing.FakeServer`, hence
+            typed `Any`), passed without `host` or `port`, which are the server's.
+            `url` is its own address.
+
+    Raises:
+        ArgumentError: A `server` passed with `host` or `port`.
     """
 
     def __init__(
@@ -155,7 +226,8 @@ class Viewer:
     ) -> None:
         if server is None:
             with needs_extra("viewer"):
-                import viser  # noqa: PLC0415 - optional dependency, imported at the boundary
+                # An optional dependency, imported at the boundary.
+                import viser  # noqa: PLC0415
 
             server = viser.ViserServer(
                 host=host or "127.0.0.1",
@@ -164,43 +236,52 @@ class Viewer:
             )
         elif host is not None or port is not None:
             raise ArgumentError(
-                f"a server passed in listens where it was made; leave out host={host!r} and port={port!r}, or leave "
-                "out server"
+                "a server passed in listens where it was made; "
+                f"leave out host={host!r} and port={port!r}, or leave out server"
             )
         self.server = server
-        # The server's own address: viser moves to the next free port when ``port`` is taken, and a server passed in
-        # listens where it was made. ``url`` and ``record`` must follow it.
+
+        # The server's own address: viser moves to the next free port when `port` is
+        # taken, and a server passed in listens where it was made. `url` and `record`
+        # must follow it.
         self.host, self.port = server.get_host(), server.get_port()
         self.theme = theme
         self.theme.apply(server)
-        self.lock = (
-            threading.RLock()
-        )  # the playback thread pushes while the main thread adds/removes
+
+        # The playback thread pushes while the main thread adds and removes layers.
+        self.lock = threading.RLock()
         self.sidebar = Sidebar(server, self.lock)
         self.timeline = Timeline(1, fps=fps, lock=self.lock)
-        self._pointer: tuple[str, PointerCallback] | None = (
-            None  # (kind, callback) held by on_pointer
-        )
+
+        # The kind and the callback that on_pointer holds.
+        self._pointer: tuple[str, PointerCallback] | None = None
         self.timeline.on_step(lambda step: self._push_all(step, force=False))
         self._entries: list[_Entry] = []
-        self._tags: dict[
-            str, _Tag
-        ] = {}  # every tag that is a layer's first tag, by first appearance
-        self._boxes: dict[str, Any] = {}  # the Layers section's checkbox per tag
+
+        # Every tag that is a layer's first tag, by first appearance, and the Layers
+        # section's checkbox per tag.
+        self._tags: dict[str, _Tag] = {}
+        self._boxes: dict[str, Any] = {}
         self._timeline_built = False
-        self._aimed = (
-            False  # True once the user called aim: ``add`` stops aiming by itself
-        )
+
+        # True once the user called aim: `add` stops aiming by itself.
+        self._aimed = False
         if ground:
             self.add(GroundLayer())
 
     @override
     def __repr__(self) -> str:
-        return f"Viewer({self.url}, tags={self.tags}, layers={len(self.layers)}, nsteps={self.timeline.nsteps})"
+        return (
+            f"Viewer({self.url}, tags={self.tags}, layers={len(self.layers)}, "
+            f"nsteps={self.timeline.nsteps})"
+        )
 
     @property
     def url(self) -> str:
-        """Address to open in a browser, e.g. ``http://127.0.0.1:8080``, or ``http://[::1]:8080`` for IPv6."""
+        """The address to open in a browser.
+
+        For example `http://127.0.0.1:8080`, or `http://[::1]:8080` for IPv6.
+        """
         return (
             f"http://{f'[{self.host}]' if ':' in self.host else self.host}:{self.port}"
         )
@@ -226,38 +307,60 @@ class Viewer:
         times: np.ndarray | Sequence[float] | None = None,
         valid: np.ndarray | None = None,
     ) -> Added:
-        """Build one layer or each of an iterable of layers under ``/<first tag>/<layer.name>``, push the current
-        step to it, and return ``layers`` as given: ``robot = viewer.add(RobotVisual(...))``.
+        """Build a layer, or each layer of an iterable, and push the step to it.
 
-        ``tags`` replaces the tags of every layer of the call (a string is one tag). ``pose`` places the layers' first
-        tags: the pose ``(7,)`` ``[tx, ty, tz, qx, qy, qz, qw]`` of their frame in the world, or a translation ``(3,)``,
-        for clips side by side or a y-up body beside a z-up robot (``set_pose``). ``times`` ``(T,)`` gives the non-decreasing sample times in seconds of
-        every layer of the call (``T = layer.nsteps``); timeline step ``k`` then shows the latest sample at or before
-        ``k / fps``. ``None`` keeps one sample per step. ``valid`` ``(T,)`` bool hides the layers on the samples
-        where it is false (a person not tracked in that frame); ``(T, N)`` hides single elements of a layer that draws
-        ``N`` (``SpheresLayer``, ``ArrowsLayer``); the layer keeps it as ``layer.valid``, like its other arrays: edit
-        that in place and ``redraw``. Every layer of the call gets the one mask, so layers with masks of their own take
-        an ``add`` each. Nothing is added
-        when any layer is refused, or raises while it builds or shows its first step: that error propagates and the
-        viewer is as it was.
+        Each layer is built under `/<first tag>/<layer.name>` and gets the current
+        step: `robot = viewer.add(RobotVisual(...))`. Nothing is added when any layer
+        is refused, or raises while it builds or shows its first step. That error
+        propagates and the viewer is as it was.
+
+        Args:
+            layers: A layer or an iterable of layers.
+            tags: Replaces the tags of every layer of the call. A string is one tag.
+            pose: (7,) pose [tx, ty, tz, qx, qy, qz, qw] in the world of the frame of
+                the layers' first tags, or a (3,) translation. It serves clips side by
+                side, or a y-up body beside a z-up robot (`set_pose`).
+            times: (T,) non-decreasing sample times in seconds of every layer of the
+                call, with T = `layer.nsteps`. Timeline step k then shows the latest
+                sample at or before k / fps. `None` keeps one sample per step.
+            valid: (T,) bool mask that hides the layers on the samples where it is
+                false (a person not tracked in that frame), or (T, N) mask that hides
+                single elements of a layer that draws N (`SpheresLayer`,
+                `ArrowsLayer`). The layer keeps it as `layer.valid`, like its other
+                arrays: edit that in place and `redraw`. Every layer of the call gets
+                the one mask, so layers with masks of their own take an `add` each.
+
+        Returns:
+            `layers` as given.
+
+        Raises:
+            ArgumentError: A layer that is refused: not a `Layer`, already in the
+                viewer, or named like a layer under its first tag. Also `times` that
+                are not finite or decrease, or a `pose` that `set_pose` refuses.
+            ShapeError: `times`, `valid` or `pose` of the wrong shape.
         """
         if isinstance(layers, str) or not isinstance(layers, Layer | Iterable):
             raise ArgumentError(
-                f"add takes a layer or an iterable of layers, got {type(layers).__name__}"
+                "add takes a layer or an iterable of layers, "
+                f"got {type(layers).__name__}"
             )
+
         batch = [layers] if isinstance(layers, Layer) else list(layers)
         times = None if times is None else _as_times(times)
         pose = None if pose is None else _as_pose(pose)
         valid = None if valid is None else np.asarray(valid, dtype=bool)
         given = None if tags is None else as_tags(tags) or None
         self._check_layers(batch, given, times, valid)
+
         with self.lock:
+            # Build every layer or none: a failure removes what the call built.
             placed: list[_Entry] = []
             try:
                 for layer in batch:
                     if given is not None:
                         layer.tags = given
-                    # Always assigned, so a re-added layer never keeps the validity of an earlier add.
+                    # Always assigned, so a re-added layer never keeps the validity of
+                    # an earlier add.
                     layer.valid = valid
                     placed.append(self._place(layer, times))
             except BaseException:
@@ -266,6 +369,7 @@ class Viewer:
                     self._entries.remove(entry)
                 self._prune_tags()
                 raise
+
             if pose is not None:
                 for entry in placed:
                     self.set_pose(entry.layer.tags[0], pose)
@@ -273,11 +377,11 @@ class Viewer:
                 self.timeline.extend(self._span(entry))
             self._timeline_gui()
             self._sync_layers_section()
+
+            # The automatic aim, until the user calls aim.
             if not self._aimed:
-                self._point_cameras(
-                    *self._framing(None, _AZIMUTH, _ELEVATION, _FOV, remember=True),
-                    _FOV,
-                )
+                framing = self._framing(None, _AZIMUTH, _ELEVATION, _FOV, remember=True)
+                self._point_cameras(*framing, _FOV)
         return layers
 
     def _check_layers(
@@ -287,27 +391,39 @@ class Viewer:
         times: np.ndarray | None,
         valid: np.ndarray | None,
     ) -> None:
-        """Refuse ``add``'s layers before anything is built: a layer already present, a name taken under its first
-        tag, or ``times`` / ``valid`` of the wrong shape."""
+        """Refuse `add`'s layers before anything is built.
+
+        Raises:
+            ArgumentError: A layer that is not a `Layer`, is already present, or whose
+                name is taken under its first tag.
+            ShapeError: `times` or `valid` of the wrong shape.
+        """
         taken = {entry.root for entry in self._entries}
         for index, layer in enumerate(layers):
             if not isinstance(layer, Layer):
                 raise ArgumentError(
-                    f"add takes Layer objects, got {type(layer).__name__} at index {index}"
+                    "add takes Layer objects, "
+                    f"got {type(layer).__name__} at index {index}"
                 )
+
             if self._holds(layer) or any(layer is other for other in layers[:index]):
                 raise ArgumentError(
-                    f"layer {layer.name!r} is already in this viewer; a layer draws in one place, so build a new one"
+                    f"layer {layer.name!r} is already in this viewer; "
+                    "a layer draws in one place, so build a new one"
                 )
+
             tag = (tags or layer.tags)[0]
             if f"/{tag}/{layer.name}" in taken:
                 raise ArgumentError(
-                    f"tag {tag!r} already has a layer named {layer.name!r}; give the new layer another name"
+                    f"tag {tag!r} already has a layer named {layer.name!r}; "
+                    "give the new layer another name"
                 )
             taken.add(f"/{tag}/{layer.name}")
+
             if times is not None and times.shape != (layer.nsteps,):
                 raise ShapeError(
-                    f"times must have shape ({layer.nsteps},) for layer {layer.name!r}, got {times.shape}"
+                    f"times must have shape ({layer.nsteps},) "
+                    f"for layer {layer.name!r}, got {times.shape}"
                 )
             if valid is not None:
                 shapes = [(layer.nsteps,)] + (
@@ -317,27 +433,31 @@ class Viewer:
                 )
                 if valid.shape not in shapes:
                     raise ShapeError(
-                        f"valid must have shape {' or '.join(map(str, shapes))} for layer {layer.name!r}, "
-                        f"got {valid.shape}"
+                        f"valid must have shape {' or '.join(map(str, shapes))} "
+                        f"for layer {layer.name!r}, got {valid.shape}"
                     )
 
     def _place(
         self, layer: Layer, times: np.ndarray | None, *, at: int | None = None
     ) -> _Entry:
-        """Build ``layer`` (scene and sidebar) under ``/<first tag>/<layer.name>``, list it (at index ``at``) and push
-        the current step to it, or remove what it built and re-raise."""
+        """Build `layer`, list it and push the current step to it.
+
+        The layer's scene and sidebar are built under `/<first tag>/<layer.name>`, and
+        it is listed at index `at`, by default last. A failure removes what it built
+        and re-raises.
+        """
         tag = layer.tags[0]
         if tag not in self._tags:
-            self._tags[tag] = _Tag(
-                self.server.scene.add_frame(f"/{tag}", show_axes=False)
-            )
+            tag_frame = self.server.scene.add_frame(f"/{tag}", show_axes=False)
+            self._tags[tag] = _Tag(tag_frame)
         layer.viewer = self
         layer.apply_theme(self.theme)
+
         root = f"/{tag}/{layer.name}"
-        entry = _Entry(
-            layer, root, self.server.scene.add_frame(root, show_axes=False), times
-        )
+        frame = self.server.scene.add_frame(root, show_axes=False)
+        entry = _Entry(layer, root, frame, times)
         self._entries.insert(len(self._entries) if at is None else at, entry)
+
         try:
             layer.build(self.server.scene, root)
             self.sidebar.build(layer)
@@ -358,8 +478,11 @@ class Viewer:
             self.timeline.build_gui(self.sidebar)
 
     def _sync_layers_section(self) -> None:
-        """One Layers checkbox per tag while there are two or more, none otherwise; the ground and tags that hold only
-        sidebar panels (charts, images) are not listed. A checkbox reads its tag in sentence case."""
+        """Keep one Layers checkbox per tag while there are two or more, else none.
+
+        The ground and tags that hold only sidebar panels (charts, images) are not
+        listed. A checkbox reads its tag in sentence case.
+        """
         tags = [
             tag
             for tag in self.tags
@@ -373,6 +496,8 @@ class Viewer:
                 self._boxes.clear()
                 self.sidebar.remove("Layers")
             return
+
+        # Drop the checkboxes of tags no longer listed, and add the new ones.
         for tag in [tag for tag in self._boxes if tag not in tags]:
             del self._boxes[tag]
             self.sidebar.remove("Layers", _label(tag))
@@ -386,11 +511,16 @@ class Viewer:
                 )
 
     def remove(self, target: Layer | str) -> None:
-        """Dispose a layer, or every layer carrying the tag ``target``, with its scene nodes and sidebar controls, and
-        fit the timeline to the rest.
+        """Dispose a layer, or every layer carrying the tag `target`.
 
-        The timeline shrinks to the longest remaining layer (one step when none is left), so a clip browser can
-        remove one clip's tag before adding the next.
+        Each goes with its scene nodes and sidebar controls, and the timeline is fitted
+        to the rest. The timeline shrinks to the longest remaining layer (one step when
+        none is left), so a clip browser can remove one clip's tag before adding the
+        next.
+
+        Raises:
+            ArgumentError: A layer that is not in the viewer.
+            UnknownNameError: A tag that no layer carries.
         """
         with self.lock:
             for layer in self._targets(target):
