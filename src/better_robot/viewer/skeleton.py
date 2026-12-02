@@ -1688,7 +1688,14 @@ class _Rows:
 def _placed(
     tree: _Tree, slide: Mapping[int, float]
 ) -> tuple[dict[int, np.ndarray], dict[int, np.ndarray]]:
-    """Centre (world, at neutral) and rotation of every glyph: slid along its joint's axis, the axis as its z."""
+    """Return the centre and rotation of every glyph.
+
+    A glyph is slid along its joint's axis and takes the axis as its z.
+
+    Returns:
+        `(center, frame)`: the (3,) centre in the world at neutral and the (3, 3)
+        rotation of each glyph.
+    """
     center = {
         j: tree.origin[j] + slide[j] * tree.axis[j]
         if j in tree.axis
@@ -1711,22 +1718,26 @@ def _glyph(
     frame: np.ndarray,
     reach: float,
 ) -> None:
-    """The blocks of the glyph of ``joint``'s kind at ``center`` and ``frame``, of radius ``reach`` (nothing at 0),
-    and its limit arc when ``recipe`` draws them."""
+    """Add the blocks of the glyph of `joint`'s kind, and its limit arc.
+
+    The glyph sits at `center` and `frame` with radius `reach`, and a `reach` of 0
+    adds nothing. The limit arc is added when `recipe` draws limits.
+    """
     for mesh, part, in_parent, scale in (
         _GLYPHS[tree.kind[joint]] if reach > 0.0 else ()
     ):
-        place, size = center, reach * np.array(scale)
+        place = center
+        size = reach * np.array(scale)
         travel = _travel(tree, joint) if part == "rail" else None
-        if (
-            travel is not None
-        ):  # the rail spans where the sleeve can be, so it never leaves its parent
+        # The rail spans where the sleeve can be, so it never leaves its parent.
+        if travel is not None:
             place, size[2] = (
                 center + sum(travel) / 2 * tree.axis[joint],
                 travel[1] - travel[0],
             )
         body = tree.group[joint] if in_parent else joint
         rows.add(mesh, part, body, place, size, rotation=frame, owner=joint)
+
     if (
         reach > 0.0
         and recipe.limits
@@ -1737,16 +1748,22 @@ def _glyph(
 
 
 def _travel(tree: _Tree, joint: int) -> tuple[float, float] | None:
-    """How far a prismatic ``joint`` moves from its neutral place, ``(lowest, highest)`` along its axis; ``None``
-    without two finite limits. A mimic joint moves as its source does, times its multiplier."""
-    model, source = tree.model, tree.model.mimic_source_ids[joint]
+    """Return how far a prismatic joint moves from its neutral place.
+
+    A mimic joint moves as its source does, times its multiplier.
+
+    Returns:
+        `(lowest, highest)` along the joint's axis, or None without two finite
+        limits.
+    """
+    model = tree.model
+    source = tree.model.mimic_source_ids[joint]
     index = model.idx_qs[source]
-    lower, upper = (
-        float(model.lower_position_limit[index]),
-        float(model.upper_position_limit[index]),
-    )
+    lower = float(model.lower_position_limit[index])
+    upper = float(model.upper_position_limit[index])
     if not np.isfinite(lower) or not np.isfinite(upper) or upper <= lower:
         return None
+
     ends = model.mimic_multipliers[joint] * (
         np.array([lower, upper]) - float(model.q_neutral[index])
     )
@@ -1756,26 +1773,30 @@ def _travel(tree: _Tree, joint: int) -> tuple[float, float] | None:
 def _limit_arc(
     tree: _Tree, rows: _Rows, joint: int, center: np.ndarray, radius: float
 ) -> None:
-    """The arc from the lower to the upper limit of a bounded revolute joint, rigid in the parent, and a tick at the
-    current angle, rigid in the child."""
+    """Add the limit arc of a bounded revolute joint and a tick at its angle.
+
+    The arc runs from the lower to the upper limit, rigid in the parent. The tick
+    marks the current angle, rigid in the child.
+    """
     model = tree.model
     if model.nqs[joint] != 1:  # a mimic joint has no limits of its own
         return
     index = model.idx_qs[joint]
-    lower, upper = (
-        float(model.lower_position_limit[index]),
-        float(model.upper_position_limit[index]),
-    )
+    lower = float(model.lower_position_limit[index])
+    upper = float(model.upper_position_limit[index])
     if not 0.0 < upper - lower < 2.0 * np.pi:
         return
+
     frame = _matrix(from_z(tree.axis[joint]))
     zero = float(model.q_neutral[index])  # the tick's angle at neutral
 
     def spoke(angle: float, reach: float) -> np.ndarray:
+        """Return the point `reach` radii from the centre at `angle`, from neutral."""
         return center + reach * radius * (
             np.cos(angle - zero) * frame[:, 0] + np.sin(angle - zero) * frame[:, 1]
         )
 
+    # The arc in the parent's frame, and the tick in the joint's own.
     angles = np.linspace(lower, upper, _ARC + 1)
     parent = tree.group[joint]
     rows.lines += [
@@ -1785,7 +1806,7 @@ def _limit_arc(
     rows.lines.append((joint, spoke(zero, 1.0), spoke(zero, 1.3)))
 
 
-# ------------------------------------------------------------------------------------------------ a ball per cluster
+# -------------------------------------------------------------- a ball per cluster
 
 
 def _clusters(
