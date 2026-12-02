@@ -235,10 +235,10 @@ class WorldKinematics:
 def world_kinematics(model: Model, state: KinematicState) -> WorldKinematics:
     """Collect the world-frame quantities of `state`.
 
-    They are taken about each sample's first joint. The geometry is the state's `KinematicState.world_geometry`, memoised on the state
-    by kinematics. The inertias come from `model` on every call (their `6x6` form
-    memoised on the model by grad mode). A batched model's inertias are broadcast to
-    the flattened batch.
+    They are taken about each sample's first joint. The geometry is the state's
+    `KinematicState.world_geometry`, memoised on the state by kinematics. The inertias
+    come from `model` on every call (their `6x6` form memoised on the model by grad
+    mode). A batched model's inertias are broadcast to the flattened batch.
     """
     batch = tuple(state.q.shape[:-1])
     columns, rotations, translations, origin = state.world_geometry
@@ -342,8 +342,8 @@ def inverse_dynamics_full(
 def momentum_columns(kin: WorldKinematics) -> torch.Tensor:
     """Compute the world spatial momentum per unit velocity of each column.
 
-    It is the momentum of the column's subtree. Column `c` is `I^c_{owner(c)} C_c`, with `I^c` the composite inertia of the
-    subtree.
+    It is the momentum of the column's subtree. Column `c` is `I^c_{owner(c)} C_c`,
+    with `I^c` the composite inertia of the subtree.
 
     Returns:
         (N, 6, nv_full) momentum columns.

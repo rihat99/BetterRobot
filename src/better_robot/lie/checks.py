@@ -237,6 +237,7 @@ def check_broadcast(**batches: tuple[int, ...]) -> tuple[int, ...]:
                     f"{tuple(batch)}, which do not "
                     "broadcast; give both the same leading axes (size 1 repeats)"
                 )
+
     return broadcast_batch(*batches.values())
 
 
