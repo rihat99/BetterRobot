@@ -169,8 +169,10 @@ class Normal:
             keep: (B or 1, N) mask, 0 for a column to freeze.
         """
         keep = keep.expand(self.g.shape[0], -1).to(self.g.dtype)
-        kept = self.H * keep.unsqueeze(-1) * keep.unsqueeze(-2)
-        H = kept + torch.diag_embed(1.0 - keep)
+        # One statement, so the (B, N, N) product dies inside it.
+        H = self.H * keep.unsqueeze(-1) * keep.unsqueeze(-2) + torch.diag_embed(
+            1.0 - keep
+        )
         return Normal(H=H, g=self.g * keep, lower=self.lower, upper=self.upper)
 
     def solve(
@@ -200,8 +202,8 @@ class Normal:
         scale, scaled = unit_diagonal(self.H.double(), damping, floor)
         factor, info = torch.linalg.cholesky_ex(scaled)
         g = _cut(g, info)
-        rhs = -(g * scale).unsqueeze(-1)
-        delta = factored_solve(factor, rhs).squeeze(-1) * scale
+        # One statement, so the (B, N, 1) right-hand side dies inside it.
+        delta = factored_solve(factor, -(g * scale).unsqueeze(-1)).squeeze(-1) * scale
         return _usable_step(delta, info == 0, self.g.dtype, self.lower, self.upper)
 
     def predicted_decrease(self, delta: torch.Tensor) -> torch.Tensor:
@@ -307,8 +309,10 @@ class BandedNormal:
         """
         keep = keep.expand(self.g.shape[0], -1).to(self.g.dtype)
         k = self._to_band(keep, fill=1.0)
-        kept = self.diagonal * k.unsqueeze(-1) * k.unsqueeze(-2)
-        diagonal = kept + torch.diag_embed(1.0 - k)
+        # One statement, so the (B, K, S, S) product dies inside it.
+        diagonal = self.diagonal * k.unsqueeze(-1) * k.unsqueeze(-2) + torch.diag_embed(
+            1.0 - k
+        )
         upper = self.upper * k[:, :-1].unsqueeze(-1) * k[:, 1:].unsqueeze(-2)
 
         return BandedNormal(
@@ -363,8 +367,10 @@ class BandedNormal:
         scale, factorization, failed = self._factor(damping, floor)
         g = _cut(g, failed)
         rhs = -self._to_band(g.double()) * scale
-        solved = self._substitute(factorization, rhs.unsqueeze(-1))
-        delta = self._from_band(solved.squeeze(-1) * scale)
+        # One statement, so the (B, K, S, 1) solution dies inside it.
+        delta = self._from_band(
+            self._substitute(factorization, rhs.unsqueeze(-1)).squeeze(-1) * scale
+        )
         return _usable_step(delta, ~failed, self.g.dtype, self.lower, self.upper_bound)
 
     def _factor(self, damping: torch.Tensor | float, floor: float):
@@ -530,8 +536,10 @@ class ArrowNormal:
             * self.band._to_band(keep_time, fill=1.0).unsqueeze(-1)
             * keep_shared[:, None, None]
         )
-        kept = self.corner * keep_shared.unsqueeze(-1) * keep_shared.unsqueeze(-2)
-        corner = kept + torch.diag_embed(1.0 - keep_shared)
+        # One statement, so the (B, Ns, Ns) product dies inside it.
+        corner = self.corner * keep_shared.unsqueeze(-1) * keep_shared.unsqueeze(
+            -2
+        ) + torch.diag_embed(1.0 - keep_shared)
 
         return ArrowNormal(
             self.band.masked(keep_time),
@@ -590,9 +598,11 @@ class ArrowNormal:
         rhs_shared = -g[:, layout.shared_columns] * scale_shared
 
         # The band eliminates the time part: one substitution solves for the border
-        # columns and the time right-hand side together.
-        right_sides = torch.cat([border, rhs_time.unsqueeze(-1)], dim=-1)
-        solved = self.band._substitute(factorization, right_sides)
+        # columns and the time right-hand side together. One statement, so their
+        # (B, K, S, Ns + 1) stack dies inside it.
+        solved = self.band._substitute(
+            factorization, torch.cat([border, rhs_time.unsqueeze(-1)], dim=-1)
+        )
         flat_border = border.flatten(1, 2)  # (B, K·S, Ns)
         solved = solved.flatten(1, 2)  # (B, K·S, Ns + 1)
 
@@ -627,9 +637,11 @@ class ArrowNormal:
         layout = self.band.layout
         time, shared = delta[:, layout.time_columns], delta[:, layout.shared_columns]
 
-        banded_time = self.band._to_band(time)
-        coupled = (self.border @ shared[:, None, :, None]).squeeze(-1)
-        cross = (banded_time * coupled).sum((-1, -2))
+        # One statement, so the two (B, K, S) factors die inside it.
+        cross = (
+            self.band._to_band(time)
+            * (self.border @ shared[:, None, :, None]).squeeze(-1)
+        ).sum((-1, -2))
         corner = (
             (shared.unsqueeze(-2) @ self.corner @ shared.unsqueeze(-1))
             .squeeze(-1)

@@ -142,10 +142,10 @@ class _Scaled:
             (B, 1, N) gradient and its (B,) relative size.
         """
         inside = torch.clamp(value, self.lower, self.upper)
-        held_at = torch.where(
+        # One statement, so the (B, M) value each row is held at dies inside it.
+        gap = value - torch.where(
             dual > 0, self.upper, torch.where(dual < 0, self.lower, inside)
         )
-        gap = value - held_at
 
         # The gradient's size is relative to the largest of its three terms.
         curve = torch.bmm(y, self.H)
@@ -199,14 +199,17 @@ def _active_set_step(
     weighted = (problem.A * stiff.unsqueeze(-1)).mT
     factor, info = torch.linalg.cholesky_ex(problem.H + torch.bmm(weighted, problem.A))
     pull, force = stiff * bound, dual
-    rhs = (torch.bmm((pull - force).unsqueeze(-2), problem.A) - problem.c).mT
-    y = factored_solve(factor, rhs).mT
+    # Each solve is one statement, so its (B, N, 1) right-hand side dies inside it.
+    y = factored_solve(
+        factor, (torch.bmm((pull - force).unsqueeze(-2), problem.A) - problem.c).mT
+    ).mT
     value = problem.values(y)
 
     for _ in range(_UPDATES):
         force = force + stiff * (value - bound)
-        rhs = (torch.bmm((pull - force).unsqueeze(-2), problem.A) - problem.c).mT
-        y = factored_solve(factor, rhs).mT
+        y = factored_solve(
+            factor, (torch.bmm((pull - force).unsqueeze(-2), problem.A) - problem.c).mT
+        ).mT
         value = problem.values(y)
 
     # Each multiplier is cut to the sign of the bound its row sits on and to the cap;
@@ -222,9 +225,9 @@ def _active_set_step(
     strict = torch.where(yields & (gap * dual > 0), nothing, gap)
 
     # A row value is as precise as the products it sums: rows held at 0 have values of
-    # rounding size.
-    row_sums = torch.bmm(y.abs(), problem.A.abs().mT)
-    reach = row_sums.amax((-2, -1))  # largest Σⱼ |A_ij y_j|
+    # rounding size. reach is the largest Σⱼ |A_ij y_j|, in one statement so that the
+    # (B, 1, M) sums die inside it.
+    reach = torch.bmm(y.abs(), problem.A.abs().mT).amax((-2, -1))
 
     # Exact where no held row asked for a multiplier the clamp cut and both residuals
     # are small.

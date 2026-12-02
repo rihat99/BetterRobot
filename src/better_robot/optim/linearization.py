@@ -363,14 +363,16 @@ def _rows(
         )
 
         # The violation is in the term's own units. An entry of weight 0 switches its
-        # row off: a zero row in the step, and no violation rather than 0 / 0.
+        # row off: a zero row in the step, and no violation rather than 0 / 0. One
+        # statement, so the masked (B, m) excess dies inside it.
         excess = torch.maximum(flat - upper, lower - flat).clamp_min(0.0) / scale
-        active_excess = (
-            torch.where(scale > 0, excess, 0.0)
-            if isinstance(scale, torch.Tensor)
-            else excess
+        violations.append(
+            (
+                torch.where(scale > 0, excess, 0.0)
+                if isinstance(scale, torch.Tensor)
+                else excess
+            ).amax(-1)
         )
-        violations.append(active_excess.amax(-1))
 
         # An analytic Jacobian is scaled like the rows; the others are traced below.
         block = None
@@ -571,9 +573,10 @@ def _analytic_pieces(
     weight = weight_of(problem, term)
 
     # The square root of the weight and the robust kernel's reweighting scale the
-    # rows.
-    root_weight = weight.sqrt() if isinstance(weight, torch.Tensor) else weight**0.5
-    scale = root_weight * irls(term, weighted_value)
+    # rows. One statement, so the square root of a (B, m) weight dies inside it.
+    scale = (weight.sqrt() if isinstance(weight, torch.Tensor) else weight**0.5) * irls(
+        term, weighted_value
+    )
     batch = weighted_value.shape[0]
     windowed = term.window is not None
     if isinstance(scale, torch.Tensor):
