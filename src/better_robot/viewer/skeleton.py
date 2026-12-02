@@ -1327,22 +1327,31 @@ def _crowns(
 def _head(
     tree: _Tree, recipe: SkeletonRecipe, group: int, clouds: Sequence[_Cloud]
 ) -> _Head | None:
-    """The head of trunk ``group`` (a floating root, or two or more child joints), if it has one.
+    """Find the head of trunk `group`, if it has one.
 
-    The bulkiest frame is the body: a box, axis-aligned in that frame around its points and padded by 0.7 of their
-    median radius; the floating root's takes in the solid box of its inertia, so a stand-in shape does not leave the
-    legs without a pelvis (an H1's 5 cm sphere), and the box of a moving body reaches its child joints' origins: a
-    chest spans its shoulders (an H1, whose torso shape is a small block). One other frame may be the head: the
-    bulkiest that sits outside the body, is round (no more than twice as long as wide) and at least 0.3 of the
-    body's smallest half extent, and no wider than 0.64 of it; sensors, antennas and columns are no head. A trunk
-    without such a head whose frames rise above its body along the root body's z (an H1's cameras and lidar) has a
-    head over the body, midway between its top and their mean. Beside the drums of ``glyphs="kind"`` a head stands
-    above every joint along the root body's z, its centre at least its radius over the top of its body: a
-    quadruped's snout or the lidar on its back, a sensor on a pelvis or on a gripper's wrist is no head there (among
-    the balls of ``glyphs="ball"`` it is).
+    A trunk is a floating root, or a joint with two or more child joints.
+
+    The bulkiest frame is the body: a box, axis-aligned in that frame around its
+    points and padded by 0.7 of their median radius. The floating root's box takes in
+    the solid box of its inertia, so a stand-in shape does not leave the legs without
+    a pelvis (an H1's 5 cm sphere). The box of a moving body reaches its child joints'
+    origins: a chest spans its shoulders (an H1, whose torso shape is a small block).
+
+    One other frame may be the head: the bulkiest that sits outside the body, is round
+    (no more than twice as long as wide) and at least 0.3 of the body's smallest half
+    extent, and no wider than 0.64 of it. Sensors, antennas and columns are no head.
+    A trunk without such a head whose frames rise above its body along the root
+    body's z (an H1's cameras and lidar) has a head over the body, midway between its
+    top and their mean.
+
+    Beside the drums of `glyphs="kind"`, a head stands above every joint along the
+    root body's z, its centre at least its radius over the top of its body. So a
+    quadruped's snout or the lidar on its back, or a sensor on a pelvis or on a
+    gripper's wrist, is no head there (among the balls of `glyphs="ball"` it is).
     """
 
     def bulk(cloud: _Cloud) -> float:
+        """Return the sum of a sphere set's cubed radii, or the volume of a box."""
         return (
             float(np.sum(cloud.radii**3))
             if cloud.radii is not None
@@ -1352,14 +1361,15 @@ def _head(
     up = tree.rotation[tree.root[group]][:, 2]
     highest = max((float(tree.origin[j] @ up) for j in tree.glyphs), default=-np.inf)
 
-    def rises(
-        center: np.ndarray, radius: float, body: _OrientedBox
-    ) -> bool:  # on its body, above every joint
+    def rises(center: np.ndarray, radius: float, body: _OrientedBox) -> bool:
+        """Return whether a head stands on its body, above every joint."""
         over = float((center - body[0]) @ up) - float(np.abs(body[1].T @ up) @ body[2])
         return recipe.glyphs == "ball" or (
             over >= radius and float(center @ up) > highest
         )
 
+    # The bulkiest frame is the body, and the first later frame that passes is the
+    # head.
     body: _OrientedBox | None = None
     root = tree.group[group] == 0 and tree.kind[group] == "free"
     for cloud in sorted(clouds, key=bulk, reverse=True):
@@ -1368,39 +1378,40 @@ def _head(
             if cloud.radii is not None
             else 0.0
         )
-        low, high = cloud.points.min(axis=0) - pad, cloud.points.max(axis=0) + pad
-        if body is None and not root:  # a moving body reaches its branches
-            kids = (
-                tree.origin[list(tree.children[group])] - cloud.origin
-            ) @ cloud.rotation
-            low, high = (
-                np.minimum(low, kids.min(axis=0)),
-                np.maximum(high, kids.max(axis=0)),
-            )
+        low = cloud.points.min(axis=0) - pad
+        high = cloud.points.max(axis=0) + pad
+        # A moving body reaches its branches.
+        if body is None and not root:
+            branches = tree.origin[list(tree.children[group])] - cloud.origin
+            kids = branches @ cloud.rotation
+            low = np.minimum(low, kids.min(axis=0))
+            high = np.maximum(high, kids.max(axis=0))
+        # The robot's own body takes in its inertia's box.
         solid = _inertia(tree, group) if body is None and root else None
-        if solid is not None:  # the robot's own body takes in its inertia's box
+        if solid is not None:
             middle = cloud.rotation.T @ (solid[1] - cloud.origin)
             half = _solid(
                 solid[0], np.diag(cloud.rotation.T @ solid[2] @ cloud.rotation)
             )
-            low, high = np.minimum(low, middle - half), np.maximum(high, middle + half)
-        center, half = (
-            cloud.origin + cloud.rotation @ ((low + high) / 2),
-            (high - low) / 2,
-        )
+            low = np.minimum(low, middle - half)
+            high = np.maximum(high, middle + half)
+        center = cloud.origin + cloud.rotation @ ((low + high) / 2)
+        half = (high - low) / 2
         if body is None:
             body = (center, cloud.rotation, half)
             continue
+
         radius = min(float(np.median(half)), _HEAD_CAP * float(body[2].min()))
-        inside = np.all(
-            np.abs(body[1].T @ (center - body[0])) <= body[2] + 0.5 * radius
-        )  # round a joint
+        distance = np.abs(body[1].T @ (center - body[0]))
+        inside = np.all(distance <= body[2] + 0.5 * radius)  # round a joint
         long, wide = np.sort(half)[:0:-1]
         small = radius < _HEAD_MIN * float(body[2].min()) or long > 2.0 * wide
         if not (inside or small or not rises(center, radius, body)):
             return cloud.joint, center
     if body is None:
         return None
+
+    # Without such a frame, the frames of the group that rise above the body.
     placements = _numpy(tree.model.frame_placements)
     top = float(np.abs(body[1].T @ up) @ body[2])  # the body's half extent along up
     above = [
@@ -1416,7 +1427,9 @@ def _head(
         )
         > top
     ]
-    # over the body, midway between its top and the frames: they mark the top of a head, not its middle
+
+    # Over the body, midway between its top and the frames: they mark the top of a
+    # head, not its middle.
     center = (
         body[0] + up * (top + float((np.mean(above, axis=0) - body[0]) @ up)) / 2
         if above
@@ -1426,8 +1439,14 @@ def _head(
 
 
 def _extent(tree: _Tree, group: int, clouds: Sequence[_Cloud]) -> np.ndarray | None:
-    """World points ``(n, 3)`` at neutral that span the body of leaf ``group``: the points of its frames' geometry,
-    else the joint and twice its centre of mass; ``None`` without either."""
+    """Return world points at neutral that span the body of leaf `group`.
+
+    They are the points of its frames' geometry, else the joint and twice its centre
+    of mass.
+
+    Returns:
+        (n, 3) points, or None without either.
+    """
     if clouds:
         return np.concatenate(
             [cloud.origin + cloud.points @ cloud.rotation.T for cloud in clouds]
@@ -1441,14 +1460,23 @@ def _extent(tree: _Tree, group: int, clouds: Sequence[_Cloud]) -> np.ndarray | N
 
 
 def _tip(tree: _Tree, group: int, clouds: Sequence[_Cloud]) -> tuple[np.ndarray, bool]:
-    """Where the body of leaf ``group`` ends (world, at neutral), and whether a ball that ends it is centred there.
+    """Find where the body of leaf `group` ends, in the world at neutral.
 
-    The end is the middle of the points of the leaf's geometry farthest from the joint (the sole of a paw, the end
-    of a hand, a finger, a toe): the ball ends there, so a foot stands on the ground. Without geometry it is the
-    leaf's frame farthest from the joint when that frame lies past the middle of the body its inertia spans (a foot,
-    a tool tip), the ball centred on it, else the far end of that body. Both styles end a leaf here.
+    The end is the middle of the points of the leaf's geometry farthest from the
+    joint (the sole of a paw, the end of a hand, a finger, a toe). The ball ends
+    there, so a foot stands on the ground. Without geometry, the end is the leaf's
+    frame farthest from the joint when that frame lies past the middle of the body its
+    inertia spans (a foot, a tool tip), and the ball is centred on it. Else the end
+    is the far end of that body. Both styles end a leaf here.
+
+    Returns:
+        `(end, centred)`: the (3,) end, and whether a ball that ends the body is
+        centred there.
     """
-    origin, model = tree.origin[group], tree.model
+    origin = tree.origin[group]
+    model = tree.model
+
+    # The leaf's frame farthest from the joint.
     placements = _numpy(model.frame_placements)
     frames = [
         tree.origin[joint] + tree.rotation[joint] @ placements[f, :3]
@@ -1458,10 +1486,14 @@ def _tip(tree: _Tree, group: int, clouds: Sequence[_Cloud]) -> tuple[np.ndarray,
     frame = max(
         frames, key=lambda where: float(np.linalg.norm(where - origin)), default=origin
     )
-    points, far = _extent(tree, group, clouds), origin
+
+    # The middle of the points farthest from the joint.
+    points = _extent(tree, group, clouds)
+    far = origin
     if points is not None:
         reach = np.linalg.norm(points - origin, axis=1)
         far = points[reach >= reach.max() - 0.01 * tree.scale].mean(axis=0)
+
     if not clouds and np.linalg.norm(frame - origin) > 0.5 * np.linalg.norm(
         far - origin
     ):
@@ -1469,7 +1501,7 @@ def _tip(tree: _Tree, group: int, clouds: Sequence[_Cloud]) -> tuple[np.ndarray,
     return far, False
 
 
-# ------------------------------------------------------------------------------------------------ the blocks being built
+# ---------------------------------------------------------- the blocks being built
 
 
 @final
