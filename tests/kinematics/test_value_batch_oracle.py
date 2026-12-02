@@ -1,7 +1,9 @@
-"""Batched model values ``I...`` broadcast against the configuration batch ``B...``, and gradients reach them.
+"""Batched model values against the scalar loop.
 
-The oracle is the scalar loop: one unbatched model per identity, one configuration per row, compared with the
-batched pass at every index of ``broadcast(B..., I...)``.
+Batched model values `I...` broadcast against the configuration batch `B...`, and
+gradients reach them. The oracle is the scalar loop: one unbatched model per identity
+and one configuration per row, compared with the batched pass at every index of
+`broadcast(B..., I...)`.
 """
 
 from __future__ import annotations
@@ -29,14 +31,17 @@ _REFERENCES = ("world", "local_world_aligned", "local")
 
 
 def _pose(x: float = 0.0, y: float = 0.0) -> torch.Tensor:
+    """Return the (7,) pose at (x, y, 0) with the identity rotation."""
     return torch.tensor([x, y, 0.0, 0.0, 0.0, 0.0, 1.0])
 
 
 def _model():
+    """Build a float64 two-joint arm with a `tip` frame."""
     builder = ModelBuilder("value_batch")
     builder.add_body("base", mass=1.0, inertia=torch.eye(3) * 0.1)
     builder.add_body("link", mass=2.0, inertia=torch.eye(3) * 0.2)
     builder.add_body("tip_link", mass=0.5, inertia=torch.eye(3) * 0.05)
+
     builder.add_joint(
         "shoulder",
         kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
@@ -46,6 +51,7 @@ def _model():
         lower=-2.0,
         upper=2.0,
     )
+
     builder.add_joint(
         "elbow",
         kind=JointRevolute(axis=(0.0, 1.0, 0.0)),
@@ -56,11 +62,17 @@ def _model():
         upper=2.0,
     )
     builder.add_frame("tip", parent="tip_link", placement=_pose(0.3))
+
     return build_model(builder.finalize(), dtype=torch.float64)
 
 
 def _identities(model, count: int) -> tuple[torch.Tensor, torch.Tensor]:
-    """Joint and frame placements ``(count, njoints, 7)`` and ``(count, nframes, 7)``, one offset per identity."""
+    """Build the placements of `count` identities, one offset per identity.
+
+    Returns:
+        The (count, njoints, 7) joint placements and the (count, nframes, 7) frame
+        placements.
+    """
     offsets = torch.linspace(0.01, 0.05, count, dtype=torch.float64)
     placements = model.joint_placements.expand(count, -1, -1).clone()
     frames = model.frame_placements.expand(count, -1, -1).clone()
@@ -72,9 +84,17 @@ def _identities(model, count: int) -> tuple[torch.Tensor, torch.Tensor]:
 def _outputs(
     model, state, v: torch.Tensor, shared: torch.Tensor, points: torch.Tensor
 ) -> tuple[torch.Tensor, ...]:
-    """Every value a state yields: poses, the Jacobians of a frame, a joint and points (``shared: (K, 3)`` and
-    ``points: (B..., K, 3)``), and both time variations."""
+    """Collect every value a state yields.
+
+    The values are the poses, the Jacobians of a frame, a joint and points, and both
+    time variations.
+
+    Args:
+        shared: (K, 3) points.
+        points: (B..., K, 3) points.
+    """
     frames = ["tip", "link"]
+
     return (
         state.joint_poses,
         state.frame_poses,
@@ -99,28 +119,34 @@ def _outputs(
 def test_identity_batch_broadcasts_against_the_configuration_batch(
     fields: tuple[str, ...],
 ) -> None:
-    """``I = (2,)`` against ``B = (3, 1)`` gives the state batch ``(3, 2)``; every index equals the scalar loop. A
-    batch on the frame placements alone still sets the state batch, and the frame Jacobians read its rows."""
+    """An identity batch broadcasts against the configuration batch.
+
+    `I = (2,)` against `B = (3, 1)` gives the state batch `(3, 2)`, and every index
+    equals the scalar loop. A batch on the frame placements alone still sets the state
+    batch, and the frame Jacobians read its rows.
+    """
     model = _model()
     placements, frames = _identities(model, 2)
     values = {"joint_placements": placements, "frame_placements": frames}
     values = {name: values[name] for name in fields}
     batched = model.with_values(**values)
+
     generator = torch.Generator().manual_seed(0)
     q = torch.rand(3, 1, model.nq, generator=generator, dtype=torch.float64) - 0.5
     v = torch.randn(3, 1, model.nv, generator=generator, dtype=torch.float64)
     shared = torch.randn(2, 3, generator=generator, dtype=torch.float64)  # (K, 3)
-    points = torch.randn(
-        3, 2, 2, 3, generator=generator, dtype=torch.float64
-    )  # (B..., K, 3) at the state batch
+    # (B..., K, 3) at the state batch.
+    points = torch.randn(3, 2, 2, 3, generator=generator, dtype=torch.float64)
 
     def batched_call():
+        """Run the batched pass and check the state batch."""
         state = forward_kinematics(batched, q)
         assert state.q.shape == (3, 2, model.nq)
         assert state.frame_poses.shape == (3, 2, model.nframes, 7)
         return _outputs(batched, state, v, shared, points)
 
     def loop_call(index: tuple[int, ...]):
+        """Run the scalar model of identity `index[1]` at row `index[0]`."""
         row, identity = index
         scalar = model.with_values(
             **{name: value[identity] for name, value in values.items()}
@@ -134,14 +160,19 @@ def test_identity_batch_broadcasts_against_the_configuration_batch(
 
 
 def test_time_variations_broadcast_v_against_the_state_batch() -> None:
-    """``v`` of batch ``(3, 2)`` against a state of batch ``(3, 1)`` (C-TENS-2, both ways): J̇ is linear in ``v``, so
-    several velocities per configuration are well defined; every index equals the scalar loop."""
+    """J̇ broadcasts `v` against the state batch.
+
+    `v` of batch `(3, 2)` runs against a state of batch `(3, 1)` (C-TENS-2, both ways).
+    J̇ is linear in `v`, so several velocities per configuration are well defined.
+    Every index equals the scalar loop.
+    """
     model = _model()
     generator = torch.Generator().manual_seed(1)
     q = torch.rand(3, 1, model.nq, generator=generator, dtype=torch.float64) - 0.5
     v = torch.randn(3, 2, model.nv, generator=generator, dtype=torch.float64)
 
     def variations(state, v: torch.Tensor) -> tuple[torch.Tensor, ...]:
+        """Compute the frame J̇ (world, local) and the joint J̇ (world)."""
         return (
             frame_jacobian_time_variation(model, state, v=v, frame="tip"),
             frame_jacobian_time_variation(
@@ -153,6 +184,7 @@ def test_time_variations_broadcast_v_against_the_state_batch() -> None:
         )
 
     def loop_call(index: tuple[int, ...]):
+        """Compute the variations at row `index[0]` with velocity `index[1]`."""
         row, velocity = index
         return variations(forward_kinematics(model, q[row, 0]), v[row, velocity])
 
@@ -166,9 +198,13 @@ def test_time_variations_broadcast_v_against_the_state_batch() -> None:
 
 
 def test_v_and_points_with_more_batch_axes_than_the_state_broadcast() -> None:
-    """``v: (2, 4, nv)`` and ``points: (2, 4, K, 3)`` against a state of batch ``(4,)``: an input with more batch axes
-    than the state broadcasts like one with as many (``torch.linalg.cross`` itself refuses a missing axis); every
-    index equals the scalar loop."""
+    """`v` and `points` with more batch axes than the state broadcast.
+
+    `v: (2, 4, nv)` and `points: (2, 4, K, 3)` run against a state of batch `(4,)`. An
+    input with more batch axes than the state broadcasts like one with as many
+    (`torch.linalg.cross` itself refuses a missing axis). Every index equals the scalar
+    loop.
+    """
     model = _model()
     generator = torch.Generator().manual_seed(2)
     q = torch.rand(4, model.nq, generator=generator, dtype=torch.float64) - 0.5
@@ -178,6 +214,7 @@ def test_v_and_points_with_more_batch_axes_than_the_state_broadcast() -> None:
     def outputs(
         state, v: torch.Tensor, points: torch.Tensor
     ) -> tuple[torch.Tensor, ...]:
+        """Compute the point Jacobian and J̇ of the frame and the joint."""
         return (
             point_jacobian(model, state, frames=["tip", "link"], points=points),
             *(
@@ -195,6 +232,7 @@ def test_v_and_points_with_more_batch_axes_than_the_state_broadcast() -> None:
         )
 
     def loop_call(index: tuple[int, ...]):
+        """Compute the outputs at row `index[1]` of outer batch `index[0]`."""
         outer, row = index
         return outputs(
             forward_kinematics(model, q[row]), v[outer, row], points[outer, row]
@@ -210,29 +248,36 @@ def test_v_and_points_with_more_batch_axes_than_the_state_broadcast() -> None:
 
 
 def test_batched_joint_placement_autograd_reaches_leaf() -> None:
-    """Batched placements are applied by their own product in forward kinematics (unbatched ones fold into the joint
-    map), so their gradient is checked apart from C-DIFF-1's unbatched one."""
+    """Batched joint placements get a finite, nonzero gradient at the leaf.
+
+    Batched placements are applied by their own product in forward kinematics
+    (unbatched ones fold into the joint map). So their gradient is checked apart from
+    C-DIFF-1's unbatched one.
+    """
     model = _model()
     delta = torch.zeros(2, model.njoints, 7, dtype=torch.float64, requires_grad=True)
-    state = forward_kinematics(
-        model.with_values(joint_placements=model.joint_placements + delta),
-        model.q_neutral,
-    )
-    state.joint_poses[..., 2, :3].square().sum().backward()
+    moved = model.with_values(joint_placements=model.joint_placements + delta)
+    state = forward_kinematics(moved, model.q_neutral)
+
+    loss = state.joint_poses[..., 2, :3].square().sum()
+    loss.backward()
     assert torch.isfinite(delta.grad).all()
     assert delta.grad.abs().sum() > 0
 
 
 def test_non_broadcastable_batches_raise() -> None:
+    """Non-broadcastable `q`, `points` or `v` batches raise `ShapeError`."""
     model = _model()
     placements, _ = _identities(model, 2)
     batched = model.with_values(joint_placements=placements)
     q = model.q_neutral.expand(3, -1)
+
     with pytest.raises(
         ShapeError,
         match=r"cannot broadcast q batch \(3,\) with joint_placements batch \(2,\)",
     ):
         forward_kinematics(batched, q)
+
     state = forward_kinematics(batched, q.unsqueeze(1))  # batch (3, 2)
     for points_batch in ((5,), (4, 2)):
         points = torch.zeros(*points_batch, 2, 3, dtype=torch.float64)
@@ -241,6 +286,7 @@ def test_non_broadcastable_batches_raise() -> None:
             match=rf"cannot broadcast points batch {re.escape(str(points_batch))} with",
         ):
             point_jacobian(batched, state, frames=["tip", "link"], points=points)
+
         v = torch.zeros(*points_batch, model.nv, dtype=torch.float64)
         with pytest.raises(
             ShapeError,

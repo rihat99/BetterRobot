@@ -1,16 +1,15 @@
-"""Generate ``fk_reference.npz`` — frozen FK regression oracle.
+"""Generate `fk_reference.npz`, the frozen FK regression oracle.
 
-Captures forward-kinematics output of the Panda + G1 (free-flyer)
-robots at fixed seeds in fp64. Run this once when the oracle needs to
-be bumped (after a deliberate algorithmic change) — the result is
-committed to git as :file:`fk_reference.npz` and read by
-:mod:`tests.kinematics.test_fk_regression`.
+Captures forward-kinematics output of the Panda and G1 (free-flyer) robots at fixed
+seeds in fp64. Run this once when the oracle needs to be bumped (after a deliberate
+algorithmic change). The result is committed to git as `fk_reference.npz` and read by
+`tests.kinematics.test_fk_regression`.
 
-Re-running this script with the same seed and pinned versions must reproduce
-the numerical arrays. Archive bytes and the ``generated_at`` metadata may
-differ between runs.
+Re-running this script with the same seed and pinned versions must reproduce the
+numerical arrays. Archive bytes and the `generated_at` metadata may differ between
+runs.
 
-Run from the repository root (``tests.support`` must import):
+Run from the repository root (`tests.support` must import):
 
     PYTHONPATH=. uv run python tests/kinematics/_generate_fk_reference.py
 """
@@ -33,15 +32,22 @@ N_CONFIGS = 32  # keep small — < 200 KB total
 
 
 def _g1() -> br.Model:
+    """Load G1 in float64 with a free-flyer root."""
     return br.load(g1_urdf(), root_joint=br.model.JointFreeFlyer(), dtype=torch.float64)
 
 
-#: The robots of the oracle, by the prefix of their arrays. The Panda keeps its two finger coordinates independent,
-#: because the oracle predates reduced mimic coordinates.
+# The robots of the oracle, by the prefix of their arrays. The Panda keeps its two
+# finger coordinates independent, because the oracle predates reduced mimic
+# coordinates.
 ROBOTS = {"panda": panda_without_mimic, "g1": _g1}
 
 
 def _sample_qs(model, n: int, *, seed: int) -> torch.Tensor:
+    """Sample (n, nq) float64 configurations from `seed`.
+
+    A free-flyer base gets a position in [-0.2, 0.2] and a unit quaternion, and the
+    joints lie in [-0.3, 0.3].
+    """
     rng = torch.Generator().manual_seed(seed)
     nq = model.nq
     out = torch.zeros(n, nq, dtype=torch.float64)
@@ -50,6 +56,7 @@ def _sample_qs(model, n: int, *, seed: int) -> torch.Tensor:
         if model.njoints > 1
         else False
     )
+
     if free_flyer:
         out[:, 0:3] = (torch.rand(n, 3, generator=rng, dtype=torch.float64) - 0.5) * 0.4
         quats = torch.randn(n, 4, generator=rng, dtype=torch.float64)
@@ -57,6 +64,7 @@ def _sample_qs(model, n: int, *, seed: int) -> torch.Tensor:
         joint_offset = 7
     else:
         joint_offset = 0
+
     if nq > joint_offset:
         out[:, joint_offset:] = (
             torch.rand(n, nq - joint_offset, generator=rng, dtype=torch.float64) - 0.5
@@ -65,6 +73,7 @@ def _sample_qs(model, n: int, *, seed: int) -> torch.Tensor:
 
 
 def main() -> None:
+    """Write the oracle to `fk_reference.npz` beside this script."""
     out_path = Path(__file__).parent / "fk_reference.npz"
     payload: dict[str, np.ndarray] = {}
 
@@ -75,8 +84,11 @@ def main() -> None:
         frame_poses = []
         for i in range(N_CONFIGS):
             state = br.forward_kinematics(model, qs[i])
-            joint_poses.append(state.joint_poses.detach().cpu().numpy())
-            frame_poses.append(state.frame_poses.detach().cpu().numpy())
+            joint_pose = state.joint_poses.detach().cpu().numpy()
+            joint_poses.append(joint_pose)
+            frame_pose = state.frame_poses.detach().cpu().numpy()
+            frame_poses.append(frame_pose)
+
         payload[f"{name}_q"] = qs.numpy()
         payload[f"{name}_joint_pose_world"] = np.stack(joint_poses)
         payload[f"{name}_frame_pose_world"] = np.stack(frame_poses)
@@ -93,7 +105,9 @@ def main() -> None:
 
     np.savez_compressed(out_path, **payload)
     size_kb = out_path.stat().st_size / 1024
-    print(f"wrote {out_path.name} ({size_kb:.1f} KB)")  # noqa: T201 - the generator script's report
+    print(  # noqa: T201 - the generator script's report
+        f"wrote {out_path.name} ({size_kb:.1f} KB)"
+    )
 
 
 if __name__ == "__main__":
