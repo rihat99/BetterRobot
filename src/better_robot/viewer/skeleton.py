@@ -582,15 +582,16 @@ def _numpy(tensor: torch.Tensor) -> np.ndarray:
 
 
 def _matrix(quaternion: np.ndarray) -> np.ndarray:
-    """Rotation matrices ``(..., 3, 3)`` of ``xyzw`` quaternions ``(..., 4)`` (``so3.to_matrix``)."""
-    return so3.to_matrix(
-        torch.from_numpy(np.ascontiguousarray(quaternion, dtype=np.float64))
-    ).numpy()
+    """Return the (..., 3, 3) rotation matrices of (..., 4) xyzw quaternions.
+
+    This is `so3.to_matrix` on numpy arrays.
+    """
+    quaternions = torch.from_numpy(np.ascontiguousarray(quaternion, dtype=np.float64))
+    return so3.to_matrix(quaternions).numpy()
 
 
-_OrientedBox = tuple[
-    np.ndarray, np.ndarray, np.ndarray
-]  # centre (3,), rotation (3, 3), half extents (3,)
+# An oriented box: centre (3,), rotation (3, 3), half extents (3,).
+_OrientedBox = tuple[np.ndarray, np.ndarray, np.ndarray]
 
 
 def _gaps(
@@ -599,70 +600,99 @@ def _gaps(
     half: np.ndarray,
     others: Sequence[_OrientedBox],
 ) -> np.ndarray:
-    """Signed gap ``(C,)`` from each of ``C`` placements of one oriented box to the nearest of ``others``.
+    """Return the signed gap from each placement of one oriented box to the others.
 
-    The 15-axis separating-axis test: positive is clear space, negative the penetration depth. ``centers (C, 3)``
-    are the candidate centres of the first box; with no other box the gap is infinite.
+    The gap is to the nearest of `others`, by the 15-axis separating-axis test:
+    positive is clear space, negative the penetration depth. With no other box the
+    gap is infinite.
+
+    Args:
+        centers: (C, 3) candidate centres of the box.
+        rotation: (3, 3) rotation of the box.
+        half: (3,) half extents of the box.
+
+    Returns:
+        (C,) signed gaps.
     """
     if not others:
         return np.full(len(centers), np.inf)
+
+    # The 15 axes per other box: the 3 of each box and their 9 cross products.
     other_centers, other_rotations, other_halves = (
         np.stack(column) for column in zip(*others, strict=True)
     )
     own = np.broadcast_to(rotation.T, (len(others), 3, 3))
     theirs = np.swapaxes(other_rotations, 1, 2)
-    cross = np.cross(own[:, :, None, :], theirs[:, None, :, :]).reshape(
-        len(others), 9, 3
-    )
+    products = np.cross(own[:, :, None, :], theirs[:, None, :, :])
+    cross = products.reshape(len(others), 9, 3)
     axes = np.concatenate([own, theirs, cross], axis=1)  # (M, 15, 3)
     norm = np.linalg.norm(axes, axis=2, keepdims=True)
     axes = axes / np.where(norm > 1e-9, norm, 1.0)
-    reach = np.abs(axes @ rotation) @ half + np.einsum(
-        "mki,mi->mk", np.abs(axes @ other_rotations), other_halves
-    )
+
+    # Along each axis, the distance of the centres beyond the reach of both boxes.
+    own_reach = np.abs(axes @ rotation) @ half
+    other_reach = np.einsum("mki,mi->mk", np.abs(axes @ other_rotations), other_halves)
+    reach = own_reach + other_reach
     offset = other_centers[None] - centers[:, None]  # (C, M, 3)
     gap = np.abs(np.einsum("cmi,mki->cmk", offset, axes)) - reach[None]
-    gap = np.where(
-        norm[None, :, :, 0] > 1e-9, gap, -np.inf
-    )  # a cross product of parallel edges separates nothing
+    # A cross product of parallel edges separates nothing.
+    gap = np.where(norm[None, :, :, 0] > 1e-9, gap, -np.inf)
+
+    # The widest gap separates a pair, and the nearest other box counts.
     return gap.max(axis=2).min(axis=1)
 
 
-# ------------------------------------------------------------------------------------------------ the tree and its sizes
+# --------------------------------------------------------- the tree and its sizes
 
 
 @final
 @dataclass(frozen=True)
 class _Tree:
-    """What every stage of the layout reads: the joint tree, the neutral poses and the sizes.
+    """The joint tree, neutral poses and sizes that every layout stage reads.
 
-    A rigid group is a moving joint plus the bodies welded to it by fixed joints; group 0 is the world, and what is
-    rigid in group ``g`` is rigid in joint ``g``'s frame (the universe's for the world, also for a joint that hangs
-    from the world itself). ``anchor[j]`` is the group of joint ``j``, ``glyphs`` the moving joints, ``group[j]`` the
-    parent group of glyph ``j`` and ``children[g]`` the glyphs whose parent group is ``g``.
+    A rigid group is a moving joint plus the bodies welded to it by fixed joints.
+    Group 0 is the world, and what is rigid in group g is rigid in joint g's frame
+    (the universe's for the world, also for a joint that hangs from the world
+    itself).
+
+    Attributes:
+        model: The robot.
+        kind: A value of `_KINDS`, or "other", per joint.
+        anchor: The group of each joint.
+        root: Per joint, the joint under the universe on its path: the root body it
+            hangs from.
+        glyphs: The moving joints.
+        group: The parent group of each glyph.
+        children: The glyphs whose parent group is g, per group g.
+        origin: (njoints, 3) joint origins at neutral.
+        rotation: (njoints, 3, 3) joint rotations at neutral.
+        neutral: (njoints, 7) joint poses at neutral.
+        axis: The world axis at neutral of each revolute or prismatic glyph.
+        scale: The robot's size.
+        reference: The reference glyph radius.
+        radius: The radius of each glyph.
     """
 
     model: Model
-    kind: tuple[str, ...]  # a value of _KINDS, or "other", per joint
+    kind: tuple[str, ...]
     anchor: tuple[int, ...]
-    root: tuple[
-        int, ...
-    ]  # per joint, the joint under the universe on its path: the root body it hangs from
+    root: tuple[int, ...]
     glyphs: tuple[int, ...]
     group: Mapping[int, int]
     children: Mapping[int, tuple[int, ...]]
-    origin: np.ndarray  # (njoints, 3) at neutral
-    rotation: np.ndarray  # (njoints, 3, 3) at neutral
-    neutral: np.ndarray  # (njoints, 7)
-    axis: Mapping[
-        int, np.ndarray
-    ]  # world axis at neutral of each revolute or prismatic glyph
-    scale: float  # the robot's size
-    reference: float  # the reference glyph radius
-    radius: Mapping[int, float]  # per glyph
+    origin: np.ndarray
+    rotation: np.ndarray
+    neutral: np.ndarray
+    axis: Mapping[int, np.ndarray]
+    scale: float
+    reference: float
+    radius: Mapping[int, float]
 
     def bones(self, joint: int) -> list[float]:
-        """Distances from glyph ``joint`` to its parent and child glyphs, those under 1 % of the robot ignored."""
+        """Return the distances from a glyph to its parent and child glyphs.
+
+        Distances under 1 % of the robot's size are ignored.
+        """
         ends = (
             *((self.group[joint],) if self.group[joint] else ()),
             *self.children[joint],
@@ -674,19 +704,29 @@ class _Tree:
 
 
 def _tree(model: Model) -> _Tree:
-    """The tree of ``model`` at ``q_neutral``, without sizes yet (``_sizes``)."""
-    njoints, parents = model.njoints, model.parent_joint_ids
+    """Build the tree of a model at `q_neutral`, without its sizes yet.
+
+    `_sizes` adds them.
+    """
+    njoints = model.njoints
+    parents = model.parent_joint_ids
     kind = ("fixed", *(_KINDS.get(type(joint), "other") for joint in model.joints[1:]))
-    anchor, root = [0] * njoints, [0] * njoints
+
+    # The rigid group and the root body of each joint, parents first.
+    anchor = [0] * njoints
+    root = [0] * njoints
     for j in range(1, njoints):
         anchor[j] = j if kind[j] != "fixed" else anchor[parents[j]]
         root[j] = j if parents[j] == 0 else root[parents[j]]
     glyphs = tuple(j for j in range(1, njoints) if kind[j] != "fixed")
     group = {j: anchor[parents[j]] for j in glyphs}
     children = {g: tuple(j for j in glyphs if group[j] == g) for g in (0, *glyphs)}
+
+    # The neutral poses, and the world axis of each revolute or prismatic glyph.
     with torch.no_grad():
         neutral = _numpy(forward_kinematics(model, model.q_neutral).joint_poses)
-    origin, rotation = neutral[:, :3], _matrix(neutral[:, 3:])
+    origin = neutral[:, :3]
+    rotation = _matrix(neutral[:, 3:])
     axis = {
         j: rotation[j] @ np.array(model.joints[j].axis)
         for j in glyphs
@@ -713,23 +753,33 @@ def _tree(model: Model) -> _Tree:
 def _sizes(
     tree: _Tree, recipe: SkeletonRecipe, clouds: Mapping[int, list[_Cloud]]
 ) -> _Tree:
-    """``tree`` with the sizes of ``recipe``.
+    """Return `tree` with the sizes of `recipe`.
 
-    The robot's size is the diagonal of the box of its joint origins; when they span nothing (one moving joint,
-    joints that share a point, a lone floating body) the box also takes in the ``clouds`` and the solid box of each
-    rigid group's inertia, and only a robot with none of those is 1 m. The reference radius is a third of the mean
-    bone, kept between 2 % and 3 % of the size. A joint's radius grows with the mass it carries, as an actuator
-    does: 26 mm times the cube root of the mass of its subtree in kg (a 1 kg forearm 26 mm, a 10 kg leg 56 mm, a
-    50 g finger 10 mm), kept under 1.2 reference radii, so a wrist is smaller than its elbow, a finger than its
-    wrist, a chain narrows towards its tips and mirror sides match; a robot without mass takes the reference. A ball
-    of ``glyphs="ball"`` is at least 0.5 reference radii. A glyph of its kind is at least 0.65 of them and 2.5 rod
-    radii (0.875 of them), so a wrist, an ankle or a knee reads as a motor at the distance of the whole robot;
-    a joint inside a chain that carries grams (a finger of a hand on an arm) is at most twice its mass size instead,
-    and a leaf at least half a reference radius (``_leaf_caps`` caps it by its body). Both times ``size``. A glyph
-    that cannot slide is no thicker than 0.4 of its shortest bone. Every style shares the reference, so a small
-    robot's balls are as small for it as a large robot's.
+    The robot's size is the diagonal of the box of its joint origins. When they span
+    nothing (one moving joint, joints that share a point, a lone floating body), the
+    box also takes in the `clouds` and the solid box of each rigid group's inertia.
+    Only a robot with none of those is 1 m. The reference radius is a third of the
+    mean bone, kept between 2 % and 3 % of the size.
+
+    A joint's radius grows with the mass it carries, as an actuator does: 26 mm times
+    the cube root of the mass of its subtree in kg (a 1 kg forearm 26 mm, a 10 kg leg
+    56 mm, a 50 g finger 10 mm). It is kept under 1.2 reference radii, so a wrist is
+    smaller than its elbow, a finger than its wrist, a chain narrows towards its tips
+    and mirror sides match. A robot without mass takes the reference.
+
+    A ball of `glyphs="ball"` is at least 0.5 reference radii. A glyph of its kind is
+    at least 0.65 of them and 2.5 rod radii (0.875 of them), so a wrist, an ankle or
+    a knee reads as a motor at the distance of the whole robot. A joint inside a
+    chain that carries grams (a finger of a hand on an arm) is at most twice its mass
+    size instead, and a leaf at least half a reference radius (`_leaf_caps` caps it
+    by its body). Both times `size`. A glyph that cannot slide is no thicker than 0.4
+    of its shortest bone. Every style shares the reference, so a small robot's balls
+    are as small for it as a large robot's.
     """
     model, origin, glyphs, group = tree.model, tree.origin, tree.glyphs, tree.group
+
+    # The robot's size, from its joint origins, or also from its clouds and inertia
+    # boxes when the origins span nothing.
     points = [origin[1:] if model.njoints > 1 else origin]
     if np.ptp(points[0], axis=0).max() <= 1e-9:
         for cloud in (cloud for found in clouds.values() for cloud in found):
@@ -743,8 +793,11 @@ def _sizes(
             half = _solid(mass, np.diag(total))
             points.append(np.stack([center - half, center + half]))
     extent = np.concatenate(points)
-    scale = float(np.linalg.norm(np.ptp(extent, axis=0)))
+    widths = np.ptp(extent, axis=0)
+    scale = float(np.linalg.norm(widths))
     scale = scale if scale > 1e-9 else 1.0  # nothing to measure: a unit robot
+
+    # The reference radius, from the bones between glyphs.
     spans = [
         float(np.linalg.norm(origin[j] - origin[group[j]])) for j in glyphs if group[j]
     ]
@@ -756,11 +809,13 @@ def _sizes(
     )
     tree = replace(tree, scale=scale, reference=reference * recipe.size)
     kind = tree.kind
-    carried = _numpy(model.body_inertias)[
-        :, 0
-    ].copy()  # per joint, the mass of its subtree
+
+    # Per joint, the mass of its subtree.
+    carried = _numpy(model.body_inertias)[:, 0].copy()
     for j in range(model.njoints - 1, 0, -1):
         carried[model.parent_joint_ids[j]] += carried[j]
+
+    # Each glyph's radius from the mass it carries, between its floor and its cap.
     radius = {}
     floor = max(_LOW, _ROD * recipe.bones)
     for j in glyphs:
@@ -776,9 +831,8 @@ def _sizes(
             )
         radius[j] = recipe.size * float(np.clip(own, low * reference, 1.2 * reference))
         radius[j] *= _MARKER if kind[j] == "other" else 1.0
-        if kind[j] in ("spherical", "planar", "translation", "other") and tree.bones(
-            j
-        ):  # glyphs that cannot slide
+        # A glyph that cannot slide is capped by its shortest bone.
+        if kind[j] in ("spherical", "planar", "translation", "other") and tree.bones(j):
             radius[j] = min(radius[j], _FIXED_CAP * min(tree.bones(j)))
     return replace(tree, radius=radius)
 
