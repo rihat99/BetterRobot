@@ -1,11 +1,12 @@
-"""The coupling standard (principle 1.3): every line of ``docs/contracts/coupling-standard.md`` checked
-against the library.
+"""The coupling standard (principle 1.3), checked line by line.
 
-Each test but the last two reads the library only and compares it with formulas written here (Rodrigues' rotation,
-the scalar-last quaternion matrix, the Euler factors, finite differences), on one-joint ``ModelBuilder`` models and a
-two-joint arm in float64. The last two read the page: no line of its ``text`` blocks leaves it, and every line it adds
-is frozen in ``tests/contract/coupling_standard_lines.txt`` in the same commit (a run of whitespace counts as one
-space).
+Every line of `docs/contracts/coupling-standard.md` is checked against the library.
+Each test but the last two reads the library only and compares it with formulas
+written here (Rodrigues' rotation, the scalar-last quaternion matrix, the Euler
+factors, finite differences), on one-joint `ModelBuilder` models and a two-joint arm
+in float64. The last two read the page: no line of its `text` blocks leaves it, and
+every line it adds is frozen in `tests/contract/coupling_standard_lines.txt` in the
+same commit (a run of whitespace counts as one space).
 """
 
 from __future__ import annotations
@@ -53,18 +54,18 @@ ANGLE = 0.7
 STEP = 0.4
 Z = (0.0, 0.0, 1.0)
 QUARTER_TURN_Z = (0.0, 0.0, math.sqrt(0.5), math.sqrt(0.5))  # [qx, qy, qz, qw]
-QUATERNION = tuple(
-    value / math.sqrt(1.02) for value in (0.2, -0.4, 0.1, 0.9)
-)  # unit, [qx, qy, qz, qw]
+# A unit quaternion, [qx, qy, qz, qw].
+QUATERNION = tuple(value / math.sqrt(1.02) for value in (0.2, -0.4, 0.1, 0.9))
 ARM_Q = (0.4, -0.7)
 
 
 def _tensor(*values: float) -> torch.Tensor:
+    """Make a float64 tensor of `values`."""
     return torch.tensor(values, dtype=F64)
 
 
 def _rotation(axis: Sequence[float], angle: float) -> torch.Tensor:
-    """Rodrigues: the rotation ``(3, 3)`` by ``angle`` about the unit ``axis``."""
+    """Build the (3, 3) rotation by `angle` about unit `axis`, by Rodrigues."""
     x, y, z = axis
     skew = torch.tensor([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]], dtype=F64)
     return (
@@ -75,7 +76,7 @@ def _rotation(axis: Sequence[float], angle: float) -> torch.Tensor:
 
 
 def _quaternion_matrix(quaternion: Sequence[float]) -> torch.Tensor:
-    """The rotation ``(3, 3)`` of a unit quaternion written ``[x, y, z, w]``."""
+    """Return the (3, 3) rotation of a unit quaternion `[x, y, z, w]`."""
     x, y, z, w = quaternion
     return torch.tensor(
         [
@@ -90,7 +91,11 @@ def _quaternion_matrix(quaternion: Sequence[float]) -> torch.Tensor:
 def _pose(
     translation: Sequence[float], axis: Sequence[float], angle: float
 ) -> torch.Tensor:
-    """``[t, qx, qy, qz, qw] (7,)``: ``translation`` and the rotation by ``angle`` about the unit ``axis``."""
+    """Build the (7,) pose `[t, qx, qy, qz, qw]`.
+
+    Its translation is `translation`, and its rotation turns by `angle` about the unit
+    `axis`.
+    """
     half = 0.5 * angle
     return _tensor(
         *translation, *(math.sin(half) * value for value in axis), math.cos(half)
@@ -98,7 +103,10 @@ def _pose(
 
 
 def _one_joint(kind: JointModel) -> Model:
-    """A body on one joint of ``kind`` under the universe: joint 1, placed at the identity."""
+    """Build a body on one joint of `kind` under the universe.
+
+    The joint is joint 1, placed at the identity.
+    """
     builder = ModelBuilder("one_joint")
     builder.add_body("link", mass=1.0)
     builder.add_joint("joint", kind=kind, parent="world", child="link")
@@ -106,8 +114,11 @@ def _one_joint(kind: JointModel) -> Model:
 
 
 def _arm(*, root_joint: JointModel | None = None) -> Model:
-    """A base, a shoulder about z and an elbow about y, and a frame ``tip`` on the forearm; no placement is the
-    identity, so the world, local and local-world-aligned Jacobians all differ."""
+    """Build a two-joint arm with a frame `tip` on the forearm.
+
+    The arm has a base, a shoulder about z and an elbow about y. No placement is the
+    identity, so the world, local and local-world-aligned Jacobians all differ.
+    """
     builder = ModelBuilder("arm")
     builder.add_body("base")
     builder.add_body(
@@ -122,7 +133,9 @@ def _arm(*, root_joint: JointModel | None = None) -> Model:
         com=_tensor(0.1, 0.02, 0.0),
         inertia=0.005 * torch.eye(3, dtype=F64),
     )
-    shoulder, elbow = JointRevolute(axis=Z), JointRevolute(axis=(0.0, 1.0, 0.0))
+
+    shoulder = JointRevolute(axis=Z)
+    elbow = JointRevolute(axis=(0.0, 1.0, 0.0))
     builder.add_joint(
         "shoulder",
         kind=shoulder,
@@ -137,14 +150,20 @@ def _arm(*, root_joint: JointModel | None = None) -> Model:
         child="fore",
         origin=_pose((0.4, 0, 0), (0, 0, 1), -0.2),
     )
+
     builder.add_frame(
         "tip", parent="fore", placement=_pose((0.3, 0.05, 0.1), (0, 1, 0), 0.5)
     )
+
     return build_model(builder.finalize(), root_joint=root_joint, dtype=F64)
 
 
 def _layouts() -> list:
-    """``(kind, q, nv, rotation, translation)``: the child placement that ``q`` gives, from the page's layout."""
+    """List the q layout case of every joint kind.
+
+    Each case is `(kind, q, nv, rotation, translation)`: the child placement that `q`
+    gives, from the page's layout.
+    """
     rotation, identity, zero = (
         _rotation(AXIS, ANGLE),
         torch.eye(3, dtype=F64),
