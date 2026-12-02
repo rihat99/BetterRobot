@@ -1,4 +1,8 @@
-"""``optim``: linearization against autograd and finite differences, cache, bounds, masks, solvers."""
+"""Tests of `optim` problems and solvers.
+
+They check the linearization against autograd and finite differences, the cache,
+bounds, masks and solvers.
+"""
 
 import ast
 import functools
@@ -12,7 +16,11 @@ from better_robot import exceptions, optim
 
 
 def _toy_problem(kernel=None, with_scalar=False):
-    """Two variables, one cached value shared by two residual terms; ``calls`` counts cache evaluations."""
+    """Build two variables with one cached value shared by two residual terms.
+
+    Returns:
+        The problem and `calls`, which counts cache evaluations.
+    """
     generator = torch.Generator().manual_seed(0)
     a = torch.randn(4, 3, generator=generator, dtype=torch.float64)
     b = torch.randn(4, 2, generator=generator, dtype=torch.float64)
@@ -48,9 +56,8 @@ def test_linearize_gradient_matches_autograd_of_loss(kernel, with_scalar):
     total = problem.loss(x)
     torch.testing.assert_close(loss, total.detach())
     grads = torch.autograd.grad(total.sum(), list(x.values()))
-    torch.testing.assert_close(
-        normal.g, torch.cat([g.flatten(1) for g in grads], dim=1), atol=1e-10, rtol=0.0
-    )
+    gradient = torch.cat([g.flatten(1) for g in grads], dim=1)
+    torch.testing.assert_close(normal.g, gradient, atol=1e-10, rtol=0.0)
 
 
 def test_linearize_hessian_matches_finite_difference_jacobian():
@@ -61,7 +68,8 @@ def test_linearize_hessian_matches_finite_difference_jacobian():
         out = problem.residuals(x)
         return torch.cat([out["fit"] * 2.0**0.5, out["small"]], dim=-1)
 
-    eps, columns = 1e-6, []
+    eps = 1e-6
+    columns = []
     for index in range(problem.tangent_dim):
         delta = torch.zeros(4, problem.tangent_dim, dtype=torch.float64)
         delta[:, index] = eps
@@ -105,11 +113,9 @@ def test_same_problem_under_adam_gauss_newton_and_lm_with_active_bound():
 
     lm = optim.solve(problem, optim.LevenbergMarquardt(), iterations=50)
     gn = optim.solve(problem, optim.GaussNewton(), iterations=50)
-    adam = optim.solve(
-        problem,
-        optim.TorchOptim(lambda params: torch.optim.Adam(params, lr=0.05)),
-        iterations=3000,
-    )
+    adam_solver = optim.TorchOptim(lambda params: torch.optim.Adam(params, lr=0.05))
+    adam = optim.solve(problem, adam_solver, iterations=3000)
+
     assert bool(lm.done.all())
     assert float(lm.x["x"][:, 0].max()) <= 0.05
     torch.testing.assert_close(gn.x["x"], lm.x["x"], atol=1e-8, rtol=0.0)
@@ -117,13 +123,17 @@ def test_same_problem_under_adam_gauss_newton_and_lm_with_active_bound():
 
 
 def test_a_step_box_with_one_side_clamps_that_side():
-    """``Normal(..., upper=)`` without ``lower=`` ignored its bound, and ``lower=`` alone raised a TypeError."""
-    identity, g = (
-        torch.eye(2, dtype=torch.float64)[None],
-        torch.tensor([[-4.0, 4.0]], dtype=torch.float64),
-    )
+    """A step box with one side clamps the step on that side only.
+
+    `Normal(..., upper=)` without `lower=` ignored its bound, and `lower=` alone raised
+    a TypeError.
+    """
+    identity = torch.eye(2, dtype=torch.float64)[None]
+    g = torch.tensor([[-4.0, 4.0]], dtype=torch.float64)
     one = torch.ones(1, 2, dtype=torch.float64)
-    # Oracle: the step of an identity H is -g (to the 1e-9 damping floor), clamped on the given side only.
+
+    # Oracle: the step of an identity H is -g (to the 1e-9 damping floor), clamped on
+    # the given side only.
     upper_only = optim.Normal(identity, g, upper=one).solve()
     lower_only = optim.Normal(identity, g, lower=-one).solve()
     torch.testing.assert_close(
@@ -141,8 +151,12 @@ def test_unknown_read_fails_at_registration():
 
 
 def test_a_keyword_that_partial_binds_is_no_read():
-    """A term's reads are passed by position: a keyword ``functools.partial`` binds after them keeps its value, and
-    one it binds before them leaves keyword-only parameters no call can fill, refused at registration."""
+    """A keyword that functools.partial binds is no read, and stays bound.
+
+    A term's reads are passed by position. A keyword that `functools.partial` binds
+    after them keeps its value. One it binds before them leaves keyword-only
+    parameters no call can fill, which registration refuses.
+    """
 
     def scaled(x, target, scale):
         return scale * (x - target)
@@ -155,14 +169,15 @@ def test_a_keyword_that_partial_binds_is_no_read():
     assert problem.terms["fit"].reads == ("x", "target")
     # Oracle: 2 · (0 - 1) by hand.
     torch.testing.assert_close(problem.residuals()["fit"], torch.full((2, 3), -2.0))
+
     with pytest.raises(
         exceptions.ArgumentError, match=r"keyword-only parameters \['x', 'target'\]"
     ):
         problem.residual("first", functools.partial(scale_first, scale=2.0))
+
     # A bound keyword stays bound when an entry has its name: 2 · (0 - 3) by hand.
-    problem.residual(
-        "bound", functools.partial(scaled, target=torch.full((2, 3), 3.0), scale=2.0)
-    )
+    bound_target = functools.partial(scaled, target=torch.full((2, 3), 3.0), scale=2.0)
+    problem.residual("bound", bound_target)
     assert problem.terms["bound"].reads == ("x",)
     torch.testing.assert_close(problem.residuals()["bound"], torch.full((2, 3), -6.0))
 
@@ -196,12 +211,17 @@ def _wrapped_scaled(*args, **kwargs):
     ids=["function", "wraps", "callable", "method", "lambda"],
 )
 def test_a_keyword_only_default_named_like_an_entry_is_refused(fn):
-    """A term gets its reads by position, so ``f(x, *, scale=1.0)`` never reads an entry named ``scale``: registration
-    refuses it while ``scale`` is a variable, data entry or cached value, and so do ``cached`` and ``with_(data=)``
-    when they add that name later. It silently computed with ``scale=1.0`` (``-1`` here for ``-5``)."""
+    """A keyword-only default named like an entry is refused at registration.
+
+    A term gets its reads by position, so `f(x, *, scale=1.0)` never reads an entry
+    named `scale`. Registration refuses it while `scale` is a variable, data entry or
+    cached value, and so do `cached` and `with_(data=)` when they add that name
+    later. It silently computed with `scale=1.0` (`-1` here for `-5`).
+    """
     data = {"target": torch.ones(2, 3), "scale": torch.full((2, 3), 5.0)}
     problem = optim.Problem({"x": torch.zeros(2, 3)}, data=data)
     fix = "make the parameter positional to read it, or bind it with functools.partial"
+
     with pytest.raises(
         exceptions.ArgumentError, match=r"\['scale'\].*make them positional"
     ):
@@ -213,12 +233,12 @@ def test_a_keyword_only_default_named_like_an_entry_is_refused(fn):
     with pytest.raises(exceptions.ArgumentError, match=r"\['x'\]"):
         problem.residual("variable", lambda target, *, x=None: x - target)
 
-    # A name the problem does not know keeps its default; adding that name later is refused.
+    # A name the problem does not know keeps its default, and adding that name later is
+    # refused.
     problem = optim.Problem({"x": torch.zeros(2, 3)}, data={"target": torch.ones(2, 3)})
     problem.residual("term", fn)
-    torch.testing.assert_close(
-        problem.residuals()["term"], torch.full((2, 3), -1.0)
-    )  # 1 · (0 - 1) by hand
+    # 1 · (0 - 1) by hand.
+    torch.testing.assert_close(problem.residuals()["term"], torch.full((2, 3), -1.0))
     with pytest.raises(
         exceptions.ArgumentError,
         match=f"'scale' would never be read by residual term 'term'.*{fix}",
@@ -234,6 +254,8 @@ def test_time_local_terms_match_row_by_row_autodiff():
     scale = torch.randn(2, 4, generator=generator, dtype=torch.float64)
     problem = optim.Problem({"path": path, "scale": scale}, time=("path",))
     problem.cached(lambda path: path.sin(), name="warped")
+
+    # Time-local terms of windows 1, 3 and 2, one with its own Jacobian.
     problem.residual(
         "per_knot", lambda warped, path: warped * path.roll(1, -1), window=1
     )
@@ -258,6 +280,8 @@ def test_time_local_terms_match_row_by_row_autodiff():
         window=2,
     )
     problem.residual("velocity", velocity)
+
+    # Terms that also read `scale`, a variable without a time axis.
     problem.residual(
         "coupled", lambda path, scale: path.sum(1) * scale[:, :3] + scale[:, 3:]
     )
@@ -266,6 +290,7 @@ def test_time_local_terms_match_row_by_row_autodiff():
         lambda path, scale: (path[:, 1:] - path[:, :-1]) * scale[:, None, :3].exp(),
         window=2,
     )
+
     errors = optim.check_jacobian(problem)
     assert set(errors) == {"per_knot", "accel", "velocity", "scaled"}
     assert max(errors.values()) < 1e-10, errors
@@ -291,6 +316,7 @@ def test_block_tridiagonal_path_equals_dense(knots):
                 )
             },
         )
+
         problem.residual(
             "anchor", lambda path, anchor: (path - anchor).sin(), window=1, weight=0.3
         )
@@ -310,7 +336,8 @@ def test_block_tridiagonal_path_equals_dense(knots):
         problem.residual("effort", lambda force: force, window=1, weight=0.1)
         return problem
 
-    banded, dense = build(False), build(True)
+    banded = build(False)
+    dense = build(True)
     normal_b, loss_b = banded.linearize()
     normal_d, loss_d = dense.linearize()
     assert isinstance(normal_b, optim.BandedNormal) and isinstance(
@@ -318,6 +345,7 @@ def test_block_tridiagonal_path_equals_dense(knots):
     )
     torch.testing.assert_close(loss_b, loss_d)
     torch.testing.assert_close(normal_b.dense(), normal_d.H, atol=1e-12, rtol=0.0)
+
     damping = torch.tensor([0.0, 1e-3, 1.0], dtype=torch.float64)
     delta = normal_d.solve(damping)
     torch.testing.assert_close(normal_b.solve(damping), delta, atol=1e-9, rtol=0.0)
@@ -349,7 +377,8 @@ def test_shared_variables_border_the_band_and_equal_dense(knots):
     anchor = torch.randn(3, knots, 2, generator=generator, dtype=torch.float64)
 
     def build(dense):
-        # "shape" sits between the time variables on purpose: column order must not matter.
+        # "shape" sits between the time variables on purpose: column order must not
+        # matter.
         problem = optim.Problem(
             {"path": path, "shape": shape, "force": path[..., :1].clone()},
             data={"anchor": anchor},
@@ -362,6 +391,7 @@ def test_shared_variables_border_the_band_and_equal_dense(knots):
                 )
             },
         )
+
         problem.cached(
             lambda path, shape: path * shape[:, None, :2].exp(), name="scaled"
         )
@@ -376,6 +406,8 @@ def test_shared_variables_border_the_band_and_equal_dense(knots):
             lambda path: path[:, 2:] - 2 * path[:, 1:-1] + path[:, :-2],
             window=3,
         )
+
+        # A term with its own Jacobian that reads the shared variable.
         push = optim.TermFn(
             fn=lambda path, force, shape: (
                 (path[:, 1:] - path[:, :-1]).sum(-1, keepdim=True)
@@ -404,8 +436,10 @@ def test_shared_variables_border_the_band_and_equal_dense(knots):
         problem.residual("shape_prior", lambda shape: shape, weight=0.05)
         return problem
 
-    arrow, dense = build(False), build(True)
+    arrow = build(False)
+    dense = build(True)
     assert max(optim.check_jacobian(arrow).values()) < 1e-10
+
     normal_a, loss_a = arrow.linearize()
     normal_d, loss_d = dense.linearize()
     assert isinstance(normal_a, optim.ArrowNormal) and isinstance(
@@ -414,6 +448,7 @@ def test_shared_variables_border_the_band_and_equal_dense(knots):
     torch.testing.assert_close(loss_a, loss_d)
     torch.testing.assert_close(normal_a.g, normal_d.g, atol=1e-12, rtol=0.0)
     torch.testing.assert_close(normal_a.dense(), normal_d.H, atol=1e-12, rtol=0.0)
+
     damping = torch.tensor([0.0, 1e-3, 1.0], dtype=torch.float64)
     delta = normal_d.solve(damping)
     torch.testing.assert_close(normal_a.solve(damping), delta, atol=1e-9, rtol=0.0)
@@ -440,7 +475,10 @@ def test_shared_variables_border_the_band_and_equal_dense(knots):
 
 
 def _curve_problem(goal):
-    """Fit ``x`` so that a smooth nonlinear map of it matches ``goal``; the upper bound is active for some rows."""
+    """Build a problem that fits a smooth nonlinear map of `x` to `goal`.
+
+    The upper bound is active for some rows.
+    """
     problem = optim.Problem(
         {"x": torch.zeros(goal.shape[0], 3, dtype=goal.dtype)},
         data={"goal": goal},
@@ -451,6 +489,7 @@ def _curve_problem(goal):
             )
         },
     )
+
     problem.residual(
         "fit",
         lambda x, goal: (
@@ -462,23 +501,21 @@ def _curve_problem(goal):
 
 
 def test_batched_lbfgs_matches_lm():
-    goal = torch.randn(
-        6, 4, generator=torch.Generator().manual_seed(5), dtype=torch.float64
-    )
+    generator = torch.Generator().manual_seed(5)
+    goal = torch.randn(6, 4, generator=generator, dtype=torch.float64)
     problem = _curve_problem(goal)
     lm = optim.solve(problem, optim.LevenbergMarquardt(), iterations=100)
     lbfgs = optim.solve(problem, optim.LBFGS(), iterations=300)
+
     torch.testing.assert_close(lbfgs.loss, lm.loss, atol=1e-9, rtol=0.0)
     torch.testing.assert_close(lbfgs.x["x"], lm.x["x"], atol=1e-4, rtol=0.0)
 
 
 def test_solve_layer_gradient_matches_finite_differences():
-    goal = 0.5 * torch.randn(
-        4, 3, generator=torch.Generator().manual_seed(6), dtype=torch.float64
-    )
-    goal[:, 2] = goal[:, 2].clamp(
-        max=0.1
-    )  # rows 1-3 stay clear of the upper bound of 0.3
+    goal_generator = torch.Generator().manual_seed(6)
+    goal = 0.5 * torch.randn(4, 3, generator=goal_generator, dtype=torch.float64)
+    # Rows 1-3 stay clear of the upper bound of 0.3.
+    goal[:, 2] = goal[:, 2].clamp(max=0.1)
     goal[0, 2] = 2.0  # pushes x[0, 2] onto that bound
 
     def solution(value):
@@ -492,18 +529,19 @@ def test_solve_layer_gradient_matches_finite_differences():
                 )
             },
         )
-        problem.residual("fit", lambda x, goal: x + 0.2 * x.roll(1, -1) ** 2 - goal)
-        return optim.solve_layer(problem, optim.LevenbergMarquardt(), iterations=200).x[
-            "x"
-        ]
 
-    weights = torch.randn(
-        4, 3, generator=torch.Generator().manual_seed(7), dtype=torch.float64
-    )
+        problem.residual("fit", lambda x, goal: x + 0.2 * x.roll(1, -1) ** 2 - goal)
+        result = optim.solve_layer(problem, optim.LevenbergMarquardt(), iterations=200)
+        return result.x["x"]
+
+    weight_generator = torch.Generator().manual_seed(7)
+    weights = torch.randn(4, 3, generator=weight_generator, dtype=torch.float64)
     attached = goal.clone().requires_grad_(True)
     out = solution(attached)
     assert out[0, 2].item() == pytest.approx(0.3)
     (analytic,) = torch.autograd.grad((out * weights).sum(), attached)
+
+    # Central differences of the weighted solution, one goal entry at a time.
     numeric = torch.zeros_like(goal)
     for index in range(goal.numel()):
         step = torch.zeros(goal.numel(), dtype=torch.float64)
@@ -512,7 +550,9 @@ def test_solve_layer_gradient_matches_finite_differences():
         numeric.view(-1)[index] = (
             (solution(goal + step) - solution(goal - step)) * weights
         ).sum() / 2e-6
-    # Rows 1-3 are solved exactly (zero residual), so the implicit gradient is exact there.
+
+    # Rows 1-3 are solved exactly (zero residual), so the implicit gradient is exact
+    # there.
     torch.testing.assert_close(analytic[1:], numeric[1:], atol=1e-5, rtol=0.0)
     # Row 0 sits on its bound: the clamped coordinate does not react to its own target.
     (bound_sensitivity,) = torch.autograd.grad(solution(attached)[0, 2], attached)
@@ -531,22 +571,25 @@ def test_solve_layer_passes_gradcheck_wrt_data_given_at_construction_or_by_with(
         problem.residual("fit", lambda x, goal: x + 0.2 * x.roll(1, -1) ** 2 - goal)
         if through_with:
             problem = problem.with_(data={"goal": goal})
-        return optim.solve_layer(problem, optim.LevenbergMarquardt(), iterations=200).x[
-            "x"
-        ]
+        result = optim.solve_layer(problem, optim.LevenbergMarquardt(), iterations=200)
+        return result.x["x"]
 
-    # Zero residual at the optimum and no bound active: the implicit derivative is exact.
-    goal = 0.3 * torch.randn(
-        4, 3, generator=torch.Generator().manual_seed(6), dtype=torch.float64
-    )
+    # Zero residual at the optimum and no bound active: the implicit derivative is
+    # exact.
+    generator = torch.Generator().manual_seed(6)
+    goal = 0.3 * torch.randn(4, 3, generator=generator, dtype=torch.float64)
     assert torch.autograd.gradcheck(
         solution, (goal.requires_grad_(True),), eps=1e-6, atol=1e-6, rtol=1e-4
     )
 
 
 def test_problem_is_immutable():
-    """Registration only adds names to the problem it is called on; every field of a registered term is fixed; changes
-    go through ``with_``, which returns a new, sealed problem and leaves its parent as it was."""
+    """Registration only adds names, a term is fixed, and `with_` seals a copy.
+
+    Registration only adds names to the problem it is called on. Every field of a
+    registered term is fixed. Changes go through `with_`, which returns a new, sealed
+    problem and leaves its parent as it was.
+    """
     target = torch.ones(2, 3)
     problem = optim.Problem(
         {"x": torch.zeros(2, 3)},
@@ -554,6 +597,7 @@ def test_problem_is_immutable():
         bounds={"x": (-target, target)},
     )
     problem.residual("fit", lambda x, target: x - target)
+
     for mapping in (
         problem.variables,
         problem.data,
@@ -564,13 +608,17 @@ def test_problem_is_immutable():
     ):
         with pytest.raises(TypeError):
             mapping["x"] = target
-    for field in "variables data manifolds bounds time dense terms weights free tangent_dim".split():
+    for field in (
+        "variables data manifolds bounds time dense terms weights free tangent_dim"
+    ).split():
         with pytest.raises(AttributeError):
             setattr(problem, field, None)
     with pytest.raises(AttributeError):
         problem.terms["fit"].weight = 3.0
     with pytest.raises(AttributeError):
-        problem.foo = 1  # __slots__: no attribute beyond the fields
+        # __slots__: no attribute beyond the fields.
+        problem.foo = 1
+
     for kernel, field in (
         (optim.Huber(delta=0.1), "delta"),
         (optim.Cauchy(c=1.0), "c"),
@@ -578,13 +626,14 @@ def test_problem_is_immutable():
         (optim.GemanMcClure(c=1.0), "c"),
     ):
         with pytest.raises(AttributeError):
-            setattr(
-                kernel, field, 100.0
-            )  # a kernel held by a term cannot change under it
+            # A kernel held by a term cannot change under it.
+            setattr(kernel, field, 100.0)
+
     with pytest.raises(exceptions.ArgumentError, match="already exists"):
         problem.residual("fit", lambda x: x)  # registration only adds names
     with pytest.raises(exceptions.ArgumentError, match="already used"):
         problem.with_(data={"x": target})
+
     moved = problem.with_(
         data={"target": 2 * target, "offset": target},
         weights={"fit": 2.0},
@@ -600,6 +649,7 @@ def test_problem_is_immutable():
             match="sealed; register every term on the problem before",
         ):
             register()
+
     assert moved is not problem and moved.data["target"] is not target
     assert (
         problem.data["target"] is target
@@ -608,9 +658,9 @@ def test_problem_is_immutable():
     )
     assert list(problem.data) == ["target"] and list(problem.terms) == ["fit"]
     assert list(moved.terms) == ["fit"] and moved.weights["fit"] == 2.0
-    problem.residual(
-        "late", lambda x: x
-    )  # the parent still takes new names; the derived problem does not see them
+
+    # The parent still takes new names, and the derived problem does not see them.
+    problem.residual("late", lambda x: x)
     assert list(problem.terms) == ["fit", "late"] and list(moved.terms) == ["fit"]
 
 
@@ -624,7 +674,7 @@ def test_problem_is_immutable():
     ],
 )
 def test_callbacks_cannot_register_on_the_views_run_hands_them(solver):
-    """A phase callback receives a sealed view, so it cannot change the solve it runs in."""
+    """A phase callback receives a sealed view, so it cannot change its solve."""
     problem = optim.Problem({"x": torch.zeros(2, 3)}, data={"target": torch.ones(2, 3)})
     problem.residual("fit", lambda x, target: x - target)
 
@@ -659,22 +709,35 @@ def test_a_weight_that_does_not_fit_its_residual_raises_naming_the_term():
 
 
 def test_a_negative_number_as_a_residual_weight_is_refused():
-    """``½ · weight · Σ r²`` with ``weight=-1`` took the residual times ``(-1) ** 0.5`` and returned a complex loss."""
+    """A residual weight below 0 is refused, and a scalar weight is not.
+
+    `½ · weight · Σ r²` with `weight=-1` took the residual times `(-1) ** 0.5` and
+    returned a complex loss.
+    """
     problem = optim.Problem({"x": torch.ones(1, 1, dtype=torch.float64)})
     with pytest.raises(exceptions.ArgumentError, match="weight must be at least 0"):
         problem.residual("fit", lambda x: x, weight=-1.0)
     problem.residual("fit", lambda x: x)
     with pytest.raises(exceptions.ArgumentError, match="weight must be at least 0"):
         problem.with_(weights={"fit": -1.0})
-    problem.scalar(
-        "reward", lambda x: x.sum(-1), weight=-1.0
-    )  # a scalar term is any loss: its sign is the caller's
+
+    # A scalar term is any loss: its sign is the caller's.
+    problem.scalar("reward", lambda x: x.sum(-1), weight=-1.0)
     assert problem.loss().dtype == torch.float64
 
 
 def _scaled_targets(layout: str, t: torch.Tensor) -> tuple[optim.Problem, str]:
-    """``t · x = 1`` per entry of ``t: (B, 2)`` on each layout of the normal equations; the arrow ones add an offset
-    shared by the knots, ``"schur"`` with ``t`` in the offset's own term, so only the shared block reads it."""
+    """Build `t · x = 1` per entry of `t` on one normal-equation layout.
+
+    The arrow layouts add an offset shared by the knots. "schur" puts `t` in the
+    offset's own term, so only the shared block reads it.
+
+    Args:
+        t: (B, 2) targets.
+
+    Returns:
+        The problem and the name of the variable that holds `x`.
+    """
     batch = t.shape[0]
     if layout == "dense":
         problem = optim.Problem(
@@ -682,10 +745,12 @@ def _scaled_targets(layout: str, t: torch.Tensor) -> tuple[optim.Problem, str]:
         )
         problem.residual("fit", lambda x, t: t * x - 1.0)
         return problem, "x"
+
     variables = {"path": torch.ones(batch, 3, 2, dtype=torch.float64)}
     if layout != "banded":
         variables["offset"] = torch.zeros(batch, 2, dtype=torch.float64)
     problem = optim.Problem(variables, data={"t": t}, time=("path",))
+
     if layout == "banded":
         problem.residual("fit", lambda path, t: t[:, None] * path - 1.0, window=1)
     elif layout == "arrow":
@@ -710,16 +775,22 @@ def _scaled_targets(layout: str, t: torch.Tensor) -> tuple[optim.Problem, str]:
 def test_solve_layer_gives_a_problem_whose_factorization_fails_no_nan_gradient(
     layout, factor
 ):
-    """Problem 0 reads a NaN, so its normal equations cannot be factored, and the loss reads problem 1 only. The
-    zero gradient of its rejected step went back through the NaN factor and came out NaN at every entry of its data
-    (on the arrow layout the shared-column check raised first). The NaN entry itself stays NaN: the caller's term
-    multiplies it by that zero.
+    """A problem whose factorization fails sends no NaN into the gradient.
 
-    Oracle, by hand: dense ``t x = 1`` gives ``x = 1/t`` and the loss ``Σ 1/t``; banded and arrow hold three knots at
-    ``1/t`` (the anchor keeps the offset at 0); schur has ``offset = 0.5/t`` and three knots at ``1 - 0.5/t``. So the
-    gradient of problem 1 is ``factor / t²``. ``damping=0`` leaves only the solve's floor (1e-9 of the unit diagonal),
-    which the Schur complement amplifies to about 2e-7 of the gradient; rtol 1e-6, float64. Problem 0 leaks nothing
-    into problem 1: its gradient equals that of problem 1 solved alone, atol 1e-12."""
+    Problem 0 reads a NaN, so its normal equations cannot be factored, and the loss
+    reads problem 1 only. The zero gradient of its rejected step went back through
+    the NaN factor and came out NaN at every entry of its data (on the arrow layout
+    the shared-column check raised first). The NaN entry itself stays NaN: the
+    caller's term multiplies it by that zero.
+
+    Oracle, by hand: dense `t x = 1` gives `x = 1/t` and the loss `Σ 1/t`. Banded
+    and arrow hold three knots at `1/t` (the anchor keeps the offset at 0). Schur has
+    `offset = 0.5/t` and three knots at `1 - 0.5/t`. So the gradient of problem 1 is
+    `factor / t²`. `damping=0` leaves only the solve's floor (1e-9 of the unit
+    diagonal), which the Schur complement amplifies to about 2e-7 of the gradient:
+    rtol 1e-6, float64. Problem 0 leaks nothing into problem 1: its gradient equals
+    that of problem 1 solved alone, atol 1e-12.
+    """
     t = torch.tensor(
         [[float("nan"), 0.5], [0.3, -0.2]], dtype=torch.float64, requires_grad=True
     )
@@ -732,6 +803,8 @@ def test_solve_layer_gives_a_problem_whose_factorization_fails_no_nan_gradient(
     torch.testing.assert_close(
         grad[1], factor / t[1].detach() ** 2, rtol=1e-6, atol=0.0
     )
+
+    # Problem 1 solved alone.
     alone = t[1:].detach().clone().requires_grad_(True)
     problem, _ = _scaled_targets(layout, alone)
     layer = optim.solve_layer(
@@ -759,7 +832,8 @@ def test_phase_hooks_scheduler_and_per_knot_free_mask():
         time=("path",),
     )
     problem.residual("fit", lambda path, goal: path - goal, window=1)
-    rates, seen = [], []
+    rates = []
+    seen = []
 
     def retarget(view, x):
         return x, {"goal": view.data["goal"] * 2.0}
@@ -770,6 +844,9 @@ def test_phase_hooks_scheduler_and_per_knot_free_mask():
             o, milestones=[2], gamma=0.1
         ),
     )
+
+    # Adam on coordinates 0 and 2 of each knot with a scheduled rate, then LM towards
+    # a retargeted goal.
     free = {"path": torch.tensor([True, False, True])}
     phases = [
         optim.Phase(
@@ -790,6 +867,7 @@ def test_phase_hooks_scheduler_and_per_knot_free_mask():
         ),
     ]
     result = optim.run(problem, phases)
+
     assert rates == pytest.approx([0.1, 0.01, 0.01, 0.01])
     assert seen and seen[-1].shape == (2,)
     torch.testing.assert_close(result.x["path"][..., 1], path[..., 1])
@@ -808,6 +886,7 @@ def test_augmented_lagrangian_reaches_the_constrained_optimum():
     problem.residual("total", lambda x: x.sum(-1, keepdim=True) - 1.0)
     cap = optim.TermFn(fn=lambda x: x[:, :1] - 0.2, reads=("x",))
     problem.residual("cap", cap)
+
     result = optim.solve_constrained(
         problem,
         optim.LevenbergMarquardt(),
@@ -816,7 +895,9 @@ def test_augmented_lagrangian_reaches_the_constrained_optimum():
         outer=20,
         tolerance=1e-9,
     )
-    # Row 0: the cap is active (x0 = 0.2, the rest shares 0.8). Row 1: only the sum constraint acts.
+
+    # Row 0: the cap is active (x0 = 0.2, the rest shares 0.8). Row 1: only the sum
+    # constraint acts.
     expected = torch.tensor([[0.2, 0.55, 0.25], [-0.2, 0.5, 0.7]], dtype=torch.float64)
     torch.testing.assert_close(result.x["x"], expected, atol=1e-7, rtol=0.0)
     assert bool(result.done.all()) and result.history["violation"].shape[1] == 2
@@ -827,8 +908,11 @@ def test_augmented_lagrangian_reaches_the_constrained_optimum():
 
 
 def test_augmented_lagrangian_holds_terms_that_return_value_and_info():
-    """Constraint terms that return ``(value, info)``, as any term may: the shifted term added its shift to the tuple
-    and raised ``TypeError``."""
+    """Constraint terms that return `(value, info)` reach the optimum.
+
+    Any term may return such a pair. The shifted term added its shift to the tuple
+    and raised `TypeError`.
+    """
     a = torch.tensor([[0.9, 0.5, 0.2]], dtype=torch.float64)
     problem = optim.Problem(
         {"x": torch.zeros(1, 3, dtype=torch.float64)}, data={"a": a}
@@ -836,6 +920,7 @@ def test_augmented_lagrangian_holds_terms_that_return_value_and_info():
     problem.residual("fit", lambda x, a: x - a)
     problem.residual("total", lambda x: (x.sum(-1, keepdim=True) - 1.0, {"rows": 1}))
     problem.residual("cap", lambda x: (x[:, :1] - 0.2, {"rows": 1}))
+
     result = optim.solve_constrained(
         problem,
         optim.LevenbergMarquardt(),
@@ -844,7 +929,9 @@ def test_augmented_lagrangian_holds_terms_that_return_value_and_info():
         outer=20,
         tolerance=1e-9,
     )
-    # The cap is active (x0 = 0.2) and the other two share the remaining 0.8 equally above their targets.
+
+    # The cap is active (x0 = 0.2), and the other two share the remaining 0.8 equally
+    # above their targets.
     torch.testing.assert_close(
         result.x["x"],
         torch.tensor([[0.2, 0.55, 0.25]], dtype=torch.float64),
@@ -854,10 +941,15 @@ def test_augmented_lagrangian_holds_terms_that_return_value_and_info():
 
 
 def test_shared_columns_through_a_backward_without_grad_fail_at_registration():
-    """The columns of a variable without a time axis come from a derivative of a backward pass, from which a backward
-    that autograd cannot differentiate drops out without an error: here all of them, so the whole camera block of ``H``
-    would be missing and LM would stop at the start. Registration refuses the term; a differentiable backward, or one
-    only on the path from the time variable, registers and matches plain autodiff (``check_jacobian``)."""
+    """A backward without grad on a shared column is refused at registration.
+
+    The columns of a variable without a time axis come from a derivative of a
+    backward pass, from which a backward that autograd cannot differentiate drops out
+    without an error. Here all of them drop out, so the whole camera block of `H`
+    would be missing and LM would stop at the start. Registration refuses the term. A
+    differentiable backward, or one only on the path from the time variable,
+    registers and matches plain autodiff (`check_jacobian`).
+    """
 
     class Once(torch.autograd.Function):
         @staticmethod
@@ -908,6 +1000,7 @@ def test_shared_columns_through_a_backward_without_grad_fail_at_registration():
             match=rf"residual 'view': the backward of \['{name}'\] .*\['cam'\]",
         ):
             problem(broken)
+
     for valid in (
         problem(torch.sin),
         problem(Twice.apply),
@@ -917,9 +1010,13 @@ def test_shared_columns_through_a_backward_without_grad_fail_at_registration():
 
 
 def test_a_gradient_without_grad_for_an_input_off_the_variables_path_passes_registration():
-    """Autograd discards the gradient a backward returns for an input off the path from the variables (a constant, or
-    data that requires grad), so one computed without grad drops nothing from the Jacobian; registration refused the
-    term. Oracle: row-by-row autodiff (``check_jacobian``)."""
+    """An off-path input's gradient computed without grad passes registration.
+
+    Autograd discards the gradient a backward returns for an input off the path from
+    the variables (a constant, or data that requires grad). So one computed without
+    grad drops nothing from the Jacobian, but registration refused the term. Oracle:
+    row-by-row autodiff (`check_jacobian`).
+    """
 
     class Scaled(torch.autograd.Function):
         @staticmethod
@@ -943,18 +1040,19 @@ def test_a_gradient_without_grad_for_an_input_off_the_variables_path_passes_regi
             {"path": path, "cam": torch.full((1, 3), 0.4, dtype=torch.float64)},
             time=("path",),
         )
-        problem.residual(
-            "view",
-            view(torch.tensor(2.0, dtype=torch.float64, requires_grad=requires_grad)),
-            window=1,
-        )
+        multiplier = torch.tensor(2.0, dtype=torch.float64, requires_grad=requires_grad)
+        problem.residual("view", view(multiplier), window=1)
         assert optim.check_jacobian(problem)["view"] < 1e-12
 
 
 def test_a_partly_dropped_shared_column_fails_at_registration_whatever_the_values():
-    """Half of the offset path through a backward that runs without grad: the offset block of ``H`` would be a quarter
-    of its size. Registration refuses the term at the start, at a converged optimum and with a NaN in one batch
-    element (the check reads the graph, not values), and the valid term registers at all three."""
+    """A partly dropped shared column is refused whatever the values.
+
+    Half of the offset path runs through a backward that runs without grad, so the
+    offset block of `H` would be a quarter of its size. Registration refuses the term
+    at the start, at a converged optimum and with a NaN in one batch element (the
+    check reads the graph, not values), and the valid term registers at all three.
+    """
 
     class Once(torch.autograd.Function):
         @staticmethod
@@ -966,9 +1064,8 @@ def test_a_partly_dropped_shared_column_fails_at_registration_whatever_the_value
             with torch.no_grad():
                 return grad.clone()
 
-    goal = 0.3 * torch.randn(
-        2, 6, 2, generator=torch.Generator().manual_seed(0), dtype=torch.float64
-    )
+    generator = torch.Generator().manual_seed(0)
+    goal = 0.3 * torch.randn(2, 6, 2, generator=generator, dtype=torch.float64)
 
     def arrow(shared, start=None):
         variables = start or {
@@ -976,6 +1073,7 @@ def test_a_partly_dropped_shared_column_fails_at_registration_whatever_the_value
             "offset": torch.zeros(2, 2, dtype=torch.float64),
         }
         problem = optim.Problem(variables, data={"goal": goal}, time=("path",))
+
         problem.residual(
             "fit",
             lambda path, offset, goal: path + shared(offset)[:, None] - goal,
@@ -994,6 +1092,7 @@ def test_a_partly_dropped_shared_column_fails_at_registration_whatever_the_value
     with_nan = {"path": optimum["path"], "offset": optimum["offset"].clone()}
     with_nan["offset"][0, 0] = torch.nan
     assert optim.check_jacobian(arrow(lambda offset: offset), optimum)["fit"] < 1e-12
+
     for start in (None, optimum, with_nan):
         arrow(lambda offset: offset, start)
         with pytest.raises(
@@ -1013,8 +1112,12 @@ def test_cached_returns_its_name_and_unknown_cached_read_fails_at_registration()
 
 
 def test_a_cached_partial_needs_a_name():
-    """A ``functools.partial`` has no ``__name__`` to default the name to: ``ArgumentError`` asks for ``name=``, where
-    the builtin ``AttributeError`` of ``partial.__name__`` escaped."""
+    """A cached `functools.partial` needs a name, and the error asks for it.
+
+    A `functools.partial` has no `__name__` to default the name to. `ArgumentError`
+    asks for `name=`, where the builtin `AttributeError` of `partial.__name__`
+    escaped.
+    """
 
     def scaled(x, scale):
         return scale * x
@@ -1046,7 +1149,11 @@ def test_solvers_accept_an_empty_batch(solver):
 
 @pytest.mark.parametrize("shared", [False, True])
 def test_windowed_problem_accepts_an_empty_batch(shared):
-    """The time-local Jacobian left a size to infer from a batch of 0 and raised a raw RuntimeError at linearize."""
+    """A windowed problem with an empty batch solves to empty results.
+
+    The time-local Jacobian left a size to infer from a batch of 0 and raised a raw
+    RuntimeError at linearize.
+    """
     variables = {"path": torch.zeros(0, 7, 3)} | (
         {"scale": torch.zeros(0, 4)} if shared else {}
     )
@@ -1054,18 +1161,21 @@ def test_windowed_problem_accepts_an_empty_batch(shared):
     problem.residual(
         "accel", lambda path: path[:, 2:] - 2 * path[:, 1:-1] + path[:, :-2], window=3
     )
-    if shared:  # columns every row reads: the arrow normal equations
+    if shared:
+        # Columns every row reads: the arrow normal equations.
         problem.residual(
             "scaled",
             lambda path, scale: (path[:, 1:] - path[:, :-1]) * scale[:, None, :3],
             window=2,
         )
+
     result = optim.solve(problem, optim.LevenbergMarquardt(), iterations=2)
     assert result.x["path"].shape == (0, 7, 3) and result.loss.shape == (0,)
 
 
 def test_scalar_term_that_reads_only_data_linearizes():
-    # A constant scalar term adds to the loss but not to the gradient; linearize must not raise on it.
+    # A constant scalar term adds to the loss but not to the gradient, and linearize
+    # must not raise on it.
     problem = optim.Problem({"x": torch.zeros(2, 3)}, data={"a": torch.ones(2, 3)})
     problem.residual("fit", lambda x: x - 1.0)
     problem.scalar("const", lambda a: (a**2).sum(-1))
@@ -1076,10 +1186,16 @@ def test_scalar_term_that_reads_only_data_linearizes():
 
 
 def test_each_private_name_is_used_only_by_the_module_that_defines_it():
-    """The split modules (evaluation, linearization, phases, constrained) read a ``Problem`` through its public fields."""
+    """Each private name is used only by the module that defines it.
+
+    The split modules (evaluation, linearization, phases, constrained) read a
+    `Problem` through its public fields.
+    """
     reach_ins = []
     for path in sorted(Path(optim.__file__).parent.rglob("*.py")):
         tree = ast.parse(path.read_text())
+
+        # The names this module defines or assigns as attributes.
         defined = {
             node.name
             for node in ast.walk(tree)
@@ -1090,6 +1206,7 @@ def test_each_private_name_is_used_only_by_the_module_that_defines_it():
             for node in ast.walk(tree)
             if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store)
         }
+
         for node in ast.walk(tree):
             private = (
                 isinstance(node, ast.Attribute)
@@ -1102,7 +1219,11 @@ def test_each_private_name_is_used_only_by_the_module_that_defines_it():
 
 
 def test_x_holds_one_batch_tensor_per_variable_and_never_overrides_data():
-    """One structural check at every entry that takes ``x``: library errors, not raw ``KeyError``/``RuntimeError``."""
+    """Every entry that takes `x` raises a library error for a malformed `x`.
+
+    One structural check runs at every entry that takes `x`, and it raises library
+    errors, not raw `KeyError`/`RuntimeError`.
+    """
     problem = optim.Problem({"x": torch.zeros(2, 3)}, data={"target": torch.ones(2, 3)})
     problem.residual("fit", lambda x, target: x - target)
     zeros = torch.zeros(2, 3)
@@ -1120,6 +1241,7 @@ def test_x_holds_one_batch_tensor_per_variable_and_never_overrides_data():
             x=x,
         ),
     )
+
     cases = (
         ({}, exceptions.ArgumentError, "no value for the variables"),
         (
@@ -1134,6 +1256,7 @@ def test_x_holds_one_batch_tensor_per_variable_and_never_overrides_data():
         for entry in entries:
             with pytest.raises(error, match=message):
                 entry(x)
+
     with pytest.raises(exceptions.ShapeError, match="0-d"):
         optim.Problem({"x": torch.zeros(())})
 
@@ -1148,13 +1271,16 @@ def test_on_start_must_return_x_and_data(on_start):
         exceptions.ArgumentError,
         match=r"on_start\(problem, x\) must return \(x, data\)",
     ):
-        optim.run(
-            problem, [optim.Phase(optim.LevenbergMarquardt(), 2, on_start=on_start)]
-        )
+        phase = optim.Phase(optim.LevenbergMarquardt(), 2, on_start=on_start)
+        optim.run(problem, [phase])
 
 
 def test_problem_checks_its_variables_and_solvers_their_settings():
-    """A variable's dtype and device are checked at construction; iterations and damping are never negative."""
+    """A problem checks its variables, and solvers refuse negative settings.
+
+    A variable's dtype and device are checked at construction. Iterations and damping
+    are never negative.
+    """
     x = torch.zeros(2, 3)
     bad_variables = [
         (
@@ -1177,12 +1303,14 @@ def test_problem_checks_its_variables_and_solvers_their_settings():
     for variables, error, match in bad_variables:
         with pytest.raises(error, match=match):
             optim.Problem(variables)
+
     problem = optim.Problem({"x": x})
     problem.residual("fit", lambda x: x - 1.0)
     with pytest.raises(
         exceptions.ArgumentError, match="iterations must be at least 0, got -1"
     ):
         optim.solve(problem, optim.LevenbergMarquardt(), iterations=-1)
+
     for solver in (optim.LevenbergMarquardt, optim.GaussNewton):
         with pytest.raises(
             exceptions.ArgumentError, match="damping must be at least 0, got -1"
@@ -1204,7 +1332,11 @@ def test_problem_checks_its_variables_and_solvers_their_settings():
     ],
 )
 def test_a_term_of_the_wrong_shape_fails_at_its_first_evaluation(kind, fn, shape):
-    """A residual is (B, ...) with an axis after B, a scalar (B,); a 1-D variable's residual must add that axis."""
+    """A term of the wrong shape fails at its first evaluation.
+
+    A residual is (B, ...) with an axis after B, and a scalar is (B,). A 1-D
+    variable's residual must add that axis.
+    """
     problem = optim.Problem({"x": torch.zeros(2, 3)})
     getattr(problem, kind)("bad", fn)
     with pytest.raises(
