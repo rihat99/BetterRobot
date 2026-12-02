@@ -1,12 +1,14 @@
-"""C-API-2 (principle 2.3): a public callable takes at most two positional arguments.
+"""C-API-2: a public callable takes at most two positional arguments.
 
-Every function, class constructor and public method that the ``__all__`` tree lists (``better_robot.testing.
-public_objects``, each object once) is inspected; parameters after the second must be keyword-only, and an
-identifier argument after ``(model, state)`` of a kinematics or dynamics function is never positional.
-``PERMANENT`` holds the reasoned exceptions (``path`` to its positional count and the reason).
-``tests/contract/ratchets/keyword_only.json`` holds the violations whose fix waits for a decision of its own (``path``
-to its positional count and the reason); it only shrinks. A listed callable may not take one more positional
-parameter than its entry says.
+Principle 2.3. Every function, class constructor and public method that the `__all__`
+tree lists (`better_robot.testing.public_objects`, each object once) is inspected.
+Parameters after the second must be keyword-only, and an identifier argument after
+`(model, state)` of a kinematics or dynamics function is never positional.
+`PERMANENT` holds the reasoned exceptions (`path` to its positional count and the
+reason). `tests/contract/ratchets/keyword_only.json` holds the violations whose fix
+waits for a decision of its own (`path` to its positional count and the reason). It
+only shrinks. A listed callable may not take one more positional parameter than its
+entry says.
 """
 
 from __future__ import annotations
@@ -48,7 +50,11 @@ ID_PARAMETERS = {
 
 
 def _callables() -> dict[str, Callable[..., object]]:
-    """Each public function, class (its constructor) and method once, under the first path that lists it."""
+    """Collect each public function, class and method once.
+
+    A class stands for its constructor. Each callable sits under the first path that
+    lists it.
+    """
     found: dict[int, tuple[str, Callable[..., object]]] = {}
     for path, listed in public_objects("better_robot").items():
         value = (
@@ -60,10 +66,15 @@ def _callables() -> dict[str, Callable[..., object]]:
             inspect.isclass(value) and inspect.isfunction(value.__init__)
         ):
             found.setdefault(id(value), (path, value))
+
     return dict(found.values())
 
 
 def _positional_count(function: Callable[..., object]) -> int:
+    """Count the parameters of `function` that a caller may pass by position.
+
+    A leading `self` or `cls` does not count.
+    """
     parameters = list(inspect.signature(function).parameters.values())
     if parameters and parameters[0].name in {"self", "cls"}:
         parameters = parameters[1:]
@@ -77,26 +88,30 @@ CALLABLES = _callables()
 
 
 def _check_keyword_only(path: str) -> None:
-    count, allowed = (
-        _positional_count(CALLABLES[path]),
-        ALLOWED.get(path, MAX_POSITIONAL),
-    )
+    """Check that the callable at `path` takes no extra positional parameter."""
+    count = _positional_count(CALLABLES[path])
+    allowed = ALLOWED.get(path, MAX_POSITIONAL)
     assert count <= allowed, (
-        f"takes {count} positional parameters; make the ones after the second keyword-only (`*`, or "
-        "`kw_only=True` on a dataclass)"
+        f"takes {count} positional parameters; make the ones after the second "
+        "keyword-only (`*`, or `kw_only=True` on a dataclass)"
     )
 
 
 def test_public_callables_are_keyword_only_after_their_second_argument() -> None:
+    """No public callable takes more positional parameters than allowed."""
     failed = failures(_check_keyword_only, sorted(CALLABLES))
     assert not failed, "\n".join(failed)
 
 
 def test_exceptions_and_ratchet_name_only_violations() -> None:
-    """A fixed entry leaves the ratchet with its fix; a permanent exception exists while its callable does, with
-    the positional count its entry states."""
+    """Each allowed entry names a callable with exactly its positional count.
+
+    A fixed entry leaves the ratchet with its fix. A permanent exception exists while
+    its callable does, with the positional count its entry states.
+    """
     stale = sorted(
-        f"{path}: entry {allowed}, found {_positional_count(CALLABLES[path]) if path in CALLABLES else 'no callable'}"
+        f"{path}: entry {allowed}, found "
+        f"{_positional_count(CALLABLES[path]) if path in CALLABLES else 'no callable'}"
         for path, allowed in ALLOWED.items()
         if path not in CALLABLES or _positional_count(CALLABLES[path]) != allowed
     )
@@ -104,7 +119,11 @@ def test_exceptions_and_ratchet_name_only_violations() -> None:
 
 
 def test_kinematics_and_dynamics_identifiers_are_keyword_only() -> None:
-    """Identifier arguments of a package-level function are never positional, so call sites name them."""
+    """Kinematics and dynamics identifier parameters are keyword-only.
+
+    Identifier arguments of a package-level function are never positional, so call
+    sites name them.
+    """
     offenders = [
         f"{path}({parameter.name})"
         for path, function in CALLABLES.items()
