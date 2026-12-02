@@ -42,8 +42,8 @@ installed (its header says how).
 Never skip, xfail, loosen a tolerance or delete an assertion to get green; report the number instead. Gate data (a
 tolerance, a counter threshold, the edge table) changes only in a commit of its own that says why.
 
-- Pinocchio parity, `tests/parity/pinocchio/`: 200 tests, each comparison under its own tolerance; MuJoCo
-  parity, `tests/parity/mujoco/`: 27 tests.
+- Pinocchio parity, `tests/parity/pinocchio/`, and MuJoCo parity, `tests/parity/mujoco/`: each comparison under
+  its own tolerance.
 - Counters: graph breaks, recompiles, operators and host syncs of the counter rows never exceed
   `benchmarks/thresholds/torch-2.13.0.json` (rule C-PERF-3, `tests/contract/test_compile_counters.py`).
 - Solver accuracy: the same run fails when an IK row's `success_fraction` falls below its floor, or a clearance
