@@ -837,7 +837,11 @@ def stop_reason(row: dict[str, Any], args: argparse.Namespace) -> str | None:
 
 
 def nvidia_smi(device: torch.device, query: str) -> list[list[str]]:
-    """The fields after the uuid of each line of ``nvidia-smi --query-<query>`` that names ``device``."""
+    """Query `nvidia-smi` for the lines that name `device`.
+
+    Returns:
+        The fields after the uuid of each line of `nvidia-smi --query-<query>`.
+    """
     uuid = f"GPU-{torch.cuda.get_device_properties(device).uuid}"
     command = ["nvidia-smi", f"--query-{query}", "--format=csv,noheader,nounits"]
     listing = subprocess.run(command, capture_output=True, text=True, check=True).stdout
@@ -846,7 +850,7 @@ def nvidia_smi(device: torch.device, query: str) -> list[list[str]]:
 
 
 def gpu_other_pids(device: torch.device) -> list[int]:
-    """Processes other than this one with a CUDA context on ``device``."""
+    """List the processes besides this one with a CUDA context on `device`."""
     return sorted(
         {
             int(pid)
@@ -857,7 +861,7 @@ def gpu_other_pids(device: torch.device) -> list[int]:
 
 
 def gpu_state(device: torch.device) -> dict[str, Any]:
-    """Utilization, memory used and other processes of ``device``."""
+    """Return the utilization, memory used and other processes of `device`."""
     ((utilization, memory),) = nvidia_smi(
         device, "gpu=uuid,utilization.gpu,memory.used"
     )
@@ -869,28 +873,31 @@ def gpu_state(device: torch.device) -> dict[str, Any]:
 
 
 def siblings_busy(cores: list[int], seconds: float = 1.0) -> dict[str, float]:
-    """Busy fraction over ``seconds`` of each SMT sibling of ``cores`` outside them, from ``/proc/stat``."""
+    """Measure how busy each SMT sibling of `cores` is over `seconds`.
+
+    The siblings inside `cores` are left out. The times come from `/proc/stat`.
+
+    Returns:
+        The busy fraction of each sibling, keyed by its CPU number as text.
+    """
+    # Each core's siblings are a comma list of CPUs and first-last ranges.
     siblings: set[int] = set()
     for core in cores:
-        text = (
-            Path(f"/sys/devices/system/cpu/cpu{core}/topology/thread_siblings_list")
-            .read_text()
-            .strip()
-        )
+        path = Path(f"/sys/devices/system/cpu/cpu{core}/topology/thread_siblings_list")
+        text = path.read_text().strip()
         for part in text.split(","):
             first, _, last = part.partition("-")
-            siblings |= set(range(int(first), int(last or first) + 1))
+            cpus = range(int(first), int(last or first) + 1)
+            siblings |= set(cpus)
 
+    # The (all, idle + iowait) times of each sibling.
     def times() -> dict[int, tuple[int, int]]:
         out = {}
         for line in Path("/proc/stat").read_text().splitlines():
             name, *fields = line.split()
             if name[3:].isdigit() and int(name[3:]) in siblings:
                 values = [int(field) for field in fields]
-                out[int(name[3:])] = (
-                    sum(values),
-                    values[3] + values[4],
-                )  # all, idle + iowait
+                out[int(name[3:])] = (sum(values), values[3] + values[4])
         return out
 
     siblings -= set(cores)
@@ -914,8 +921,16 @@ def kinematics_case(
     a: torch.Tensor,
     mode: str = "eager",
 ) -> tuple[Callable[..., Any], tuple[torch.Tensor, ...], None]:
-    """``(fn, args, None)`` of a ``KINEMATICS`` row at ``q, v, a: (B, nq), (B, nv), (B, nv)``; ``adapt`` compiles it
-    for ``mode``."""
+    """Build a `KINEMATICS` row, which `adapt` compiles for `mode`.
+
+    Args:
+        q: (B, nq) configurations.
+        v: (B, nv) velocities.
+        a: (B, nv) accelerations, the torques of `forward_dynamics`.
+
+    Returns:
+        `(fn, args, None)` of the row.
+    """
     return (
         partial(KINEMATICS[function], model, model.frame_id(IK_FRAMES[robot][0])),
         (q, v, a),
@@ -932,8 +947,14 @@ def make_case(
     ik_q: torch.Tensor,
     start: torch.Tensor,
 ) -> Callable[..., tuple]:
-    """The case of a row at ``batch``: kinematics at the pool ``inputs = (q, v, a)`` tiled, IK toward the first
-    ``batch`` targets ``ik_q: (N, nq)``."""
+    """Build the case of a row at `batch`.
+
+    A kinematics row tiles the pool `inputs = (q, v, a)` to `batch` samples. An IK
+    row aims at the first `batch` targets of `ik_q`.
+
+    Args:
+        ik_q: (N, nq) target configurations of the IK rows.
+    """
     if function in KINEMATICS:
         q, v, a = (
             values[torch.arange(batch) % POOL].to(model.device) for values in inputs
@@ -945,17 +966,22 @@ def make_case(
 
 
 def warm_compiler(device: torch.device, modes: list[str]) -> None:
-    """Compile a throwaway function in each compiled mode, forward and backward: the compiler's one-time start-up
-    is then not part of the first row's ``compile_seconds``."""
+    """Compile a throwaway function in each compiled mode, forward and backward.
+
+    The compiler's one-time start-up is then not part of the first row's
+    `compile_seconds`.
+    """
     x = torch.ones(8, device=device, requires_grad=True)
     for mode in (mode for mode in modes if mode != "eager"):
         with fresh_cache():
             torch.compiler.reset()
             compiled = adapt(lambda t: t.sin() * 2, mode)
-            for _ in range(2):  # kinematics.compiled compiles a key on its second call
+            # kinematics.compiled compiles a key on its second call.
+            for _ in range(2):
                 with torch.no_grad():
                     compiled(x)
                 torch.autograd.grad(compiled(x).sum(), x)
+
     torch.compiler.reset()
 
 
@@ -965,11 +991,17 @@ def better_robot_rows(
     rows: list[dict[str, Any]],
     save: Callable[[], None],
 ) -> None:
-    """Append the rows of ``--robots`` x ``--functions`` x passes x ``--batches`` x ``--modes`` (module docstring),
-    saving after each."""
+    """Measure and append every row of the run, saving after each.
+
+    The rows are `--robots` x `--functions` x passes x `--batches` x `--modes`
+    (module docstring).
+    """
     warm_compiler(device, args.modes)
     for robot in args.robots:
         model = load_model(robot, args.dtype, torch.device("cpu"))
+
+        # The seeded pools of kinematics inputs, and the IK targets drawn around the
+        # start.
         generator = torch.Generator().manual_seed(0)
         pool_q = torch.stack(
             [model.random_configuration(generator=generator) for _ in range(POOL)]
@@ -980,21 +1012,25 @@ def better_robot_rows(
         )
         start = start_configuration(robot, model)
         draws = start.expand(max(POOL, *args.batches), model.nq).contiguous()
+        # Seed 2: the solves' starts draw seed 1.
         ik_q = br.terms.random_start(
             model, draws, generator=torch.Generator().manual_seed(2)
-        )  # starts draw seed 1
+        )
         model, start = model.to(device=device), start.to(device)
-        stopped: dict[
-            tuple[str, bool, str], str
-        ] = {}  # (function, grad, mode) -> why its larger batches are skipped
+
+        # (function, grad, mode) -> why its larger batches are skipped.
+        stopped: dict[tuple[str, bool, str], str] = {}
         for function in args.functions:
+            # One eager call at batch 1 fills the model's memo: no compiled row traces
+            # its construction.
             fn, warm_args, _ = make_case(
                 function, robot, model, 1, (pool_q, pool_v, pool_a), ik_q, start
             )()
             with torch.no_grad():
-                fn(
-                    *warm_args
-                )  # fills the model's memo: no compiled row traces its construction
+                fn(*warm_args)
+
+            # A solve row below the pool size reports the accuracy of the whole pool,
+            # solved once per function.
             pool_solve = cache(
                 partial(
                     pool_accuracy, function, robot, model, ik_q[:POOL].to(device), start
@@ -1014,6 +1050,7 @@ def better_robot_rows(
                         start,
                     )
                     eager_output = output = None
+
                     for mode in args.modes:
                         row: dict[str, Any] = {
                             "library": "better_robot",
@@ -1032,6 +1069,7 @@ def better_robot_rows(
                             "nv": model.nv,
                             "loadavg": load_average(),
                         }
+
                         if (function, grad, mode) in stopped:
                             row["skipped"] = stopped[function, grad, mode]
                         else:
@@ -1053,33 +1091,42 @@ def better_robot_rows(
                             reason = stop_reason(row, args)
                             if reason is not None:
                                 stopped[function, grad, mode] = reason
+
                         rows.append(row)
                         save()
                         print_row(row)
-                    eager_output = output = (
-                        None  # free the batch's tensors before the next batch
-                    )
+
+                    # Free the batch's tensors before the next batch.
+                    eager_output = output = None
                     if device.type == "cuda":
                         torch.cuda.empty_cache()
 
 
 def pinocchio_rows(args: argparse.Namespace) -> list[dict[str, Any]]:
-    """Pinocchio float64 rows at batch 1 on the same models: the reference cost per sample of a serial loop."""
-    import numpy as np  # noqa: PLC0415 - with the optional Pinocchio oracle below
-    import pinocchio as pin  # noqa: PLC0415 - the oracle of the test-oracles group, imported only for its rows
+    """Time Pinocchio float64 rows at batch 1 on the same models.
+
+    The rows give the reference cost per sample of a serial loop.
+    """
+    # Pinocchio is the oracle of the test-oracles group, imported only for its rows,
+    # and numpy comes with it.
+    import numpy as np  # noqa: PLC0415
+    import pinocchio as pin  # noqa: PLC0415
 
     rows = []
     for robot in args.robots:
+        # The same models: G1 with a free-flyer root, panda7 with its fingers fixed.
         root = (pin.JointModelFreeFlyer(),) if robot == "g1" else ()
         model = pin.buildModelFromUrdf(str(URDFS[robot]), *root)
         if robot == "panda7":
             fixed = [model.getJointId(name) for name in FIXED_FINGERS]
             model = pin.buildReducedModel(model, fixed, pin.neutral(model))
         data = model.createData()
+
         rng = np.random.default_rng(1)
         q = pin.neutral(model)
         v, a = (rng.standard_normal(model.nv) for _ in range(2))
         frame = model.getFrameId(IK_FRAMES[robot][0])
+
         calls = {
             "forward_kinematics": lambda: pin.forwardKinematics(model, data, q),
             "forward_kinematics_frames": lambda: pin.framesForwardKinematics(
@@ -1109,6 +1156,8 @@ def pinocchio_rows(args: argparse.Namespace) -> list[dict[str, Any]]:
                 "nv": model.nv,
                 "loadavg": load_average(),
             }
+
+            # One call warms up, then the timed ones.
             calls[function]()
             rows.append(row | time_call(calls[function], lambda: None, args.repeats))
             print_row(rows[-1])
@@ -1116,13 +1165,24 @@ def pinocchio_rows(args: argparse.Namespace) -> list[dict[str, Any]]:
 
 
 def print_row(row: dict[str, Any]) -> None:
-    """One progress line: the row's key, microseconds per sample, spread, compile seconds, IK success or the failure."""
-    key = f"{row['library']}/{row['function']}{'+grad' if row.get('grad') else ''}/{row['robot']}/{row['device']}"
+    """Print one progress line for `row`.
+
+    The line holds the row's key and either its microseconds per sample, spread,
+    compile seconds and IK success, or its failure or skip reason.
+    """
+    key = (
+        f"{row['library']}/{row['function']}{'+grad' if row.get('grad') else ''}"
+        f"/{row['robot']}/{row['device']}"
+    )
     key += f"/{row['dtype']}/B{row['batch']}/{row['mode']}"
     if "seconds_per_call" not in row:
         print(f"{key:72} {row.get('error') or row.get('skipped')}", flush=True)
         return
-    line = f"{key:72} {1e6 * row['seconds_per_call'] / row['batch']:12.3f} us/sample {row['seconds_spread']:6.1%}"
+
+    line = (
+        f"{key:72} {1e6 * row['seconds_per_call'] / row['batch']:12.3f} us/sample "
+        f"{row['seconds_spread']:6.1%}"
+    )
     if "compile_seconds" in row:
         line += f"  compile {row['compile_seconds']:6.1f} s"
     if "success_rate" in row:
@@ -1132,26 +1192,32 @@ def print_row(row: dict[str, Any]) -> None:
 
 def run(args: argparse.Namespace) -> None:
     """Measure the rows and write the JSON (module docstring)."""
+    # Re-execute with the allocator thresholds fixed (module docstring), and refuse
+    # the internal checks.
     if any(os.environ.get(name) != value for name, value in FIXED_MALLOC.items()):
         os.execve(
             sys.executable, [sys.executable, *sys.argv], {**os.environ, **FIXED_MALLOC}
         )
     if os.environ.get("BETTER_ROBOT_INTERNAL_CHECKS") == "1":
         sys.exit(
-            "BETTER_ROBOT_INTERNAL_CHECKS=1 adds host syncs and operators: unset it to benchmark"
+            "BETTER_ROBOT_INTERNAL_CHECKS=1 adds host syncs and operators: "
+            "unset it to benchmark"
         )
-    torch.set_num_threads(args.threads)  # noqa: TID251 - a benchmark pins its threads so rows compare; C-DEP-3 binds the library
+
+    # A benchmark pins its threads so rows compare. C-DEP-3 binds the library.
+    torch.set_num_threads(args.threads)  # noqa: TID251
     device = torch.device(args.device)
     src_root = Path(br.__file__).resolve().parents[2]
     cores = sorted(os.sched_getaffinity(0))
+
+    # The context of the run (module docstring).
     meta: dict[str, Any] = {
         "commit": git(REPO_ROOT, "rev-parse", "HEAD"),
         "dirty": bool(git(REPO_ROOT, "status", "--porcelain", "--", "benchmarks")),
         "src_root": str(src_root),
         "src_commit": git(src_root, "rev-parse", "HEAD"),
-        "src_tree": git(
-            src_root, "rev-parse", "HEAD:src"
-        ),  # equal trees: the same library
+        # Equal trees: the same library.
+        "src_tree": git(src_root, "rev-parse", "HEAD:src"),
         "src_dirty": bool(git(src_root, "status", "--porcelain", "--", "src")),
         "command": shlex.join(sys.argv),
         "torch": torch.__version__,
@@ -1171,6 +1237,7 @@ def run(args: argparse.Namespace) -> None:
     }
     if device.type == "cuda":
         meta["gpu_start"] = gpu_state(device)
+
     out = (
         args.out
         or REPO_ROOT
@@ -1184,6 +1251,7 @@ def run(args: argparse.Namespace) -> None:
     def save() -> None:
         out.write_text(json.dumps({"meta": meta, "rows": rows}, indent=1) + "\n")
 
+    # The Pinocchio rows run on CPU at batch 1, when the optional oracle is installed.
     started = time.perf_counter()
     if device.type == "cpu" and 1 in args.batches:
         try:
@@ -1191,6 +1259,7 @@ def run(args: argparse.Namespace) -> None:
         except ImportError as exc:
             meta["pinocchio"] = f"not measured: {exc}"
     better_robot_rows(args, device, rows, save)
+
     meta["loadavg_end"] = load_average()
     meta["siblings_busy_end"] = siblings_busy(cores)
     if device.type == "cuda":
