@@ -6,8 +6,11 @@ import socket
 
 
 def free_port() -> int:
-    """A TCP port on ``127.0.0.1`` that no socket holds when the call returns; another process may take it before the
-    caller binds it."""
+    """Return a free TCP port on `127.0.0.1`.
+
+    No socket holds the port when the call returns. Another process may take the port
+    before the caller binds it.
+    """
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         return sock.getsockname()[1]

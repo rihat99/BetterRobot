@@ -1,8 +1,9 @@
-"""Test-support: a representative 24-body free-flyer + 23-spherical tree, built with ``ModelBuilder``.
+"""Test support: a 24-body tree of one free flyer and 23 spherical joints.
 
-Not shipped API. The bodies and joints share the names ``j0``..``j23``; ``PARENTS`` gives the tree and
-``default_offsets_tensor`` arbitrary offsets, so BetterRobot's own suite has a representative free-flyer + spherical
-model.
+The tree is built with `ModelBuilder` and is not shipped API. The bodies and joints
+share the names `j0` to `j23`. `PARENTS` gives the tree and `default_offsets_tensor`
+arbitrary offsets, so BetterRobot's own suite has a representative free-flyer and
+spherical model.
 """
 
 from __future__ import annotations
@@ -46,7 +47,7 @@ PARENTS: tuple[int, ...] = (
 
 
 def default_offsets_tensor() -> torch.Tensor:
-    """Arbitrary ``(24, 3)`` per-joint offsets."""
+    """Return arbitrary (24, 3) per-joint offsets."""
     return torch.tensor(
         [
             [0.0, 0.0, 0.0],
@@ -79,14 +80,17 @@ def default_offsets_tensor() -> torch.Tensor:
 
 
 def make_branching_tree_body() -> IRModel:
-    """Build the branching-tree ``IRModel``: the root joint ``root`` (free flyer) and 23 spherical joints.
+    """Build the branching-tree `IRModel`.
 
-    The joints' translations in their parents' frames are ``default_offsets_tensor()``; 70 kg are spread evenly.
+    The tree has the root joint `root` (free flyer) and 23 spherical joints. The joints'
+    translations in their parents' frames are `default_offsets_tensor()`, and 70 kg are
+    spread evenly over the bodies.
     """
     offsets = default_offsets_tensor()
     builder = ModelBuilder("branching_tree")
     for joint_name in JOINT_NAMES:
         builder.add_body(joint_name, mass=70.0 / 24.0)
+
     builder.add_joint(
         "root",
         kind=JointFreeFlyer(),
@@ -94,6 +98,7 @@ def make_branching_tree_body() -> IRModel:
         child=JOINT_NAMES[0],
         origin=se3.from_translation(offsets[0]),
     )
+
     for index in range(1, len(JOINT_NAMES)):
         builder.add_joint(
             JOINT_NAMES[index],
@@ -106,5 +111,8 @@ def make_branching_tree_body() -> IRModel:
 
 
 def make_branching_tree_model() -> Model:
-    """Build the branching-tree frozen ``Model`` in float32. See :func:`make_branching_tree_body`."""
+    """Build the branching-tree frozen `Model` in float32.
+
+    See `make_branching_tree_body`.
+    """
     return build_model(make_branching_tree_body())
