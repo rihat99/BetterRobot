@@ -153,6 +153,7 @@ def naming_problems(
             ):
                 end = match.start() + len(match[1])
                 text = match[1]
+
                 if (
                     text[0].isupper()
                     and (end == len(value.__name__) or value.__name__[end].isupper())
