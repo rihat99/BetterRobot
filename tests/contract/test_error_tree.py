@@ -1,12 +1,13 @@
-"""One error tree under ``BetterRobotError`` (C-ERR-2).
+"""One error tree under `BetterRobotError` (C-ERR-2).
 
-Every class in ``exceptions.__all__`` derives from ``BetterRobotError`` and from the builtin the record names, is
-raised somewhere in ``src`` (a class nobody raises is deleted), the boundary guards raise the typed class, and
-``src`` raises a builtin ``ValueError``, ``TypeError``, ``RuntimeError``, ``KeyError`` or ``IndexError`` (called or
-bare, ``raise ValueError``) only where ``PLAIN_RAISES`` (permanent, reasoned) or the ratchet
-``tests/contract/ratchets/plain_raises.json`` (shrinks as the io, optim and viewer rewrites land) allows.
-Both are keyed ``path::function Builtin`` and hold the count of such raises there, so another raise in a listed
-function fails.
+Every class in `exceptions.__all__` derives from `BetterRobotError` and from the
+builtin the record names. Each is raised somewhere in `src` (a class nobody raises is
+deleted), and the boundary guards raise the typed class. `src` raises a builtin
+`ValueError`, `TypeError`, `RuntimeError`, `KeyError` or `IndexError` (called or bare,
+`raise ValueError`) only where `PLAIN_RAISES` (permanent, reasoned) or the ratchet
+`tests/contract/ratchets/plain_raises.json` (shrinks as the io, optim and viewer
+rewrites land) allows. Both are keyed `path::function Builtin` and hold the count of
+such raises there, so another raise in a listed function fails.
 """
 
 from __future__ import annotations
@@ -32,7 +33,10 @@ REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / "src" / "better_robot"
 PLAIN_RAISES_RATCHET = REPO / "tests" / "contract" / "ratchets" / "plain_raises.json"
 BUILTIN_RAISES = {"ValueError", "TypeError", "RuntimeError", "KeyError", "IndexError"}
-_NOT_A_TENSOR = "a value that is not a torch.Tensor is a Python TypeError; the tree has no node for it"
+_NOT_A_TENSOR = (
+    "a value that is not a torch.Tensor is a Python TypeError; the tree has no node "
+    "for it"
+)
 _NOT_A_STATE = "a state that is not a KinematicState is a Python TypeError"
 PLAIN_RAISES: dict[str, tuple[int, str]] = {
     "src/better_robot/collision/robot_spheres.py::_check_attached TypeError": (
@@ -60,8 +64,12 @@ BASES: dict[type, type] = {
 
 
 def _raised_names() -> set[str]:
-    """Class names in ``raise Name(...)`` and ``raise module.Name(...)`` statements under ``src``."""
+    """Collect the class names that `src` raises.
+
+    The forms read are `raise Name(...)` and `raise module.Name(...)`.
+    """
     names: set[str] = set()
+
     for file in SRC.rglob("*.py"):
         for node in ast.walk(ast.parse(file.read_text())):
             if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call):
@@ -74,13 +82,19 @@ def _raised_names() -> set[str]:
 
 
 def _builtin_raises(tree: ast.AST) -> Counter[str]:
-    """``function Builtin`` of every ``raise Builtin(...)`` or bare ``raise Builtin`` of ``BUILTIN_RAISES`` in
-    ``tree``, to the number of such raises there."""
+    """Count the raises of a `BUILTIN_RAISES` class in `tree`, by function.
+
+    The forms counted are `raise Builtin(...)` and a bare `raise Builtin`.
+
+    Returns:
+        The number of such raises, keyed `function Builtin`.
+    """
     sites: Counter[str] = Counter()
 
     def visit(node: ast.AST, owner: str) -> None:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             owner = node.name
+
         if isinstance(node, ast.Raise) and node.exc is not None:
             callee = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
             name = (
@@ -90,6 +104,7 @@ def _builtin_raises(tree: ast.AST) -> Counter[str]:
             )
             if name in BUILTIN_RAISES:
                 sites[f"{owner} {name}"] += 1
+
         for child in ast.iter_child_nodes(node):
             visit(child, owner)
 
@@ -98,7 +113,10 @@ def _builtin_raises(tree: ast.AST) -> Counter[str]:
 
 
 def _builtin_raise_sites() -> Counter[str]:
-    """``path::function Builtin`` of every builtin raise ``_builtin_raises`` finds under ``src``, to its count."""
+    """Count the builtin raises under `src`, keyed `path::function Builtin`.
+
+    The raises are those that `_builtin_raises` finds.
+    """
     sites: Counter[str] = Counter()
     for file in SRC.rglob("*.py"):
         for key, count in _builtin_raises(ast.parse(file.read_text())).items():
@@ -107,7 +125,11 @@ def _builtin_raise_sites() -> Counter[str]:
 
 
 def test_every_class_has_its_bases() -> None:
-    """``__all__`` is exactly the root plus the eight classes, each under the root and its builtin."""
+    """Each error class derives from the root and from its builtin.
+
+    `__all__` is exactly the root plus the eight classes, each under the root and its
+    builtin.
+    """
     assert set(exc.__all__) == {"BetterRobotError", *(cls.__name__ for cls in BASES)}
     for cls, builtin in BASES.items():
         assert issubclass(cls, exc.BetterRobotError) and issubclass(cls, builtin), (
@@ -116,7 +138,10 @@ def test_every_class_has_its_bases() -> None:
 
 
 def test_every_class_is_raised_in_src() -> None:
-    """The root is the catch-all a caller uses; every other class has a raise site."""
+    """Every error class but the root has a raise site in `src`.
+
+    The root is the catch-all a caller uses.
+    """
     missing = sorted(
         cls.__name__ for cls in BASES if cls.__name__ not in _raised_names()
     )
@@ -124,12 +149,18 @@ def test_every_class_is_raised_in_src() -> None:
 
 
 def test_src_raises_the_error_tree_only() -> None:
-    """A builtin raise is allowed only by the permanent list or the ratchet, and every entry still has its raise."""
+    """`src` raises builtins only where an entry allows, and no entry is stale.
+
+    A builtin raise is allowed only by the permanent list or the ratchet, and every
+    entry still has its raise.
+    """
     sites = _builtin_raise_sites()
     ratchet = counts(PLAIN_RAISES_RATCHET)
+
     assert not set(PLAIN_RAISES) & set(ratchet), (
         "an entry is either permanent or ratcheted"
     )
+
     allowed = {**{key: count for key, (count, _) in PLAIN_RAISES.items()}, **ratchet}
     unexpected = sorted(
         f"{key}: {count} (allowed {allowed.get(key, 0)})"
@@ -139,6 +170,7 @@ def test_src_raises_the_error_tree_only() -> None:
     assert unexpected == [], (
         f"raise the error tree (exceptions.py) instead of a builtin: {unexpected}"
     )
+
     stale = sorted(
         f"{key}: {sites[key]} (allowed {count})"
         for key, count in allowed.items()
@@ -159,7 +191,11 @@ def test_src_raises_the_error_tree_only() -> None:
     ],
 )
 def test_every_form_of_a_builtin_raise_is_found(statement: str, builtin: str) -> None:
-    """A bare ``raise`` of a builtin class and a raise of ``KeyError`` or ``IndexError`` are found."""
+    """`_builtin_raises` finds each planted form of a builtin raise.
+
+    A bare `raise` of a builtin class and a raise of `KeyError` or `IndexError` are
+    found.
+    """
     assert _builtin_raises(
         ast.parse(f"def lookup(name, index):\n    {statement}\n")
     ) == {f"lookup {builtin}": 1}
@@ -167,14 +203,17 @@ def test_every_form_of_a_builtin_raise_is_found(statement: str, builtin: str) ->
 
 @pytest.fixture(scope="module")
 def arm_model():
+    """The one-revolute arm, built once for the module."""
     return build_model(one_revolute_arm_ir())
 
 
 @pytest.fixture(scope="module")
 def free_flyer_model():
+    """A free-flyer base with one revolute link, built once for the module."""
     builder = ModelBuilder("floating")
     builder.add_body("base", mass=1.0)
     builder.add_body("link1", mass=0.5)
+
     builder.add_joint(
         "floating",
         kind=JointFreeFlyer(),
@@ -182,6 +221,7 @@ def free_flyer_model():
         child="base",
         origin=torch.tensor([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]),
     )
+
     builder.add_joint(
         "j1",
         kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
@@ -191,6 +231,7 @@ def free_flyer_model():
         lower=-math.pi,
         upper=math.pi,
     )
+
     return build_model(builder.finalize())
 
 
@@ -198,17 +239,24 @@ def free_flyer_model():
     "batch_shape, extra", [((), 3), ((4,), 1)], ids=["unbatched", "batched"]
 )
 def test_wrong_nq_raises_shape_error(arm_model, batch_shape, extra) -> None:
+    """A configuration of the wrong width raises `ShapeError`."""
     with pytest.raises(exc.ShapeError):
         forward_kinematics(arm_model, torch.zeros(*batch_shape, arm_model.nq + extra))
 
 
 def test_unknown_name_lists_the_valid_names(arm_model) -> None:
-    """One sentence shape for every kind: the kind, the name and, with at most 20 candidates, every valid name."""
+    """An unknown name error names the kind, the name and the valid names.
+
+    One sentence shape for every kind: the kind, the name and, with at most 20
+    candidates, every valid name.
+    """
     with pytest.raises(
         exc.UnknownNameError,
-        match=r"^unknown joint 'nope' \(valid names: \['universe', 'root_joint', 'j1'\]\)$",
+        match=r"^unknown joint 'nope' \(valid names: "
+        r"\['universe', 'root_joint', 'j1'\]\)$",
     ):
         arm_model.joint_id("nope")
+
     assert (
         str(exc.UnknownNameError("body", "x", valid=["a"]))
         == "unknown body 'x' (valid names: ['a'])"
@@ -223,11 +271,13 @@ def test_unknown_name_lists_the_valid_names(arm_model) -> None:
 def test_device_mismatch_between_a_cpu_model_and_a_cuda_configuration(
     arm_model,
 ) -> None:
+    """A CUDA configuration for a CPU model raises `DeviceMismatchError`."""
     with pytest.raises(exc.DeviceMismatchError, match="device"):
         forward_kinematics(arm_model, torch.zeros(arm_model.nq, device="cuda"))
 
 
 def test_id_out_of_range_raises_argument_error(arm_model) -> None:
+    """A frame id past the last frame raises `ArgumentError`."""
     with pytest.raises(exc.ArgumentError, match="out of range"):
         arm_model.frame_id(arm_model.nframes)
 
@@ -235,18 +285,21 @@ def test_id_out_of_range_raises_argument_error(arm_model) -> None:
 def test_quaternion_norm_is_checked_only_on_request(
     free_flyer_model, arm_model
 ) -> None:
+    """The quaternion norm is checked only when the caller asks for it."""
+    # A zero quaternion fails the check and passes without it.
     q = free_flyer_model.q_neutral.clone()
     q[3:7] = 0.0
     with pytest.raises(exc.QuaternionNormError, match="quaternion norm"):
         forward_kinematics(free_flyer_model, q, check_quaternion_norm=True)
     forward_kinematics(free_flyer_model, q)
-    for value in (
-        float("nan"),
-        float("inf"),
-    ):  # a NaN norm is not within the tolerance either
+
+    # A NaN norm is not within the tolerance either.
+    for value in (float("nan"), float("inf")):
         q[3:7] = value
         with pytest.raises(exc.QuaternionNormError, match="quaternion norm"):
             forward_kinematics(free_flyer_model, q, check_quaternion_norm=True)
+
+    # A drift of 2 % passes the check, and so does a model without quaternions.
     drifted = free_flyer_model.q_neutral.clone()
     drifted[3:7] *= 1.02
     forward_kinematics(free_flyer_model, drifted, check_quaternion_norm=True)
@@ -254,6 +307,7 @@ def test_quaternion_norm_is_checked_only_on_request(
 
 
 def test_missing_optional_package_names_the_install_line(monkeypatch, tmp_path) -> None:
+    """A missing optional package raises with the line that installs it."""
     monkeypatch.setitem(sys.modules, "mujoco", None)
     with pytest.raises(
         exc.OptionalDependencyError,
