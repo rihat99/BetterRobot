@@ -1,5 +1,8 @@
-"""``better_robot.kinematics``: forward kinematics, Jacobians, configuration steps and tree queries on a ``Model``,
-and ``compiled``, the opt-in compiled form of a library call."""
+"""`better_robot.kinematics`: forward kinematics, Jacobians, tree queries.
+
+The package works on a `Model`. It holds forward kinematics, Jacobians, configuration
+steps, tree queries and `compiled`, the opt-in compiled form of a library call.
+"""
 
 from __future__ import annotations
 
