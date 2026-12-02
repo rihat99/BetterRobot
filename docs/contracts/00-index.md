@@ -54,7 +54,7 @@ Read the pages in order once; afterwards use the matrix below to find the rule b
 | C-ERR-2 | `tests/contract/test_error_tree.py`, `[review]` |
 | C-ERR-3 | `tests/contract/test_error_tree.py::test_unknown_name_lists_the_valid_names`, `[review]` |
 | C-ERR-4 | `[ruff:BLE001,E722]`, `[review]` |
-| C-ERR-5 | `tests/optim/test_problem.py::test_unknown_read_fails_at_registration` |
+| C-ERR-5 | `tests/optim/test_problem.py::test_unknown_read_fails_at_registration`, `tests/optim/test_problem.py::test_a_keyword_that_partial_binds_is_no_read` |
 | C-DEP-1 | `tests/contract/test_layer_dependencies.py`, `tests/contract/test_optional_imports.py` |
 | C-DEP-2 | `tests/contract/test_optional_imports.py`, `[ruff:PLC0415]` |
 | C-DEP-3 | `[ruff:TID251]` |

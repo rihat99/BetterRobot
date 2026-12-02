@@ -76,7 +76,7 @@ Enforcement: `tests/contract/test_versioning.py::test_src_emits_no_deprecation_w
 
 ## C-EXT-5 New solvers, viewer layers and packages follow one recipe each (MUST)
 
-- Solver: a subclass of `src/better_robot/optim/solvers.py::Solver`: `init(problem, x) -> State` and
+- Solver: a subclass of `src/better_robot/optim/solvers/base.py::Solver`: `init(problem, x) -> State` and
   `step(problem, state) -> State`, both pure (a new `State` per step, no writes to the problem), listed in
   `__all__`.
 - Viewer layer: subclass `src/better_robot/viewer/layer.py::Layer`; implement `build(scene, root)` and `set_step(step)`;

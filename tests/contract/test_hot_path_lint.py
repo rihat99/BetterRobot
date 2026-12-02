@@ -14,7 +14,7 @@ from tests.support.cases import failures
 REPO = Path(__file__).resolve().parents[2]
 LINT = runpy.run_path(str(REPO / "tools" / "hot_path_lint.py"))  # tools/ is scripts, not a package
 find_violations, hot_path_files = LINT["find_violations"], LINT["hot_path_files"]
-SOLVERS = REPO / LINT["WATCHED_FILES"][0]
+SOLVERS = LINT["ROOT"] / "optim" / "solvers" / "levenberg_marquardt.py"
 
 
 def test_no_forbidden_hot_path_patterns() -> None:

@@ -6,8 +6,8 @@ robot terms live in `better_robot.terms`. Each invariant names its enforcer; `[r
 
 - No solver `step` reads a tensor back to Python but the `LBFGS` line search (one read per trial, to stop once every
   problem has its step); shapes never change; done or rejected batch elements keep their values through `torch.where`.
-  `tests/contract/test_hot_path_lint.py` (watches `src/better_robot/optim/solvers.py`),
-  `tests/optim/test_solver_state.py::test_lbfgs_line_search_stops_once_every_problem_has_a_step`, `[review]`.
+  A rule two solvers follow is one function of `solvers/base` that both call. `tests/contract/test_hot_path_lint.py`
+  (`optim/solvers`), `tests/optim/test_solver_state.py::test_lbfgs_line_search_stops_once_every_problem_has_a_step`, `[review]`.
 - Cached values are computed at most once per evaluation and stay inside the autodiff trace.
   `tests/optim/test_problem.py::test_linearize_gradient_matches_autograd_of_loss`.
 - `window=` is trusted; `check_jacobian` tests it and every analytic `jacobian`. Registration refuses a time-local

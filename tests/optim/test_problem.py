@@ -1,6 +1,7 @@
 """``optim``: linearization against autograd and finite differences, cache, bounds, masks, solvers."""
 
 import ast
+import functools
 import re
 from pathlib import Path
 
@@ -118,6 +119,25 @@ def test_unknown_read_fails_at_registration():
     problem = optim.Problem({"x": torch.zeros(2, 3)})
     with pytest.raises(KeyError, match="typo"):
         problem.residual("bad", lambda typo: typo)
+
+
+def test_a_keyword_that_partial_binds_is_no_read():
+    """A term's reads are passed by position: a keyword ``functools.partial`` binds after them keeps its value, and
+    one it binds before them leaves keyword-only parameters no call can fill, refused at registration."""
+
+    def scaled(x, target, scale):
+        return scale * (x - target)
+
+    def scale_first(scale, x, target):
+        return scale * (x - target)
+
+    problem = optim.Problem({"x": torch.zeros(2, 3)}, data={"target": torch.ones(2, 3)})
+    problem.residual("fit", functools.partial(scaled, scale=2.0))
+    assert problem.terms["fit"].reads == ("x", "target")
+    # Oracle: 2 · (0 - 1) by hand.
+    torch.testing.assert_close(problem.residuals()["fit"], torch.full((2, 3), -2.0))
+    with pytest.raises(exceptions.ArgumentError, match=r"keyword-only parameters \['x', 'target'\]"):
+        problem.residual("first", functools.partial(scale_first, scale=2.0))
 
 
 def test_time_local_terms_match_row_by_row_autodiff():
@@ -723,7 +743,7 @@ def test_scalar_term_that_reads_only_data_linearizes():
 def test_each_private_name_is_used_only_by_the_module_that_defines_it():
     """The split modules (evaluation, linearization, phases, constrained) read a ``Problem`` through its public fields."""
     reach_ins = []
-    for path in sorted(Path(optim.__file__).parent.glob("*.py")):
+    for path in sorted(Path(optim.__file__).parent.rglob("*.py")):
         tree = ast.parse(path.read_text())
         defined = {node.name for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.ClassDef))}
         defined |= {

@@ -93,6 +93,9 @@ Enforcement: `[ruff:BLE001,E722]`; `[review]`.
 Terms and cached values name what they read by string (`reads=("state",)`). An unknown name raises
 `UnknownNameError` (a `KeyError`) from the registration calls `Problem.residual`, `Problem.scalar` and
 `Problem.cached` (`src/better_robot/optim/problem.py::Problem._resolve_reads`), never from inside a
-solve: wiring mistakes are found before the first step, with the message naming the known values.
+solve: wiring mistakes are found before the first step, with the message naming the known values. Reads left to
+the parameter names are passed by position, so a keyword-only parameter is no read: it keeps its default (a keyword
+that `functools.partial` binds), and one without a default raises `ArgumentError` there.
 
-Enforcement: `tests/optim/test_problem.py::test_unknown_read_fails_at_registration`.
+Enforcement: `tests/optim/test_problem.py::test_unknown_read_fails_at_registration`,
+`tests/optim/test_problem.py::test_a_keyword_that_partial_binds_is_no_read`.

@@ -4,8 +4,8 @@
 # ///
 """Find hot-path patterns that break ``torch.compile`` or CUDA throughput (C-TENS-4).
 
-Walks the AST of every file under ``src/better_robot/{kinematics,dynamics,lie,spatial,terms}`` and of
-``src/better_robot/optim/{solvers,linear,linearization}.py`` (the hot paths of C-TENS-4) and reports each forbidden
+Walks the AST of every file under ``src/better_robot/{kinematics,dynamics,lie,spatial,terms,optim/solvers}`` and of
+``src/better_robot/optim/{linear,linearization,qp}.py`` (the hot paths of C-TENS-4) and reports each forbidden
 idiom:
 
 * ``.item()`` / ``.cpu()`` / ``.tolist()`` / ``.numpy()`` — force a CUDA-host sync.
@@ -32,13 +32,12 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 ROOT = REPO / "src" / "better_robot"
-WATCHED_DIRS = ("kinematics", "dynamics", "lie", "spatial", "terms")
+WATCHED_DIRS = ("kinematics", "dynamics", "lie", "spatial", "terms", "optim/solvers")
 # Keep this list narrow: public ``Problem`` methods intentionally perform
 # host-side boundary validation, while the solver step and the linearization and
 # linear algebra it runs every iteration must remain sync-free. Drivers may use a
 # reasoned ``# bench-ok`` exemption at their eager boundaries.
 WATCHED_FILES = (
-    "src/better_robot/optim/solvers.py",
     "src/better_robot/optim/linear.py",
     "src/better_robot/optim/linearization.py",
     "src/better_robot/optim/qp.py",
@@ -154,7 +153,10 @@ def _function_name(parents: list[ast.AST]) -> str | None:
 
 
 def _is_named_block_solver(file: Path) -> bool:
-    return any(file.as_posix().endswith(f"/{relative}") for relative in WATCHED_FILES)
+    path = file.as_posix()
+    return (
+        any(path.endswith(f"/{relative}") for relative in WATCHED_FILES) or "/src/better_robot/optim/solvers/" in path
+    )
 
 
 def _exempt(line: str) -> bool:
