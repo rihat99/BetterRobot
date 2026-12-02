@@ -174,8 +174,8 @@ def test_a_ruff_code_cited_as_an_enforcer_names_a_selected_rule() -> None:
     is not an enforcer.
     """
     assert _ruff_code_problem("PLC9999") == "ruff code PLC9999 is no ruff rule"
-    # E501 is selected through E, then ignored.
-    assert _ruff_code_problem("E501") == "ruff code E501 not selected"
+    # PLR2004 is selected through PLR, then ignored.
+    assert _ruff_code_problem("PLR2004") == "ruff code PLR2004 not selected"
     assert _ruff_code_problem("PLC0415") is None
 
 

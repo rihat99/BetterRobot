@@ -39,7 +39,7 @@ DESCRIPTION is a URDF or MJCF file whose meshes resolve beside it, or the name o
 `robot_descriptions` module (`g1_description`). Such a module fetches the description
 into its cache on first use. The file's `command` records the call. Run it from the
 repository root.
-"""
+"""  # noqa: E501, W505
 
 from __future__ import annotations
 

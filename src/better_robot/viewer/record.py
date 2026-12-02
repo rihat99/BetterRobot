@@ -75,7 +75,7 @@ PROBE = r"""
   if (!state.gl || typeof state.gl.setClearColor !== 'function') missing.push('r3f state.gl');
   return missing;
 })()
-"""
+"""  # noqa: E501
 
 # The recorder installed in the page as window.__brRecorder. Python awaits its methods
 # with Runtime.evaluate.
@@ -179,7 +179,7 @@ _RECORDER = r"""
   window.__brRecorder = rec;
   return true;
 })()
-""".replace("__MARKER__", _MARKER)
+""".replace("__MARKER__", _MARKER)  # noqa: E501
 
 
 def _record(

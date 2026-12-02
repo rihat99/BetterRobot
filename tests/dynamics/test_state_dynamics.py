@@ -24,13 +24,13 @@ from tests.support.robots import g1_urdf, panda_urdf
 
 @pytest.fixture(scope="module")
 def g1() -> br.Model:
-    """The free-flying G1 in float64."""
+    """Load the free-flying G1 in float64."""
     return br.load(g1_urdf(), root_joint=br.model.JointFreeFlyer(), dtype=torch.float64)
 
 
 @pytest.fixture(scope="module")
 def panda() -> br.Model:
-    """The Panda in float64."""
+    """Load the Panda in float64."""
     return br.load(panda_urdf(), dtype=torch.float64)
 
 

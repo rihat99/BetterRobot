@@ -291,7 +291,7 @@ def tracking():
     return _tracking(torch.device("cpu"))
 
 
-def test_each_behaviour_row_holds_while_track_follows_targets_through_the_forbidden_regions(
+def test_each_behaviour_row_holds_while_track_follows_targets_through_the_forbidden_regions(  # noqa: E501
     tracking,
 ) -> None:
     """Track keeps every behaviour row within 1e-4 while targets break them.

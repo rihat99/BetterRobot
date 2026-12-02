@@ -574,7 +574,7 @@ def test_manipulability_keeps_float32_digits_near_a_singularity():
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
-def test_manipulability_autodiff_gradient_is_finite_at_singular_configurations_under_any_weight(
+def test_manipulability_autodiff_gradient_is_finite_at_singular_configurations_under_any_weight(  # noqa: E501
     dtype,
 ):
     """The autodiff gradient of manipulability is finite at singular poses.

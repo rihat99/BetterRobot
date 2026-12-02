@@ -910,7 +910,7 @@ def test_bone_is_never_thicker_than_the_glyphs_it_joins(
     assert joined.sum() >= len(glyphs) - 1
 
 
-def test_g1_minimal_clusters_close_joints_alike_on_both_sides_and_without_geometry() -> (
+def test_g1_minimal_clusters_close_joints_alike_on_both_sides_and_without_geometry() -> (  # noqa: E501
     None
 ):
     model, spheres = _g1()
@@ -1443,7 +1443,7 @@ def test_a_chain_on_rods_ends_in_a_round_cap_and_no_body_draws_a_block() -> None
     assert drawn == {("cap", "l3")}
 
 
-def test_a_limit_arc_spans_its_joint_s_limits_and_its_tick_sits_at_the_joint_s_angle() -> (
+def test_a_limit_arc_spans_its_joint_s_limits_and_its_tick_sits_at_the_joint_s_angle() -> (  # noqa: E501
     None
 ):
     """Each limit arc spans its joint's limits, and its tick sits at the angle.

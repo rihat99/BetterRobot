@@ -203,13 +203,13 @@ def test_every_form_of_a_builtin_raise_is_found(statement: str, builtin: str) ->
 
 @pytest.fixture(scope="module")
 def arm_model():
-    """The one-revolute arm, built once for the module."""
+    """Build the one-revolute arm, once for the module."""
     return build_model(one_revolute_arm_ir())
 
 
 @pytest.fixture(scope="module")
 def free_flyer_model():
-    """A free-flyer base with one revolute link, built once for the module."""
+    """Build a free-flyer base with one revolute link, once for the module."""
     builder = ModelBuilder("floating")
     builder.add_body("base", mass=1.0)
     builder.add_body("link1", mass=0.5)

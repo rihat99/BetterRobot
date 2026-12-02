@@ -41,7 +41,7 @@ def test_the_dtype_rule_keeps_float32_and_float64() -> None:
         check_dtype("float64")
 
 
-def test_check_broadcast_returns_the_shape_or_names_two_arguments_that_do_not_broadcast() -> (
+def test_check_broadcast_returns_the_shape_or_names_two_arguments_that_do_not_broadcast() -> (  # noqa: E501
     None
 ):
     """`check_broadcast` returns the batch shape or names the pair that fails."""

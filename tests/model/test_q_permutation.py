@@ -17,7 +17,7 @@ from better_robot.model import (
 
 @pytest.fixture
 def mixed_dof_model():
-    """A free-flyer root with a ball, a hinge and a planar joint."""
+    """Build a free-flyer root with a ball, a hinge and a planar joint."""
     builder = ModelBuilder("mixed_dof_permutation")
     base = builder.add_body("base")
     ball_link = builder.add_body("ball_link")

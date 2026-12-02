@@ -594,7 +594,7 @@ _DECODE = r"""
   }
   return out;
 })
-"""
+"""  # noqa: E501
 
 
 def _ball_viewer(theme: Theme) -> Viewer:
@@ -637,7 +637,7 @@ def _backdrop_top(theme: Theme) -> np.ndarray:
 
 
 @pytest.mark.slow
-def test_the_viser_client_still_has_what_the_recorder_drives_and_a_clip_shows_each_step_once() -> (
+def test_the_viser_client_still_has_what_the_recorder_drives_and_a_clip_shows_each_step_once() -> (  # noqa: E501
     None
 ):
     viewer = _ball_viewer(DARK)

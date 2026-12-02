@@ -254,7 +254,7 @@ def test_a_mesh_file_whose_material_file_is_missing_takes_the_shapes_colour(
     assert spec.trimesh is None and spec.color == pytest.approx((0.9, 0.7, 0.2))
 
 
-def test_load_meshes_refuses_a_model_for_the_geometry_and_a_collision_that_is_not_a_bool() -> (
+def test_load_meshes_refuses_a_model_for_the_geometry_and_a_collision_that_is_not_a_bool() -> (  # noqa: E501
     None
 ):
     """`load_meshes` refuses a model for the geometry and a non-bool collision.
@@ -381,7 +381,7 @@ def _matrices(wxyz: np.ndarray) -> np.ndarray:
     return matrices.numpy()
 
 
-def test_robot_visual_skeleton_with_every_overlay_is_six_nodes_that_a_step_writes_once() -> (
+def test_robot_visual_skeleton_with_every_overlay_is_six_nodes_that_a_step_writes_once() -> (  # noqa: E501
     None
 ):
     model = br.load(g1_urdf(), root_joint=br.JointFreeFlyer())
@@ -653,7 +653,7 @@ def test_robot_visual_update_equals_building_with_that_configuration() -> None:
         updated.update(torch.stack([q, q]))
 
 
-def test_robot_visual_update_with_one_configuration_holds_it_at_every_step_of_the_clip() -> (
+def test_robot_visual_update_with_one_configuration_holds_it_at_every_step_of_the_clip() -> (  # noqa: E501
     None
 ):
     """An update with one configuration holds it at every step of the clip.
@@ -713,7 +713,7 @@ def test_robot_visual_keeps_a_detached_copy_of_q() -> None:
     assert not robot.q.requires_grad and robot.q.data_ptr() != q.data_ptr()
 
 
-def test_robot_visuals_take_one_hue_each_also_after_a_replace_and_share_the_sidebar_controls() -> (
+def test_robot_visuals_take_one_hue_each_also_after_a_replace_and_share_the_sidebar_controls() -> (  # noqa: E501
     None
 ):
     model = br.load(panda_urdf())
@@ -741,7 +741,7 @@ def test_robot_visuals_take_one_hue_each_also_after_a_replace_and_share_the_side
     assert third.hue == first.hue != second.hue
 
 
-def test_a_robot_that_joins_the_shared_controls_keeps_its_own_state_and_moves_them_to_it() -> (
+def test_a_robot_that_joins_the_shared_controls_keeps_its_own_state_and_moves_them_to_it() -> (  # noqa: E501
     None
 ):
     """A new robot keeps its own state and moves the shared controls to it.
@@ -1152,7 +1152,7 @@ def test_robot_visual_bounds_reach_the_collision_meshes_and_no_further() -> None
         ).all()
 
 
-def test_robot_visual_bounds_hold_a_skin_that_reaches_past_the_joints_also_after_update() -> (
+def test_robot_visual_bounds_hold_a_skin_that_reaches_past_the_joints_also_after_update() -> (  # noqa: E501
     None
 ):
     """The bounds hold a skin that reaches past the joints, also after update.
@@ -1193,7 +1193,7 @@ def test_robot_visual_bounds_hold_a_skin_that_reaches_past_the_joints_also_after
             assert inside.all(axis=-1).any(axis=0).all()  # each vertex in a box
 
 
-def test_robot_visual_leaves_nothing_behind_when_removed_and_builds_again_when_added() -> (
+def test_robot_visual_leaves_nothing_behind_when_removed_and_builds_again_when_added() -> (  # noqa: E501
     None
 ):
     robot, server, viewer = _g1_visual(collision=True, frames=True)
@@ -1285,7 +1285,7 @@ def test_robot_visual_reads_each_mesh_file_once(
 @pytest.mark.parametrize(
     "content", [None, b"solid empty\nendsolid empty\n"], ids=["missing", "empty"]
 )
-def test_a_collision_mesh_that_does_not_load_raises_for_the_overlay_and_the_skeleton_sizes_its_body_without_it(
+def test_a_collision_mesh_that_does_not_load_raises_for_the_overlay_and_the_skeleton_sizes_its_body_without_it(  # noqa: E501
     tmp_path: Path, content: bytes | None
 ) -> None:
     """A collision mesh that does not load raises for the overlay only.
@@ -1443,7 +1443,7 @@ def test_joint_values_colour_the_joint_glyphs_with_one_more_write_and_no_new_nod
         )
 
 
-def test_joint_values_as_size_with_a_growth_pair_shrink_a_glyph_at_the_low_end_and_keep_the_rods() -> (
+def test_joint_values_as_size_with_a_growth_pair_shrink_a_glyph_at_the_low_end_and_keep_the_rods() -> (  # noqa: E501
     None
 ):
     """A growth pair scales the knee's glyph by its values and keeps the rods.

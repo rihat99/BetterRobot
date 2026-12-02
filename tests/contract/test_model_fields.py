@@ -81,7 +81,7 @@ def test_kinds_are_read_from_a_table_row_or_an_attributes_entry() -> None:
 
 @pytest.fixture(scope="module")
 def panda() -> Model:
-    """The Panda model, loaded once for the module."""
+    """Load the Panda model, once for the module."""
     return load(panda_urdf())
 
 

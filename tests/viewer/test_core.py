@@ -161,7 +161,7 @@ def test_set_pose_places_a_tag_after_it_was_added_and_aim_frames_it_turned() -> 
     assert [layer.name for layer in viewer.layers] == ["p"]
 
 
-def test_a_pose_of_non_finite_or_non_numeric_values_is_refused_and_a_near_unit_quaternion_is_normalised() -> (
+def test_a_pose_of_non_finite_or_non_numeric_values_is_refused_and_a_near_unit_quaternion_is_normalised() -> (  # noqa: E501
     None
 ):
     """A non-finite or non-numeric pose is refused, a near-unit one normalised.
@@ -406,7 +406,7 @@ def test_frames_points_and_ground_layers_write_the_expected_arrays() -> None:
     assert scene.nodes["/g/ground/grid"].props["position"] == (0.0, 0.0, 0.5)
 
 
-def test_a_layer_draws_its_array_attributes_so_an_edit_in_place_and_a_redraw_update_the_scene() -> (
+def test_a_layer_draws_its_array_attributes_so_an_edit_in_place_and_a_redraw_update_the_scene() -> (  # noqa: E501
     None
 ):
     """An edit in place of a layer's float32 attributes reaches the scene.
@@ -442,7 +442,7 @@ def test_a_layer_draws_its_array_attributes_so_an_edit_in_place_and_a_redraw_upd
     assert np.shares_memory(PointsLayer("static", origins[0]).points, origins)
 
 
-def test_radii_and_a_static_coloured_mesh_follow_the_array_rule_and_no_layer_keeps_a_strided_view() -> (
+def test_radii_and_a_static_coloured_mesh_follow_the_array_rule_and_no_layer_keeps_a_strided_view() -> (  # noqa: E501
     None
 ):
     """Radii and static mesh edits are drawn, and strided input is copied.
@@ -696,7 +696,7 @@ def test_image_panel_shows_the_image_of_the_current_step_eager_or_lazy() -> None
     assert eager_image.removed and lazy_image.removed
 
 
-def test_theme_shades_run_from_dark_drum_faces_to_pale_bones_with_bodies_in_the_hue() -> (
+def test_theme_shades_run_from_dark_drum_faces_to_pale_bones_with_bodies_in_the_hue() -> (  # noqa: E501
     None
 ):
     theme = Theme()
@@ -969,7 +969,7 @@ def test_removing_or_replacing_a_layer_never_restyles_the_others() -> None:
     assert "meshes" not in style.options and style.value in style.options
 
 
-def test_layers_section_has_a_checkbox_per_tag_once_there_are_two_and_follows_set_visible() -> (
+def test_layers_section_has_a_checkbox_per_tag_once_there_are_two_and_follows_set_visible() -> (  # noqa: E501
     None
 ):
     server = FakeServer()
@@ -1343,7 +1343,7 @@ def test_aim_look_from_looks_from_the_side_of_the_point_at_the_elevation(
     )
 
 
-def test_aim_refuses_look_from_beside_an_azimuth_on_the_up_axis_or_of_another_shape() -> (
+def test_aim_refuses_look_from_beside_an_azimuth_on_the_up_axis_or_of_another_shape() -> (  # noqa: E501
     None
 ):
     server = FakeServer()
@@ -1406,7 +1406,7 @@ def test_the_viewer_aims_after_each_add_until_aim_is_called() -> None:
     np.testing.assert_allclose(server.initial_camera.position, chosen[0])
 
 
-def test_adding_a_layer_reads_the_bounds_of_the_others_only_after_they_were_pushed_again() -> (
+def test_adding_a_layer_reads_the_bounds_of_the_others_only_after_they_were_pushed_again() -> (  # noqa: E501
     None
 ):
     """add reads another layer's boxes again only after a push reached it.
@@ -1443,7 +1443,7 @@ def test_adding_a_layer_reads_the_bounds_of_the_others_only_after_they_were_push
     np.testing.assert_allclose(remembered, viewer.aim())  # the view of a fresh read
 
 
-def test_a_redraw_while_hidden_drops_the_boxes_a_layer_shown_by_its_own_switch_is_framed_by() -> (
+def test_a_redraw_while_hidden_drops_the_boxes_a_layer_shown_by_its_own_switch_is_framed_by() -> (  # noqa: E501
     None
 ):
     """A redraw while hidden drops the boxes that the automatic aim kept.
@@ -1468,7 +1468,7 @@ def test_a_redraw_while_hidden_drops_the_boxes_a_layer_shown_by_its_own_switch_i
     np.testing.assert_allclose(remembered, viewer.aim())  # the view of a fresh read
 
 
-def test_a_step_change_playback_or_a_longer_timeline_keeps_the_boxes_the_automatic_aim_read() -> (
+def test_a_step_change_playback_or_a_longer_timeline_keeps_the_boxes_the_automatic_aim_read() -> (  # noqa: E501
     None
 ):
     """Step changes and a growing timeline make add read no box again.

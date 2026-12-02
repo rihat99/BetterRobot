@@ -87,7 +87,8 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "PLC", "PLE", "PLR", "PLW", "B006", "B008", "T201", "E722", "TID251",
           "FBT001", "FBT002", "BLE001", "ERA001", "ANN201", "S102", "S307"]
-ignore = ["E501", "PLR0913", "PLR2004"]
+extend-select = ["W505", "D205", "D212", "D401", "D415"]
+ignore = ["PLR0913", "PLR2004"]
 # Contract rules with open sites in `src/` run as shrink-only ratchets in tests/contract/test_ruff_ratchets.py, not
 # here: "N" (C-NAME-2), "D1" (C-DOC-1), "ANN001" (C-TEST-2), "SLF001" (C-EXT-3). S102 and S307: no exec or eval
 # (principle 4.2).
@@ -99,6 +100,9 @@ ignore = ["E501", "PLR0913", "PLR2004"]
 "src/better_robot/{lie,spatial,kinematics,dynamics}/**" = ["N803", "N806"]  # monogram names in math code, C-NAME-1
 # C-DOC-1: a class docstring documents its __init__ (mkdocstrings merges the two).
 "src/**" = ["D107"]
+
+[tool.ruff.lint.pycodestyle]
+max-doc-length = 88
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"  # C-DOC-1

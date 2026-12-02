@@ -30,13 +30,13 @@ ABA_DIFFERENCE_TOLERANCE = 1e-6
 
 @pytest.fixture(scope="module")
 def panda():
-    """The Panda model in float64, loaded once for the module."""
+    """Load the Panda model in float64, once for the module."""
     return br.load(panda_urdf(), dtype=torch.float64)
 
 
 @pytest.fixture(scope="module")
 def g1():
-    """The G1 model with a free-flyer root in float64, loaded once."""
+    """Load the G1 model with a free-flyer root in float64, once."""
     return br.load(g1_urdf(), root_joint=br.model.JointFreeFlyer(), dtype=torch.float64)
 
 

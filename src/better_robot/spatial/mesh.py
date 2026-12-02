@@ -108,7 +108,6 @@ def orient_faces_by_component(
 ) -> torch.Tensor:
     """Rewind faces so each connected component is consistent and outward.
 
-
     This is a best effort that tolerates imperfect topology. Two triangles that share
     an edge agree when they traverse it in opposite directions. Authored meshes are
     often not closed 2-manifolds (parts stitched at a seam with boundary edges,

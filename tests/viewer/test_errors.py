@@ -289,7 +289,7 @@ def test_robot_visual_names_q_when_its_shape_is_wrong() -> None:
         RobotVisual(model, np.zeros(model.nq + 1))
 
 
-def test_a_skin_with_a_column_per_body_joint_not_per_model_joint_names_the_weights() -> (
+def test_a_skin_with_a_column_per_body_joint_not_per_model_joint_names_the_weights() -> (  # noqa: E501
     None
 ):
     """A wrong bone count raises a ShapeError naming the weights or bone poses.

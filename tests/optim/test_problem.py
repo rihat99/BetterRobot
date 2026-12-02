@@ -1009,7 +1009,7 @@ def test_shared_columns_through_a_backward_without_grad_fail_at_registration():
         assert optim.check_jacobian(valid)["view"] < 1e-12
 
 
-def test_a_gradient_without_grad_for_an_input_off_the_variables_path_passes_registration():
+def test_a_gradient_without_grad_for_an_input_off_the_variables_path_passes_registration():  # noqa: E501
     """An off-path input's gradient computed without grad passes registration.
 
     Autograd discards the gradient a backward returns for an input off the path from

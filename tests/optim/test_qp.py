@@ -560,7 +560,7 @@ def test_padding_and_repeated_rows_do_not_move_the_solution() -> None:
     torch.testing.assert_close(doubled.x, plain.x, atol=1e-8, rtol=0)
 
 
-def test_a_zero_row_that_cannot_hold_stays_bounded_and_crossed_bounds_are_an_equality() -> (
+def test_a_zero_row_that_cannot_hold_stays_bounded_and_crossed_bounds_are_an_equality() -> (  # noqa: E501
     None
 ):
     problem = _problems(16, 5, 8, seed=1)

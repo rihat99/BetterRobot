@@ -87,7 +87,7 @@ def test_centroidal_g1_free_flyer():
     )
 
 
-def test_centroidal_momentum_broadcasts_v_with_the_state_batch_and_raises_shape_error_otherwise():
+def test_centroidal_momentum_broadcasts_v_with_the_state_batch_and_raises_shape_error_otherwise():  # noqa: E501
     """`v` broadcasts with the state batch both ways, else raises ShapeError.
 
     As in `frame_jacobian_time_variation`, a shared (nv,) and a (5, 3, nv) give each

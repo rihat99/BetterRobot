@@ -314,7 +314,7 @@ class Blocks:
     color: tuple[RGB | None, ...]
 
     def __len__(self) -> int:
-        """The number of instances."""
+        """Return the number of instances."""
         return len(self.part)
 
 

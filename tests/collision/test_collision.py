@@ -15,7 +15,7 @@ DT = torch.float64
 
 @pytest.fixture(scope="module")
 def panda():
-    """The Panda in float64, loaded once per module."""
+    """Load the Panda in float64, once per module."""
     return br.load(panda_urdf(), dtype=DT)
 
 

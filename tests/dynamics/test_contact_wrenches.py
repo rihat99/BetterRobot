@@ -28,7 +28,7 @@ FRAMES = {
 
 @pytest.fixture(scope="module")
 def g1() -> br.Model:
-    """The floating G1 with the frames of `FRAMES`."""
+    """Load the floating G1 with the frames of `FRAMES`."""
     ir = parse(g1_urdf())
     ir.frames += [
         IRFrame(name=name, parent_body=body, placement=torch.tensor(pose))

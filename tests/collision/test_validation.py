@@ -111,7 +111,7 @@ def test_sphere_sdf_needs_a_three_axis_grid() -> None:
 
 @pytest.fixture(scope="module")
 def panda() -> br.model.Model:
-    """The Panda in float64, loaded once per module."""
+    """Load the Panda in float64, once per module."""
     return br.load(panda_urdf(), dtype=torch.float64)
 
 

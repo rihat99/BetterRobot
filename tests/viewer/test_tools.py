@@ -105,7 +105,7 @@ def test_a_failing_gizmo_callback_stops_the_worker_and_raises_on_wait(
     assert [type(error) for error in reported] == [ArithmeticError]
 
 
-def test_remove_finishes_the_running_callback_drops_the_pending_pose_and_releases_waiters() -> (
+def test_remove_finishes_the_running_callback_drops_the_pending_pose_and_releases_waiters() -> (  # noqa: E501
     None
 ):
     server = FakeServer()
@@ -246,7 +246,7 @@ def test_ray_hit_sphere_and_rect_selection() -> None:
     ).tolist() == [0, 1, 2]
 
 
-def test_a_camera_frustum_is_a_pose_in_the_library_order_also_from_a_browser_camera() -> (
+def test_a_camera_frustum_is_a_pose_in_the_library_order_also_from_a_browser_camera() -> (  # noqa: E501
     None
 ):
     """A frustum from a browser camera holds its pose in the library order.

@@ -158,7 +158,7 @@ def test_every_supported_concrete_scalar_kind_builds_a_reduced_map(factory) -> N
     )
 
 
-def test_mimic_chains_resolve_to_the_public_root_with_composed_multiplier_and_offset() -> (
+def test_mimic_chains_resolve_to_the_public_root_with_composed_multiplier_and_offset() -> (  # noqa: E501
     None
 ):
     """A mimic of a mimic resolves to the root with composed parameters."""

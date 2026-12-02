@@ -36,7 +36,7 @@ MODEL_MEMO = (
 
 # Private names shared inside one module or one class. optim's rule is that a private
 # name is used only by the module that defines it
-# (`tests/optim/test_problem.py::test_each_private_name_is_used_only_by_the_module_that_defines_it`).
+# (`tests/optim/test_problem.py::test_each_private_name_is_used_only_by_the_module_that_defines_it`).  # noqa: E501, W505
 SAME_MODULE = (
     "ArrowNormal factors and reorders its time band through the BandedNormal it "
     "holds, a class of its module"

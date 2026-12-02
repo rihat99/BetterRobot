@@ -24,14 +24,14 @@ from tests.support.robots import g1_urdf, panda_urdf
 
 @pytest.fixture(scope="module")
 def panda_model():
-    """The Panda model, loaded once per module."""
+    """Load the Panda model, once per module."""
     path = panda_urdf()
     return load(path)
 
 
 @pytest.fixture(scope="module")
 def panda_ir():
-    """The Panda IR, parsed once per module."""
+    """Parse the Panda IR, once per module."""
     path = panda_urdf()
     return parse_urdf(path)
 
@@ -70,7 +70,7 @@ def test_panda_identity_mimic_is_accepted_with_metadata(panda_model, panda_ir):
 
 @pytest.fixture(scope="module")
 def g1_model():
-    """The G1 with a free-flyer root, loaded once per module."""
+    """Load the G1 with a free-flyer root, once per module."""
     path = g1_urdf()
     return load(path, root_joint=JointFreeFlyer())
 

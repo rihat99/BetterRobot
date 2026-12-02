@@ -163,7 +163,7 @@ sample over `iterations`) and success in place of the page faults.
   dtype. A Pinocchio row (a serial loop) matches every device and batch at its batch-1
   time per sample.
 - CPU rows above `CPU_HEADLINE_BATCH` are flagged: page faults dominate them.
-"""
+"""  # noqa: E501, W505
 
 from __future__ import annotations
 

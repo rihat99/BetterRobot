@@ -335,7 +335,7 @@ def _is_tensor_expr(  # noqa: PLR0911, PLR0912 - explicit AST cases are auditabl
 
 
 def _is_python_number(node: ast.expr) -> bool:
-    """A literal number or bool, or its negation."""
+    """Tell whether `node` is a literal number or bool, or its negation."""
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
         node = node.operand
     return isinstance(node, ast.Constant) and isinstance(node.value, (int, float))

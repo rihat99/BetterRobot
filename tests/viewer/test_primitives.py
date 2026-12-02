@@ -56,7 +56,7 @@ def test_lines_step_their_segments_and_take_the_theme_ink_unless_coloured() -> N
     np.testing.assert_array_equal(red.props["colors"], np.full((2, 2, 3), [255, 0, 0]))
 
 
-def test_a_mesh_takes_one_colour_per_vertex_static_as_one_glb_deforming_as_one_node_per_colour() -> (
+def test_a_mesh_takes_one_colour_per_vertex_static_as_one_glb_deforming_as_one_node_per_colour() -> (  # noqa: E501
     None
 ):
     server = FakeServer()
