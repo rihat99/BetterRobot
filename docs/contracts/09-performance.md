@@ -52,9 +52,9 @@ Enforcement: `tests/contract/test_performance_rules.py::test_only_the_entry_poin
 host-syncing operators of every hot entry point and compares them with `benchmarks/thresholds/torch-<version>.json`;
 a counter above its threshold fails. The same run is the accuracy gate of the solver rows: the share of IK targets
 reached, the worst clearance violation and the tracker's mean loss stay within `benchmarks/thresholds/accuracy.json`
-(a floor or a ceiling each, measured on CPU and CUDA), so a solver that keeps its counters but loses accuracy fails
-too. Wall time is a measurement, not a gate: an optimisation shows
+(a floor or a ceiling each, measured on CPU and CUDA; a value that is not finite fails), so a solver that keeps its
+counters but loses accuracy fails too. Wall time is a measurement, not a gate: an optimisation shows
 `benchmarks/speed.py` before and after in its review.
 `C-PERF-4` ("Measure before optimising") is retired and its ID is not reused.
 
-Enforcement: `tests/contract/test_compile_counters.py`.
+Enforcement: `tests/contract/test_compile_counters.py`, `tests/benchmarks/test_accuracy_gate.py`.

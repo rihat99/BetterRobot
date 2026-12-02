@@ -31,7 +31,8 @@ The run exits 1 when a counter row exceeds its threshold in
 ``benchmarks/thresholds/torch-<version>.json``, has none, or no such file exists for the installed torch; a thresholds
 file is this runner's ``--counters-only`` output from a clean commit, changed only in a commit of its own. It also
 exits 1 when a solver row's accuracy passes its bound in ``benchmarks/thresholds/accuracy.json`` (``min`` a floor,
-``max`` a ceiling, on every device), a file changed only in a commit of its own that says how each bound was measured.
+``max`` a ceiling, on every device) or is not finite, a file changed only in a commit of its own that says how
+each bound was measured.
 
 Wall time is the median of up to ``--repeats`` calls (at least 3; fewer once a row has run 2 s) after one
 warm-up call, with the minor page faults per call; the counters are taken after it. It is recorded, never gated: the
@@ -48,6 +49,7 @@ from __future__ import annotations
 import argparse
 import gc
 import json
+import math
 import os
 import sys
 import time
@@ -275,7 +277,8 @@ def compile_counts(fn: Callable[..., Any], args: tuple, sweep: tuple[tuple, ...]
 
 
 def accuracy_problems(rows: list[dict[str, Any]]) -> list[str]:
-    """Each accuracy field of the measured ``rows`` below its ``min`` or above its ``max`` in ``ACCURACY``."""
+    """Each accuracy field of the measured ``rows`` that is not finite, below its ``min`` or above its ``max`` in
+    ``ACCURACY``."""
     measured = {row["row"]: row for row in rows}
     problems = []
     for key, bounds in json.loads(ACCURACY.read_text()).items():
@@ -285,6 +288,9 @@ def accuracy_problems(rows: list[dict[str, Any]]) -> list[str]:
             value = measured[key][field]
             if bound.keys() - {"min", "max"}:
                 problems.append(f"{key}: {field} has bounds {sorted(bound)}; a bound is min or max")
+            if not math.isfinite(value):
+                problems.append(f"{key}: {field} {value} is not finite")
+                continue
             if "min" in bound and value < bound["min"]:
                 problems.append(f"{key}: {field} {value} < floor {bound['min']}")
             if "max" in bound and value > bound["max"]:

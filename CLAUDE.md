@@ -46,8 +46,9 @@ tolerance, a counter threshold, the edge table) changes only in a commit of its 
   its own tolerance.
 - Counters: graph breaks, recompiles, operators and host syncs of the counter rows never exceed
   `benchmarks/thresholds/torch-2.13.0.json` (rule C-PERF-3, `tests/contract/test_compile_counters.py`).
-- Solver accuracy: the same run fails when an IK row's `success_fraction` falls below its floor, or a clearance
-  violation or the tracker's `mean_loss` rises above its ceiling, in `benchmarks/thresholds/accuracy.json`.
+- Solver accuracy: the same run fails when an IK row's `success_fraction` falls below its floor, a clearance
+  violation or the tracker's `mean_loss` rises above its ceiling, in `benchmarks/thresholds/accuracy.json`, or one
+  of them is not finite (`tests/benchmarks/test_accuracy_gate.py`).
 - Ratchets in `tests/contract/ratchets/` only shrink, which a reviewer checks, and an entry leaves in the commit
   that fixes it, which each ratchet's test checks (it fails on a stale entry); pyright's errors stay under the `CAP`
   of `tests/contract/test_pyright_ratchet.py`.

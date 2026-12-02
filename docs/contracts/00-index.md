@@ -68,7 +68,7 @@ Read the pages in order once; afterwards use the matrix below to find the rule b
 | C-EXT-7 | `tests/contract/test_extension_points.py::test_normal_equations_come_from_a_sink` |
 | C-EXT-8 | `tests/collision/test_collision.py::test_a_new_obstacle_shape_is_only_a_function`, `tests/collision/test_collision.py::test_a_distance_fn_torch_func_cannot_transform_takes_the_autodiff_route`, `[review]` |
 | C-PERF-2 | `tests/contract/test_performance_rules.py::test_a_batch_dispatches_the_same_operators_at_every_size` |
-| C-PERF-3 | `tests/contract/test_compile_counters.py` |
+| C-PERF-3 | `tests/contract/test_compile_counters.py`, `tests/benchmarks/test_accuracy_gate.py` |
 | C-PERF-5 | `tests/contract/test_performance_rules.py::test_only_the_entry_point_compiles_and_nothing_builds_a_kernel` |
 | C-DOC-1 | `tests/contract/test_ruff_ratchets.py`, `[review]` |
 | C-DOC-2 | `tests/docs/test_snippets.py` |
