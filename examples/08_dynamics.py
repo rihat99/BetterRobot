@@ -1,4 +1,4 @@
-"""Use inverse dynamics for gravity compensation and verify it with forward dynamics."""
+"""Gravity compensation by inverse dynamics, checked by forward dynamics."""
 
 import torch
 
@@ -10,12 +10,12 @@ def build_pendulum() -> br.Model:
     """Build a one-joint pendulum with a gravity-sensitive center of mass."""
     builder = br.ModelBuilder("pendulum")
     builder.add_body("base", mass=0.0)
-    builder.add_body(
-        "link",
-        mass=2.0,
-        com=torch.tensor([0.3, 0.0, 0.0]),
-        inertia=torch.diag(torch.tensor([0.2, 0.3, 0.4])),
-    )
+
+    # The center of mass sits off the joint axis, so gravity loads the joint.
+    com = torch.tensor([0.3, 0.0, 0.0])
+    inertia = torch.diag(torch.tensor([0.2, 0.3, 0.4]))
+    builder.add_body("link", mass=2.0, com=com, inertia=inertia)
+
     builder.add_joint(
         "shoulder",
         kind=JointRevolute(axis=(0.0, 1.0, 0.0)),
@@ -25,6 +25,7 @@ def build_pendulum() -> br.Model:
         lower=-2.0,
         upper=2.0,
     )
+
     return br.io.build_model(builder.finalize(), dtype=torch.float64)
 
 

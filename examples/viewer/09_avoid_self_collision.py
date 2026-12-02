@@ -1,18 +1,26 @@
-"""Self-collision avoidance while tracking: drag the target through the robot; ``optim.track`` keeps it out of itself.
+"""Avoid self-collision while tracking: drag the target through the robot.
 
-    uv run python examples/viewer/09_avoid_self_collision.py                      # open http://127.0.0.1:8080
+`optim.track` keeps the robot out of itself.
+
+    # Serve the demo, then open http://127.0.0.1:8080:
+    uv run python examples/viewer/09_avoid_self_collision.py
     uv run python examples/viewer/09_avoid_self_collision.py --robot g1
-    uv run python examples/viewer/09_avoid_self_collision.py --check              # the scripted path, stand-in server
-    uv run python examples/viewer/09_avoid_self_collision.py --record self.webm   # the scripted path, recorded
+    # The scripted path on the stand-in server:
+    uv run python examples/viewer/09_avoid_self_collision.py --check
+    # The scripted path, recorded:
+    uv run python examples/viewer/09_avoid_self_collision.py --record self.webm
 
-Every pair of the sphere set that can collide (``collision.self_collision_pairs`` without the file's ignore list) is
-kept apart by a margin of 2 cm, or by its distance at the start less 1 mm where that is smaller (60 of the standing
-G1's 3890 pairs), so that the start holds every row; the ``closest`` pairs of each tick are the rows of the program
-``track`` solves (``terms.self_clearance(..., hinge=False)``). The GUI switches between those rows, a cost term (a
-weighted hinge, which gives way a little) and off; spheres of a pair more than 1 mm inside its margin turn red. The
-ignore list holds the pairs whose shapes touch at the neutral pose, such as the Panda's hand and fifth link: those
-are never checked. The scripted path drags the hand target through the robot's own body and back, and shows the
-robot without the rows (left) beside the robot with them (right).
+Every pair of the sphere set that can collide (`collision.self_collision_pairs` without
+the file's ignore list) is kept apart by a margin of 2 cm. Where the distance at the
+start less 1 mm is smaller (60 of the standing G1's 3890 pairs), that distance is the
+margin, so that the start holds every row. The `closest` pairs of each tick are the
+rows of the program `track` solves (`terms.self_clearance(..., hinge=False)`). The GUI
+switches between those rows, a cost term (a weighted hinge, which gives way a little)
+and off. Spheres of a pair more than 1 mm inside its margin turn red. The ignore list
+holds the pairs whose shapes touch at the neutral pose, such as the Panda's hand and
+fifth link, and those are never checked. The scripted path drags the hand target
+through the robot's own body and back. It shows the robot without the rows (left)
+beside the robot with them (right).
 """
 
 from __future__ import annotations
@@ -28,9 +36,12 @@ from better_robot import Viewer, collision, forward_kinematics, optim, terms
 from better_robot.viewer import RobotVisual, SpheresLayer
 from better_robot.viewer.tools import PoseGizmo
 
-import avoidance  # beside this file: the command line, robots and scripted run the avoidance demos share
+# Beside this file: the command line, robots and scripted run the avoidance demos share.
+import avoidance
 
-ROBOTS = {  # IK frames (the first follows the target), step per tick, closest pairs as rows, QP iterations
+# IK frames (the first follows the target), step per tick, closest pairs as rows, and
+# QP iterations.
+ROBOTS = {
     "panda": (("panda_hand",), 0.005, 8, 20),
     "g1": (
         (
@@ -41,19 +52,17 @@ ROBOTS = {  # IK frames (the first follows the target), step per tick, closest p
         ),
         0.0063,
         64,
-        100,  # many pairs press at once: 20 iterations leave more steps inexact
+        # Many pairs press at once: 20 iterations leave more steps inexact.
+        100,
     ),
 }
-PATH = {
-    "panda": (-0.3, 0.15, -0.35),
-    "g1": (-0.15, -0.35, 0.05),
-}  # the scripted target's far point, from its start
+
+# The scripted target's far point, from its start.
+PATH = {"panda": (-0.3, 0.15, -0.35), "g1": (-0.15, -0.35, 0.05)}
 MARGIN, TICKS, RED = 0.02, 800, (0.9, 0.1, 0.1)
-FORMS = (
-    "rows",
-    "cost",
-    "off",
-)  # the GUI's choices: the pairs as rows, as a cost term, or not checked
+
+# The GUI's choices: the pairs as rows, as a cost term, or not checked.
+FORMS = ("rows", "cost", "off")
 
 
 def main() -> None:
@@ -63,18 +72,17 @@ def main() -> None:
     spheres, ignore = collision.load_spheres(
         collision.SPHERE_SETS / f"{args.robot}.json", model
     )
-    pairs = collision.self_collision_pairs(
-        model, spheres, ignore=ignore
-    )  # (P, 2) sphere indices
-    apart = collision.self_distances(
-        spheres, forward_kinematics(model, q0), pairs=pairs
-    )[0]  # (P,) at the start
-    margin = (apart - 1e-3).clamp(
-        max=MARGIN
-    )  # (P,): a pair that starts closer keeps its start distance less 1 mm
-    start = forward_kinematics(model, q0).frame_poses[
-        :, [model.frame_id(f) for f in frames]
-    ]  # (1, F, 7)
+
+    # (P, 2) sphere indices of the pairs, and their (P,) distances at the start.
+    pairs = collision.self_collision_pairs(model, spheres, ignore=ignore)
+    start_state = forward_kinematics(model, q0)
+    apart = collision.self_distances(spheres, start_state, pairs=pairs)[0]
+
+    # (P,): a pair that starts closer keeps its start distance less 1 mm.
+    margin = (apart - 1e-3).clamp(max=MARGIN)
+
+    start_poses = forward_kinematics(model, q0).frame_poses
+    start = start_poses[:, [model.frame_id(f) for f in frames]]  # (1, F, 7)
     problems = {
         form: terms.ik_problem(model, dict(zip(frames, start.unbind(1))), q0=q0)
         for form in FORMS
@@ -89,13 +97,23 @@ def main() -> None:
     def tick(
         form: str, target: torch.Tensor, x: dict, warm: optim.QPSolution | None
     ) -> tuple:
-        """One ``track`` step toward ``target (1, 7)`` for the first frame; the others hold their start poses."""
+        """Take one `track` step toward the (1, 7) `target` of the first frame.
+
+        The other frames hold their start poses.
+        """
         problem = problems[form].with_(data={f"target/{frames[0]}": target})
         return optim.track(problem, x, warm=warm, step=step, iterations=iterations)
 
     def look(q: torch.Tensor) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Sphere centres ``(T, S, 3)``, which spheres are in a pair inside its margin ``(T, S)`` and each pair's
-        distance less its margin ``(T, P)`` of ``q (T, nq)``."""
+        """Return sphere centres, spheres inside a margin and pair clearances.
+
+        Args:
+            q: (T, nq) configurations.
+
+        Returns:
+            (T, S, 3) sphere centres, (T, S) whether each sphere is in a pair inside
+            its margin, and (T, P) distance of each pair less its margin.
+        """
         state = forward_kinematics(model, q)
         clearance = collision.self_distances(spheres, state, pairs=pairs) - margin
         inside = (clearance < -1e-3).double()
@@ -110,13 +128,26 @@ def main() -> None:
         q: torch.Tensor,
         offset: tuple[float, float, float] = (0.0, 0.0, 0.0),
     ) -> list:
-        """The robot at ``q (T, nq)``, its spheres and the ones of a pair inside its margin (red), under ``group``."""
+        """Draw the robot and its spheres, red in a pair inside its margin.
+
+        All layers go under `group`.
+
+        Args:
+            q: (T, nq) configurations.
+
+        Returns:
+            The robot layer and the marker layer.
+        """
         centers, red, _ = look(q)
         radii = spheres.radii.numpy()
+
         layers = [
-            RobotVisual(model, q, name="robot", geometry=geometry, root=avoidance.URDFS[args.robot], spheres=spheres,
-                        collision=True),  # the Robot section's Collision box shows the spheres
-            SpheresLayer("inside the margin", centers, radii=radii, colors=RED, opacity=0.8),
+            # The Robot section's Collision box shows the spheres.
+            RobotVisual(model, q, name="robot", geometry=geometry,
+                        root=avoidance.URDFS[args.robot], spheres=spheres,
+                        collision=True),
+            SpheresLayer("inside the margin", centers, radii=radii, colors=RED,
+                         opacity=0.8),
         ]  # fmt: skip
         viewer.add(layers[:1], tags=group, pose=offset)
         viewer.add(layers[1:], tags=group, pose=offset, valid=red)
@@ -132,6 +163,8 @@ def main() -> None:
             start=start[0, 0],
         )
         return
+
+    # The scripted path.
     alpha = (
         0.5
         - 0.5
@@ -139,14 +172,20 @@ def main() -> None:
     )
     path = start[:, 0].repeat(TICKS, 1)  # (TICKS, 7): into the body and back
     path[:, :3] += alpha * torch.tensor(PATH[args.robot], dtype=torch.float64)
+
     for side, form in enumerate(("off", "rows")):
         q, seconds = avoidance.run(tick, form, dict(problems[form].variables), path)
+        deepest_mm = 1e3 * look(q)[2].min()
         print(
-            f"self {form:4s}: deepest pair {1e3 * look(q)[2].min():+8.3f} mm outside its margin ({len(pairs)} pairs, "
-            f"margins {1e3 * margin.min():.2f} to {1e3 * MARGIN:.0f} mm), tick {1e3 * seconds:.1f} ms (median)"
+            f"self {form:4s}: deepest pair {deepest_mm:+8.3f} mm outside its margin "
+            f"({len(pairs)} pairs, "
+            f"margins {1e3 * margin.min():.2f} to {1e3 * MARGIN:.0f} mm), "
+            f"tick {1e3 * seconds:.1f} ms (median)"
         )
+
+        # Every 8th tick: 100 Hz ticks at twice real time.
         offset = (0.0, 1.2 * side - 0.6, 0.0)
-        draw(form, q[::8], offset)  # every 8th tick: 100 Hz ticks at twice real time
+        draw(form, q[::8], offset)
         target = SpheresLayer(
             "target",
             path[::8, None, :3].numpy(),
@@ -154,6 +193,7 @@ def main() -> None:
             colors=(0.1, 0.3, 0.9),
         )
         viewer.add([target], tags=form, pose=offset)
+
     if args.record:
         avoidance.record(viewer, args.record)
 
@@ -167,31 +207,43 @@ def follow(
     x: dict,
     start: torch.Tensor,
 ) -> None:
-    """Track a gizmo that starts at ``start (7,)`` until Ctrl-C, with the form the GUI selects, and redraw
-    ``robot``'s layers after every tick."""
-    with viewer.sidebar.section(
-        "Self-collision"
-    ):  # after the Robot and Layers sections
+    """Track a gizmo until Ctrl-C, with the form the GUI selects.
+
+    The layers of `robot` are redrawn after every tick.
+
+    Args:
+        start: (7,) start pose of the gizmo.
+    """
+    # After the Robot and Layers sections.
+    with viewer.sidebar.section("Self-collision"):
         form = viewer.sidebar.gui.add_dropdown("Form", FORMS)
         readout = viewer.sidebar.gui.add_markdown("")
     gizmo = PoseGizmo(viewer, "target", pose=start.numpy(), scale=0.2)
+
     warm, last = None, form.value
     print(f"drag the target through the robot at {viewer.url}; Ctrl-C to exit")
     while True:
         began = time.perf_counter()
-        if form.value != last:  # another row count: the warm start no longer fits
+        # Another row count: the warm start no longer fits.
+        if form.value != last:
             warm, last = None, form.value
         x, warm = tick(
             form.value, torch.from_numpy(gizmo.pose).to(start)[None], x, warm
         )
         seconds = time.perf_counter() - began
+
         centers, red, clearance = look(x["q"])
         robot[0].update(x["q"])
         robot[1].centers[:] = centers
         robot[1].valid[:] = red
         robot[1].redraw()
-        readout.content = f"deepest pair **{1e3 * clearance.min():.1f} mm** outside its margin  \ntick {1e3 * seconds:.1f} ms"
-        time.sleep(max(0.0, 0.01 - (time.perf_counter() - began)))
+
+        readout.content = (
+            f"deepest pair **{1e3 * clearance.min():.1f} mm** outside its margin  \n"
+            f"tick {1e3 * seconds:.1f} ms"
+        )
+        remaining = 0.01 - (time.perf_counter() - began)
+        time.sleep(max(0.0, remaining))
 
 
 if __name__ == "__main__":

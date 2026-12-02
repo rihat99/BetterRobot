@@ -21,6 +21,8 @@ def main() -> None:
     generator = torch.Generator().manual_seed(0)
     model = br.load(panda_description.URDF_PATH, dtype=torch.float64)
     frame_id = model.frame_id(FRAME)
+
+    # The hand pose at the home configuration.
     q_home = torch.tensor(
         [0.0, -0.785, 0.0, -2.356, 0.0, 1.571, 0.785, 0.02], dtype=torch.float64
     )
@@ -31,30 +33,43 @@ def main() -> None:
     true_map = 0.05 * torch.randn(4, 3, generator=generator, dtype=torch.float64)
 
     def solve(offset: torch.Tensor) -> torch.Tensor:
-        """Joint configuration ``(B, nq)`` that puts the hand at ``home + offset``; differentiable in ``offset``."""
-        target = torch.cat(
-            [home_pose[:3] + offset, home_pose[3:].expand(offset.shape[0], 4)], dim=-1
-        )
-        problem = terms.ik_problem(
-            model, {FRAME: target}, q0=q_home.expand(offset.shape[0], -1)
-        )
-        return optim.solve_layer(problem, optim.LevenbergMarquardt(), iterations=30).x[
-            "q"
-        ]
+        """Solve IK for the hand at the home position plus `offset`.
+
+        The hand keeps the home orientation, and the result is differentiable in
+        `offset`.
+
+        Args:
+            offset: (B, 3) hand offset from the home position.
+
+        Returns:
+            (B, nq) joint configuration.
+        """
+        position = home_pose[:3] + offset
+        orientation = home_pose[3:].expand(offset.shape[0], 4)
+        target = torch.cat([position, orientation], dim=-1)
+        q0 = q_home.expand(offset.shape[0], -1)
+        problem = terms.ik_problem(model, {FRAME: target}, q0=q0)
+        result = optim.solve_layer(problem, optim.LevenbergMarquardt(), iterations=30)
+        return result.x["q"]
 
     q_teacher = solve(codes @ true_map).detach()
+
+    # A linear network learns the map from zero, with the loss on the joints.
     network = torch.nn.Linear(4, 3, bias=False, dtype=torch.float64)
     torch.nn.init.zeros_(network.weight)
     optimizer = torch.optim.Adam(network.parameters(), lr=0.01)
     for step in range(61):
         optimizer.zero_grad()
-        loss = (solve(network(codes)) - q_teacher).square().mean()
+        q_learned = solve(network(codes))
+        loss = (q_learned - q_teacher).square().mean()
         loss.backward()
         optimizer.step()
         if step % 20 == 0:
-            gap = float((network.weight.T - true_map).abs().max().detach())
+            map_error = (network.weight.T - true_map).abs().max()
+            gap = float(map_error.detach())
             print(
-                f"step {step:3d}: joint loss {float(loss):.2e}, largest error of the learned map {gap:.4f}"
+                f"step {step:3d}: joint loss {float(loss):.2e}, "
+                f"largest error of the learned map {gap:.4f}"
             )
 
 

@@ -1,7 +1,8 @@
-"""Hard constraints: reach a point exactly while a link stays under a ceiling.
+"""Hard constraints: reach a point exactly, keep a link under a ceiling.
 
-The cost is "stay close to the start pose". The hand position is an equality constraint and
-the elbow height an inequality; both are ordinary terms, named when calling the solver.
+The cost is "stay close to the start pose". The hand position is an equality constraint
+and the elbow height an inequality. Both are ordinary terms, named when calling the
+solver.
 
     uv run python examples/05_hard_constraints.py
 """
@@ -25,6 +26,8 @@ def main() -> None:
     )
     q_start = q_start[:, : model.nq].expand(64, -1)
     start = forward_kinematics(model, q_start).frame_poses
+
+    # 64 goals within 7.5 cm per axis of the start hand position.
     generator = torch.Generator().manual_seed(0)
     goal = start[:, hand, :3] + 0.15 * (
         torch.rand(64, 3, generator=generator, dtype=torch.float64) - 0.5
@@ -44,6 +47,7 @@ def main() -> None:
         "under", lambda state, ceiling: state.frame_poses[:, elbow, 2:3] - ceiling
     )
 
+    # A penalty solve that ignores the ceiling, then the constrained solve.
     soft = optim.solve(
         problem.with_(weights={"reach": 100.0, "under": 0.0}),
         optim.LevenbergMarquardt(),
@@ -56,6 +60,7 @@ def main() -> None:
         inequalities=("under",),
         tolerance=1e-8,
     )
+
     for label, result in (
         ("penalty only, no ceiling", soft),
         ("hard constraints", hard),
@@ -65,7 +70,8 @@ def main() -> None:
         over = (pose[:, elbow, 2:3] - ceiling).max()
         moved = (result.x["q"] - q_start).norm(dim=-1).mean()
         print(
-            f"{label:25s}: worst reach error {float(reach):.1e} m, elbow above ceiling by at most "
+            f"{label:25s}: worst reach error {float(reach):.1e} m, "
+            "elbow above ceiling by at most "
             f"{float(over):+.1e} m, mean joint motion {float(moved):.3f} rad"
         )
     print(f"rounds: {hard.history['violation'].shape[0]}, LM steps: {hard.iterations}")

@@ -1,8 +1,9 @@
-"""Trajectory optimization around an obstacle: the Panda is a set of spheres, the obstacle is a sphere.
+"""Trajectory optimization of a Panda around a spherical obstacle.
 
-The straight joint-space path between the two end configurations sweeps the hand through the
-obstacle. A hinge clearance term (zero when clear) pushes the path out as a soft penalty; the same
-clearance as the inequality ``margin - d <= 0`` gives the hard-constrained solve.
+The Panda is a set of spheres, and the obstacle is a sphere. The straight joint-space
+path between the two end configurations sweeps the hand through the obstacle. A hinge
+clearance term (zero when clear) pushes the path out as a soft penalty. The same
+clearance as the inequality `margin - d <= 0` gives the hard-constrained solve.
 
     uv run python examples/06_obstacle_trajectory.py
 """
@@ -32,21 +33,15 @@ SPHERES = {
 def main() -> None:
     model = br.load(panda_description.URDF_PATH, dtype=torch.float64)
     spheres = collision.RobotSpheres.from_frames(model, SPHERES)
-    q_a, q_b = (
-        torch.tensor(READY, dtype=torch.float64),
-        torch.tensor(READY, dtype=torch.float64),
-    )
-    q_a[0], q_b[0] = (
-        -0.9,
-        0.9,
-    )  # swing the base; halfway the hand is where the obstacle sits
-    hand = forward_kinematics(
-        model, torch.tensor(READY, dtype=torch.float64)
-    ).frame_translations
-    obstacle, radius = (
-        hand[model.frame_id("panda_hand")].clone(),
-        torch.tensor(0.08, dtype=torch.float64),
-    )
+
+    # Swing the base. Halfway, the hand is where the obstacle sits.
+    q_a = torch.tensor(READY, dtype=torch.float64)
+    q_b = torch.tensor(READY, dtype=torch.float64)
+    q_a[0], q_b[0] = -0.9, 0.9
+    q_ready = torch.tensor(READY, dtype=torch.float64)
+    hand = forward_kinematics(model, q_ready).frame_translations
+    obstacle = hand[model.frame_id("panda_hand")].clone()
+    radius = torch.tensor(0.08, dtype=torch.float64)
 
     def to_obstacle(centers: torch.Tensor, radii: torch.Tensor) -> torch.Tensor:
         return collision.sphere_sphere(
@@ -54,12 +49,11 @@ def main() -> None:
         )
 
     def clearance(q: torch.Tensor) -> float:
-        return float(
-            to_obstacle(
-                spheres.centers(forward_kinematics(model, q)), spheres.radii
-            ).min()
-        )
+        state = forward_kinematics(model, q)
+        distances = to_obstacle(spheres.centers(state), spheres.radii)
+        return float(distances.min())
 
+    # The straight path, with a weight that holds its first and last knots.
     alpha = torch.linspace(0, 1, KNOTS, dtype=torch.float64)[:, None]
     straight = (1 - alpha) * q_a + alpha * q_b
     ends = straight.clone()[None]
@@ -74,6 +68,8 @@ def main() -> None:
         time=("q",),
     )
     problem.cached(terms.kinematic_state(model), name="state")
+
+    # The ends and the smoothness.
     problem.residual("ends", lambda q, ends: q - ends, weight=end_weight, window=1)
     problem.residual(
         "velocity", terms.finite_difference(model, order=1, dt=DT), weight=1e-2
@@ -81,6 +77,8 @@ def main() -> None:
     problem.residual(
         "acceleration", terms.finite_difference(model, order=2, dt=DT), weight=1e-4
     )
+
+    # The clearance twice: as a soft hinge, and as a hard inequality.
     problem.residual(
         "clearance",
         terms.sphere_clearance(spheres, to_obstacle, margin=MARGIN),
@@ -94,8 +92,11 @@ def main() -> None:
     )
 
     print(
-        f"straight path: minimum clearance {clearance(straight):+.3f} m (negative = penetration)"
+        f"straight path: minimum clearance {clearance(straight):+.3f} m "
+        "(negative = penetration)"
     )
+
+    # Each solve switches off the other form of the clearance term.
     runs = {
         "soft penalty (LM)": lambda: optim.solve(
             problem.with_(weights={"keep_out": 0.0}),
@@ -112,14 +113,19 @@ def main() -> None:
         start = time.perf_counter()
         result = run()
         seconds = time.perf_counter() - start
+
         q = result.x["q"][0]
-        length = float((q[1:] - q[:-1]).norm(dim=-1).sum())
-        end_error = float(
-            torch.maximum((q[0] - q_a).abs().max(), (q[-1] - q_b).abs().max())
-        )
+        step_lengths = (q[1:] - q[:-1]).norm(dim=-1)
+        length = float(step_lengths.sum())
+        start_gap = (q[0] - q_a).abs().max()
+        end_gap = (q[-1] - q_b).abs().max()
+        end_error = float(torch.maximum(start_gap, end_gap))
+        min_clearance = clearance(q)
+        straight_length = float((q_b - q_a).norm())
         print(
-            f"{label:18s}: minimum clearance {clearance(q):+.3f} m, joint path length {length:.3f} rad "
-            f"(straight {float((q_b - q_a).norm()):.3f}), end error {end_error:.1e} rad, "
+            f"{label:18s}: minimum clearance {min_clearance:+.3f} m, "
+            f"joint path length {length:.3f} rad (straight {straight_length:.3f}), "
+            f"end error {end_error:.1e} rad, "
             f"{result.iterations} LM steps in {seconds * 1e3:.0f} ms"
         )
 

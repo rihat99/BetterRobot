@@ -1,8 +1,11 @@
-"""Show the Panda in its ready pose: its meshes, the hand frame and the ground; the sidebar switches to the skeleton
-styles.
+"""Show the Panda's ready pose with meshes, the hand frame and the ground.
 
-uv run python examples/viewer/01_robot_pose.py            # open http://127.0.0.1:8080
-uv run python examples/viewer/01_robot_pose.py --check    # build the scene on the stand-in server and exit
+The sidebar switches to the skeleton styles.
+
+    # Serve the scene, then open http://127.0.0.1:8080:
+    uv run python examples/viewer/01_robot_pose.py
+    # Build the scene on the stand-in server and exit:
+    uv run python examples/viewer/01_robot_pose.py --check
 """
 
 from __future__ import annotations
