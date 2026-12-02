@@ -95,14 +95,20 @@ def frame_pose(model: Model, *, frame: int | str, target: str, state: str = "sta
         p, quaternion = relative(kinematics, goal)
         w = so3.log_raw(quaternion)
         theta2 = (w * w).sum(-1, keepdim=True)
-        small = theta2 < 0.04  # below θ = 0.2 the closed forms cancel; the series' next terms are below 1e-16
+        # The closed forms cancel below θ = 0.2, and in float32 up to θ = 1: there dc is off by 5e-2 of its value at
+        # 0.22 and 1.4e-5 at 1. The series' first dropped terms stay below 6e-15 of their value at 0.2 and 6e-8 at 1.
+        small = theta2 < (0.04 if w.dtype == torch.float64 else 1.0)
         s = torch.where(small, torch.ones_like(theta2), theta2)
         theta = s.sqrt()
         cot = 1.0 / torch.tan(0.5 * theta)
+        quarter = cot / (4.0 * theta)
+        inverse = 1.0 / s
         series = 1 / 12 + theta2 * (1 / 720 + theta2 * (1 / 30240 + theta2 * (1 / 1209600 + theta2 / 47900160)))
-        c = torch.where(small, series, 1.0 / s - cot / (2.0 * theta))
-        series = 1 / 720 + theta2 * (1 / 15120 + theta2 * (1 / 403200 + theta2 / 11975040))
-        dc = torch.where(small, series, (cot / (4.0 * theta) + (1.0 + cot * cot) / 8.0 - 1.0 / s) / s)  # dc / dθ²
+        c = torch.where(small, series, inverse - 2.0 * quarter)
+        series = 1 / 720 + theta2 * (
+            1 / 15120 + theta2 * (1 / 403200 + theta2 * (1 / 11975040 + theta2 * (691 / 261534873600)))
+        )
+        dc = torch.where(small, series, (quarter + (1.0 + cot * cot) / 8.0 - inverse) / s)  # dc / dθ²
         skew = tangents.hat_so3_raw(w)
         eye = torch.eye(3, dtype=w.dtype, device=w.device)
         a = eye + 0.5 * skew + c.unsqueeze(-1) * (skew @ skew)  # A

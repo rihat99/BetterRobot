@@ -13,7 +13,7 @@ import better_robot as br
 from better_robot import optim, terms
 from better_robot.io import ModelBuilder, build_model
 from better_robot.kinematics import forward_kinematics, frame_jacobian
-from better_robot.lie import so3
+from better_robot.lie import so3, tangents
 from better_robot.model import JointManifold, JointModel, JointRevolute
 from tests.support.robots import g1_urdf, panda_urdf
 
@@ -53,6 +53,25 @@ def test_pose_jacobian_matches_autodiff_at_every_rotation_error(panda, angle):
     goal = br.lie.se3.compose(pose, offset)
     errors = optim.check_jacobian(terms.ik_problem(panda, {FRAME: goal}, q0=q), {"q": q})
     assert errors[f"pose/{FRAME}"] < 1e-12, errors
+
+
+def test_pose_jacobian_keeps_float32_digits_from_0_2_to_1_rad():
+    """In float32 the closed-form coefficients of the pose Jacobian cancel up to a 1 rad error: at 0.22 rad ``c`` was
+    3.2e-5 off and ``dc/dθ²`` 5.5e-2. On a free base, whose local frame Jacobian is the identity, the Jacobian is
+    ``Jr⁻¹(error)``. Oracle: Barfoot's closed form, `tangents.right_jacobian_inverse_se3`, in float64 at the float32
+    error, for targets 1 m and 0.2 to 1 rad away."""
+    model = br.load(panda_urdf(), root_joint=br.model.JointFreeFlyer(), dtype=torch.float32)
+    generator = torch.Generator().manual_seed(0)
+    axis = torch.nn.functional.normalize(torch.randn(241, 3, generator=generator, dtype=torch.float64), dim=-1)
+    shift = torch.nn.functional.normalize(torch.randn(241, 3, generator=generator, dtype=torch.float64), dim=-1)
+    angles = torch.linspace(0.2, 1.0, 241, dtype=torch.float64).unsqueeze(-1)
+    goal = torch.cat([shift, so3.exp(angles * axis)], dim=-1).float()
+    state = forward_kinematics(model, model.q_neutral.expand(241, -1))
+    term = terms.frame_pose(model, frame="panda_link0", target="goal")
+    found = term.jacobian(state, goal)["q"][..., :6].double()
+    expected = tangents.right_jacobian_inverse_se3(term.fn(state, goal).double())
+    error = (found - expected).abs().amax((-2, -1)) / expected.abs().amax((-2, -1))
+    assert float(error.max()) < 2e-7  # 8.5e-8 measured; 6.2e-7 with the closed forms from 0.2 rad
 
 
 def test_ik_with_seeds_reaches_every_target_inside_limits(panda):
