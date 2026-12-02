@@ -251,15 +251,23 @@ MULTISTART = (32, 16)
 
 
 def adapter(function: str) -> str:
-    """The ``ADAPTERS`` entry that compiles ``function``: the solve's own ``step=`` hook, else ``kinematics.compiled``."""
+    """Return the `ADAPTERS` entry that compiles `function`.
+
+    A solve compiles through its own `step=` hook, any other function through
+    `kinematics.compiled`.
+    """
     return ADAPTERS[1] if function in SOLVES else ADAPTERS[0]
 
 
 def adapt(
     fn: Callable[..., Any], mode: str, compiler: str = ADAPTERS[0]
 ) -> Callable[..., Any]:
-    """The callable of ``fn`` in ``mode``: itself, or ``fn`` compiled by ``compiler`` (``adapter``) in that mode; a
-    ``solve_ik(step=)`` case compiled its step itself."""
+    """Return the callable of `fn` in `mode`.
+
+    The callable is `fn` itself in eager mode, and for a `solve_ik(step=)` case, which
+    compiled its step itself. Otherwise it is `fn` compiled by `compiler` (see
+    `adapter`) in that mode.
+    """
     if mode == "eager" or compiler == ADAPTERS[1]:
         return fn
     return br.kinematics.compiled(fn, mode="default" if mode == "compile" else mode)
@@ -268,7 +276,7 @@ def adapt(
 def fk_frames(
     model: br.Model, frame: int, q: torch.Tensor, v: torch.Tensor, a: torch.Tensor
 ) -> tuple:
-    """The joint and the frame transforms of ``q``."""
+    """Return the joint and the frame transforms of `q`."""
     state = br.forward_kinematics(model, q)
     return state.joint_transforms, state.frame_transforms
 
@@ -326,8 +334,10 @@ SERIAL_REFERENCES = {"pinocchio"}
 
 
 def load_model(robot: str, dtype: torch.dtype, device: torch.device) -> br.Model:
-    """One of ``ROBOTS`` from the tracked URDFs (module docstring)."""
+    """Load one of `ROBOTS` from the tracked URDFs (module docstring)."""
     ir = br.io.parse_urdf(URDFS[robot])
+
+    # panda7 turns both fingers into fixed joints, without limits or a mimic source.
     if robot == "panda7":
         fixed = {
             "joint": JointFixed(),
@@ -341,12 +351,13 @@ def load_model(robot: str, dtype: torch.dtype, device: torch.device) -> br.Model
             dataclasses.replace(j, **fixed) if j.name in FIXED_FINGERS else j
             for j in ir.joints
         ]
+
     root_joint = br.JointFreeFlyer() if robot == "g1" else None
     return br.io.build_model(ir, root_joint=root_joint, dtype=dtype).to(device=device)
 
 
 def start_configuration(robot: str, model: br.Model) -> torch.Tensor:
-    """The IK start ``(nq,)`` (module docstring)."""
+    """Return the (nq,) IK start of `robot` (module docstring)."""
     start = model.q_neutral.clone()
     if robot == "g1":
         start[:3] = torch.tensor(G1_BASE_POSITION, dtype=model.dtype)
@@ -359,12 +370,24 @@ def start_configuration(robot: str, model: br.Model) -> torch.Tensor:
 def clearance_rows(
     robot: str, model: br.Model, start: torch.Tensor
 ) -> tuple[Callable[[br.optim.Problem], None], Callable[[torch.Tensor], torch.Tensor]]:
-    """``(add, worst)`` of the constrained IK rows (module docstring): ``add(problem)`` registers the obstacle and
-    self clearances as inequality terms, ``worst(q: (B, nq)) -> (B,)`` is the largest violation over every row. A
-    self pair closer than ``MARGIN_M + 0.01`` at ``start`` is left out, so the start holds every row."""
+    """Build the clearance rows of the constrained IK rows (module docstring).
+
+    A self pair closer than `MARGIN_M + 0.01` at `start` is left out, so the start
+    holds every row.
+
+    Args:
+        start: (nq,) IK start.
+
+    Returns:
+        `(add, worst)`. `add(problem)` registers the obstacle and self clearances as
+        inequality terms. `worst(q)` maps q (B, nq) to the (B,) largest violation
+        over every row.
+    """
     file, obstacle, closest = CLEARANCE[robot]
     spheres, ignore = br.collision.load_spheres(br.collision.SPHERE_SETS / file, model)
     pairs = br.collision.self_collision_pairs(model, spheres, ignore=ignore)
+
+    # Keep the self pairs that the start clears by MARGIN_M + 0.01.
     state = br.forward_kinematics(model, start)
     pairs = pairs[
         br.collision.self_distances(spheres, state, pairs=pairs) >= MARGIN_M + 0.01
@@ -374,6 +397,7 @@ def clearance_rows(
         obstacle[3],
     )
 
+    # The signed distance of each sphere from the obstacle sphere.
     def to_obstacle(centers: torch.Tensor, radii: torch.Tensor) -> torch.Tensor:
         return (centers - centre).norm(dim=-1) - radii - radius
 
@@ -391,13 +415,15 @@ def clearance_rows(
         state = br.forward_kinematics(model, q)
         distances = [to_obstacle(spheres.centers(state), spheres.radii)]
         distances.append(br.collision.self_distances(spheres, state, pairs=pairs))
+
+        # The joint limits count as rows too, on the euclidean columns of q.
         limits = torch.maximum(
             model.lower_position_limit - q, q - model.upper_position_limit
         )
         limits = limits[:, br.kinematics.euclidean_columns(model)[0]].amax(-1)
-        return torch.maximum(
-            (MARGIN_M - torch.cat(distances, dim=-1)).amax(-1), limits
-        ).clamp_min(0.0)
+
+        clearance = (MARGIN_M - torch.cat(distances, dim=-1)).amax(-1)
+        return torch.maximum(clearance, limits).clamp_min(0.0)
 
     return add, worst
 
@@ -410,10 +436,17 @@ def ik_case(
     start: torch.Tensor,
     mode: str = "eager",
 ) -> tuple[Callable[..., Any], tuple[Any, ...], Callable[[Any], dict[str, Any]]]:
-    """``(fn, args, report)`` of an IK row toward the ``IK_FRAMES`` poses at ``q_target: (B, nq)``, from ``start: (nq,)``;
-    ``mode`` compiles a solve's step (``adapter``).
+    """Build an IK row toward the `IK_FRAMES` poses at `q_target`.
 
-    ``fn(*args)`` returns ``(q, ...)``; ``report(output)`` gives the call's iterations and, for a solve, its accuracy.
+    `mode` compiles a solve's step (see `adapter`). `fn(*args)` returns `(q, ...)`,
+    and `report(output)` gives the call's iterations and, for a solve, its accuracy.
+
+    Args:
+        q_target: (B, nq) configurations whose frame poses are the targets.
+        start: (nq,) IK start.
+
+    Returns:
+        `(fn, args, report)` of the row.
     """
     frames, frame_ids = (
         IK_FRAMES[robot],
@@ -423,6 +456,7 @@ def ik_case(
         reached = br.forward_kinematics(model, q_target)
         targets = reached.frame_transforms[:, frame_ids]  # (B, F, 3, 4)
         poses = tuple(reached.frame_poses[:, frame_ids].unbind(1))
+
     q0 = start.expand(q_target.shape[0], model.nq).clone()
     constrained = function.endswith("_constrained")
     solver = SequentialQP() if constrained else LevenbergMarquardt()
@@ -431,6 +465,9 @@ def ik_case(
         if constrained
         else (lambda problem: None, None)
     )
+
+    # A tracking tick, warm started from the solution of one tick at case
+    # construction: a control loop's steady state.
     if function.startswith("track"):
         problem = br.terms.ik_problem(
             model, dict(zip(frames, poses, strict=True)), q0=q0
@@ -446,6 +483,8 @@ def ik_case(
             (q0, br.optim.track(problem, {"q": q0}, step=0.005)[1]),
             lambda output: {"iterations": 1},
         )
+
+    # One solver step from init(start).
     if function in ("ik_step", "ik_step_constrained"):
         problem = br.terms.ik_problem(
             model, dict(zip(frames, poses, strict=True)), q0=q0
@@ -461,6 +500,9 @@ def ik_case(
             (solver.init(problem, {"q": q0}),),
             lambda output: {"iterations": 1},
         )
+
+    # The constrained solve: CONSTRAINED_ITERATIONS steps of one phase, its step
+    # compiled as the phase's hook outside eager mode.
     if worst is not None:
         hook = (
             br.kinematics.compiled(solver.step, mode=COMPILE_MODES[mode])
@@ -485,6 +527,7 @@ def ik_case(
                 "max_violation_m": violation.max().item(),
                 "within_1e-4": (violation <= 1e-4).double().mean().item(),
             }
+
             return (
                 {"iterations": output[1], "seeds": 1}
                 | fields
@@ -492,6 +535,8 @@ def ik_case(
             )
 
         return held, (q0, *poses), within
+
+    # The unconstrained solves, from one start or from MULTISTART seeds.
     seeds, iterations = MULTISTART if function == "solve_ik_multistart" else (1, None)
     keywords: dict[str, Any] = {"seeds": seeds} | (
         {"iterations": iterations} if iterations else {}
@@ -524,21 +569,35 @@ def ik_case(
 def ik_accuracy(
     robot: str, model: br.Model, q: torch.Tensor, targets: torch.Tensor
 ) -> dict[str, Any]:
-    """Success rate and median worst-frame errors of ``q: (B, nq)`` against the IK frames' ``targets: (B, F, 3, 4)``."""
+    """Measure the success rate and median worst-frame errors of an IK result.
+
+    Args:
+        q: (B, nq) configurations the solve reached.
+        targets: (B, F, 3, 4) target transforms of the IK frames.
+
+    Returns:
+        The fields `success_rate`, `success_targets`, `median_position_error_m` and
+        `median_rotation_error_rad`.
+    """
     frames = [model.frame_id(name) for name in IK_FRAMES[robot]]
-    reached = br.forward_kinematics(model, q).frame_transforms[:, frames].double()
+    state = br.forward_kinematics(model, q)
+    reached = state.frame_transforms[:, frames].double()
     targets = targets.double()
     position = (reached[..., 3] - targets[..., 3]).norm(dim=-1)  # (B, F)
+
+    # The rotation angle from the target to the reached frame, from its sine and
+    # cosine.
     relative = targets[..., :3].transpose(-1, -2) @ reached[..., :3]
     skew = relative - relative.transpose(-1, -2)  # 2 sin(angle) [axis]x
-    sine = (
-        torch.stack([skew[..., 2, 1], skew[..., 0, 2], skew[..., 1, 0]], dim=-1).norm(
-            dim=-1
-        )
-        / 2
+    skew_vector = torch.stack(
+        [skew[..., 2, 1], skew[..., 0, 2], skew[..., 1, 0]], dim=-1
     )
+    sine = skew_vector.norm(dim=-1) / 2
     cosine = (relative.diagonal(dim1=-2, dim2=-1).sum(-1) - 1) / 2
     angle = torch.atan2(sine, cosine)
+
+    # A target is reached when every frame is within both tolerances. The medians
+    # are over the worst frame of each target.
     success = ((position < IK_POSITION_M) & (angle < IK_ROTATION_RAD)).all(dim=-1)
     return {
         "success_rate": success.double().mean().item(),
@@ -555,7 +614,12 @@ def pool_accuracy(
     q_target: torch.Tensor,
     start: torch.Tensor,
 ) -> dict:
-    """The accuracy fields of one eager solve toward every target of ``q_target: (POOL, nq)``."""
+    """Measure the accuracy fields of one eager solve toward every pool target.
+
+    Args:
+        q_target: (POOL, nq) configurations whose frame poses are the targets.
+        start: (nq,) IK start.
+    """
     fn, args, report = ik_case(function, robot, model, q_target, start)
     with torch.no_grad():
         fields = report(fn(*args))
@@ -566,14 +630,23 @@ def pool_accuracy(
 def time_call(
     call: Callable[[], object], sync: Callable[[], None], repeats: int
 ) -> dict[str, Any]:
-    """Median seconds per call over samples of ``calls_per_sample`` calls each (module docstring); call warmed up."""
+    """Time `call`, already warmed up, as the module docstring says.
+
+    Returns:
+        The median seconds per call over samples of `calls_per_sample` calls each,
+        with the fastest sample, the spread, the sample count and the page faults
+        per call.
+    """
     faults = resource.getrusage(resource.RUSAGE_SELF).ru_minflt
+
+    # One probe call sets how many calls make a sample of at least SAMPLE_S.
     sync()
     began = time.perf_counter()
     call()
     sync()
     probe = time.perf_counter() - began
     inner = max(1, int(SAMPLE_S / max(probe, 1e-7)))
+
     samples: list[float] = []
     while len(samples) < MIN_SAMPLES or (
         len(samples) < repeats and time.perf_counter() - began < ROW_BUDGET_S
@@ -584,6 +657,8 @@ def time_call(
             call()
         sync()
         samples.append((time.perf_counter() - start) / inner)
+
+    # The page faults per call count the probe call too.
     median = statistics.median(samples)
     quartiles = statistics.quantiles(samples, n=4)
     return {
@@ -598,13 +673,16 @@ def time_call(
 
 
 def tensors(output: object) -> list[torch.Tensor]:
-    """The tensors of a call's output, a tensor or a tuple."""
+    """Return the tensors of a call's output, a tensor or a tuple."""
     items = output if isinstance(output, tuple) else (output,)
     return [item for item in items if isinstance(item, torch.Tensor)]
 
 
 def max_rel_diff(outputs: list[torch.Tensor], references: list[torch.Tensor]) -> float:
-    """Largest ``max |output - reference| / max |reference|`` over pairs of tensors."""
+    """Return the largest relative difference over pairs of tensors.
+
+    The relative difference of a pair is `max |output - reference| / max |reference|`.
+    """
     tiny = torch.finfo(torch.float64).tiny
     pairs = zip(outputs, references, strict=True)
     return max(
@@ -619,7 +697,10 @@ def max_rel_diff(outputs: list[torch.Tensor], references: list[torch.Tensor]) ->
 def forward_backward(
     fn: Callable[..., Any], args: tuple[torch.Tensor, ...]
 ) -> Callable[[], tuple]:
-    """A call of ``fn(q, *rest)`` and the gradient of the sum of its outputs with respect to ``q = args[0]``."""
+    """Build a call of `fn(q, *rest)` and the gradient of the sum of its outputs.
+
+    The gradient is taken with respect to `q = args[0]`.
+    """
     q = args[0].detach().requires_grad_(True)
 
     def call() -> tuple:
@@ -640,8 +721,14 @@ def measure(
     grad: bool,
     compiler: str,
 ) -> tuple[dict[str, Any], list[torch.Tensor]]:
-    """Time ``adapt(fn, mode, compiler)(*args)`` of ``fn, args, report = case(mode)``, or its forward and backward
-    (module docstring): the row's fields and the tensors of its output."""
+    """Time the call of one row, or its forward and backward (module docstring).
+
+    The case gives `fn, args, report = case(mode)`, and the timed call is
+    `adapt(fn, mode, compiler)(*args)`.
+
+    Returns:
+        The row's fields and the tensors of its output.
+    """
     sync = (
         (lambda: torch.cuda.synchronize(device))
         if device.type == "cuda"
@@ -662,10 +749,10 @@ def measure(
             if grad
             else partial(adapt(fn, mode, compiler), *args)
         )
+
+        # The warm-up. Its calls that compile a graph add to compile_seconds.
         compile_seconds = 0.0
-        for _ in range(
-            (4 if compiler == ADAPTERS[0] else 3) if compiled else 1
-        ):  # the warm-up
+        for _ in range((4 if compiler == ADAPTERS[0] else 3) if compiled else 1):
             graphs = dynamo_counters["stats"]["unique_graphs"]
             sync()
             start = time.perf_counter()
@@ -676,14 +763,17 @@ def measure(
         if compiled:
             row["compile_seconds"] = compile_seconds
             gc.collect()
-            gc.disable()  # a collection inside a compiled call runs weakref callbacks that dynamo counts as frames
+            # A collection inside a compiled call runs weakref callbacks that dynamo
+            # counts as frames.
+            gc.disable()
+
+        # The counted calls: the timed ones, then one more that is compared with eager.
         try:
             frames = dynamo_counters["frames"]["ok"]
             others = gpu_other_pids(device) if device.type == "cuda" else []
             row |= time_call(call, sync, repeats)
-            output = (
-                call()
-            )  # the replayed call: a CUDA graph overwrites the outputs of earlier ones
+            # The replayed call: a CUDA graph overwrites the outputs of earlier ones.
+            output = call()
             if compiled and eager_output is not None:
                 row["max_rel_diff_vs_eager"] = max_rel_diff(
                     tensors(output), eager_output
@@ -693,6 +783,7 @@ def measure(
             gc.enable()
         if not grad:
             row |= report(output) if report is not None else {}
+
     if compiled:
         row["adapter"] = compiler
         row["graph_breaks"] = sum(dynamo_counters["graph_break"].values())
@@ -708,25 +799,40 @@ def row_fields(
     measured: Callable[[], tuple[dict[str, Any], list[torch.Tensor]]],
     pool: Callable[[], dict[str, Any]] | None,
 ) -> tuple[dict[str, Any], list[torch.Tensor] | None]:
-    """The fields and output tensors of ``measured()``, or its ``error``; a solve row takes its accuracy from
-    ``pool()`` when given."""
+    """Measure a row, and turn a failure into its `error` field.
+
+    A solve row takes its accuracy from `pool()` when given.
+
+    Returns:
+        The fields and output tensors of `measured()`, or its `error` and None.
+    """
     try:
         fields, output = measured()
         if "success_rate" in fields and pool is not None:
             fields |= pool()
-    except Exception as exc:  # noqa: BLE001 - a failure (out of memory, a compile error) is a row
+    except Exception as exc:  # noqa: BLE001
+        # A failure (out of memory, a compile error) is a row.
         return {"error": f"{type(exc).__name__}: {str(exc)[:400]}"}, None
     return fields, output
 
 
 def stop_reason(row: dict[str, Any], args: argparse.Namespace) -> str | None:
-    """Why the larger batches of a row's function, pass and mode are skipped, if they are."""
+    """Return why the batches above `row` are skipped, or None if they run.
+
+    The batches are those of the row's function, pass and mode.
+    """
     if "error" in row:
         return f"batch {row['batch']} failed"
     if row["seconds_per_call"] > args.max_call_s:
-        return f"batch {row['batch']} took {row['seconds_per_call']:.1f} s per call > --max-call-s"
+        return (
+            f"batch {row['batch']} took {row['seconds_per_call']:.1f} s per call"
+            " > --max-call-s"
+        )
     if row.get("compile_seconds", 0.0) > args.max_compile_s:
-        return f"batch {row['batch']} compiled in {row['compile_seconds']:.0f} s > --max-compile-s"
+        return (
+            f"batch {row['batch']} compiled in {row['compile_seconds']:.0f} s"
+            " > --max-compile-s"
+        )
     return None
 
 
