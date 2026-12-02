@@ -1,4 +1,4 @@
-"""Trajectory optimization: reach a goal pose smoothly, inside the joint limits.
+"""Trajectory optimization: reach a goal pose smoothly within joint limits.
 
 The variable has a time axis; the terms are time-local, so the solver works on a
 block-tridiagonal system and the cost grows linearly with the number of knots.
@@ -43,6 +43,8 @@ def main() -> None:
         time=("q",),
     )
     problem.cached(terms.kinematic_state(model), name="state")
+
+    # The pose term at the two ends, then velocity and acceleration penalties.
     problem.residual(
         "ends",
         terms.frame_pose(model, frame=FRAME, target="target"),
@@ -59,18 +61,23 @@ def main() -> None:
     start = time.perf_counter()
     result = optim.solve(problem, optim.LevenbergMarquardt(), iterations=200)
     seconds = time.perf_counter() - start
+
     q = result.x["q"][0]
     reached = forward_kinematics(model, q).frame_poses[:, frame_id]
     print(
-        f"{result.iterations} LM steps in {seconds * 1e3:.0f} ms, converged: {bool(result.done[0])}"
+        f"{result.iterations} LM steps in {seconds * 1e3:.0f} ms, "
+        f"converged: {bool(result.done[0])}"
     )
+
+    start_error = float((reached[0, :3] - pose_start[:3]).norm())
+    goal_error = float((reached[-1, :3] - pose_goal[:3]).norm())
+    print(f"start error {start_error:.1e} m, goal error {goal_error:.1e} m")
+
+    peak_speed = float(((q[1:] - q[:-1]) / DT).abs().max())
+    in_limits = (q >= model.lower_position_limit) & (q <= model.upper_position_limit)
     print(
-        f"start error {float((reached[0, :3] - pose_start[:3]).norm()):.1e} m, "
-        f"goal error {float((reached[-1, :3] - pose_goal[:3]).norm()):.1e} m"
-    )
-    print(
-        f"peak joint speed {float(((q[1:] - q[:-1]) / DT).abs().max()):.2f} rad/s, "
-        f"inside limits: {bool(((q >= model.lower_position_limit) & (q <= model.upper_position_limit)).all())}"
+        f"peak joint speed {peak_speed:.2f} rad/s, "
+        f"inside limits: {bool(in_limits.all())}"
     )
 
 
