@@ -41,7 +41,7 @@ def test_tier_markers_are_declared() -> None:
 
 
 def test_each_warning_exception_names_its_warning_and_reason() -> None:
-    """Each `ignore` warning filter names its warning and has a reason comment.
+    """Each `ignore` warning filter names its warning and sits under a comment.
 
     Every `ignore` filter has a message and a category, and the run of filters it
     belongs to opens with a comment.

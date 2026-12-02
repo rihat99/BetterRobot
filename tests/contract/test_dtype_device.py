@@ -97,9 +97,9 @@ def test_tensor_input_in_another_dtype_raises(name: str) -> None:
 
 
 def test_the_cases_cover_every_public_function() -> None:
-    """Each public function has a case or a reason it has none.
+    """Each public function in scope has a case or a reason it has none.
 
-    The functions are the public kinematics, dynamics, lie and spatial ones.
+    The functions in scope are the public kinematics, dynamics, lie and spatial ones.
     """
     assert sorted(CASE_NAMES) == sorted(PUBLIC_FUNCTIONS.keys() - NOT_DRIVEN.keys())
     assert NOT_DRIVEN.keys() <= PUBLIC_FUNCTIONS.keys()

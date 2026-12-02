@@ -110,7 +110,7 @@ def test_src_defines_no_registry() -> None:
 
 
 def test_normal_equations_come_from_a_sink() -> None:
-    """C-EXT-7: every sink shares one seam, and only sinks build a normal.
+    """C-EXT-7: sinks share one seam, and only `linear.py` builds a normal.
 
     Every `*Sink` has `add(columns_a, columns_b, values, *, shared)` and `finish(g)`
     returning a public normal with `solve`, `restrict` and `predicted_decrease`. No

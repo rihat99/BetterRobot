@@ -34,7 +34,7 @@ KIND = {
 
 
 def test_identifier_parameters_take_an_id_or_a_name() -> None:
-    """Public `frame`, `joint` and `body` parameters are typed `int | str`.
+    """Public id parameters outside `ModelBuilder` are typed `int | str`.
 
     Every `frame`, `joint` or `body` parameter (and its plural) of a public function
     accepts `int | str`.

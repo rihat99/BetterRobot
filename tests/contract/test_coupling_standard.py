@@ -410,7 +410,7 @@ def test_twist_is_linear_first() -> None:
 
 
 def test_external_forces_act_on_each_joint_in_its_own_frame() -> None:
-    """An external force acts on each joint's body, in that joint's frame.
+    """An external force acts on its joint's body, in that joint's frame.
 
     `external_forces (B..., njoints, 6)` is `[force, torque]` on the body of each
     joint, in that joint's frame. Holding a floating body turned by `R` takes
@@ -939,7 +939,7 @@ def test_page_only_grows() -> None:
 
 
 def test_lines_added_to_the_page_are_frozen() -> None:
-    """Every line of the page is frozen in `coupling_standard_lines.txt`.
+    """Every `text` block line of the page is in `coupling_standard_lines.txt`.
 
     A line added to the page is added to `coupling_standard_lines.txt` in the same
     commit.
