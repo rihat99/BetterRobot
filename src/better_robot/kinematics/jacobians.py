@@ -1,16 +1,20 @@
-"""Jacobians of joints, frames and points, and their time variation, read from a `KinematicState`.
+"""Jacobians of joints, frames and points, and their time variation.
 
-Every Jacobian masks the state's shared world column table (`KinematicState.jacobian_columns`) by the support of
-the joint that owns the frame, reduces it to the public ``nv`` (mimic joints) and re-expresses the world Jacobian
-at the frame's origin and axes. Three references: ``"world"`` (velocity at the world origin), ``"local_world_aligned"``
-(velocity of the frame origin in world axes, the default) and ``"local"`` (the body-frame twist).
+They are read from a `KinematicState`. Every Jacobian masks the state's shared world
+column table (`KinematicState.jacobian_columns`) by the support of the joint that owns
+the frame, reduces it to the public `nv` (mimic joints) and re-expresses the world
+Jacobian at the frame's origin and axes. Three references: `"world"` (velocity at the
+world origin), `"local_world_aligned"` (velocity of the frame origin in world axes, the
+default) and `"local"` (the body-frame twist).
 
-The time variation ``J̇`` pairs with ``a = J v̇ + J̇ v``: the spatial acceleration for ``"world"`` and ``"local"``, the
-classical (point) acceleration for ``"local_world_aligned"``, whose basis point moves with the frame. It is
-transport-only, since every shipped joint has a configuration-constant motion subspace: each full-width column
-``c`` owned by joint ``a`` drifts as ``dJ[:, c] = ad(ov_a) J[:, c]`` with ``ov_a = J_a v`` the world spatial
-velocity of ``a``, evaluated column-wise on the same table, masked per joint and mimic-reduced last. The closed
-forms for the other two references are checked against Pinocchio (``tests/parity/pinocchio``).
+The time variation `J̇` pairs with `a = J v̇ + J̇ v`: the spatial acceleration for
+`"world"` and `"local"`, the classical (point) acceleration for `"local_world_aligned"`,
+whose basis point moves with the frame. It is transport-only, since every shipped joint
+has a configuration-constant motion subspace. Each full-width column `c` owned by joint
+`a` drifts as `dJ[:, c] = ad(ov_a) J[:, c]`, with `ov_a = J_a v` the world spatial
+velocity of `a`. It is evaluated column-wise on the same table, masked per joint and
+mimic-reduced last. The closed forms for the other two references are checked against
+Pinocchio (`tests/parity/pinocchio`).
 """
 
 from __future__ import annotations
@@ -37,7 +41,22 @@ def frame_jacobian(
     frame: int | str,
     reference: _Reference = "local_world_aligned",
 ) -> torch.Tensor:
-    """Jacobian of one frame (id or name), ``(B..., 6, nv)`` with rows ``[linear, angular]``."""
+    """Compute the Jacobian of one frame.
+
+    `state` must come from `model` (`check_state`).
+
+    Args:
+        frame: Id or name of the frame.
+        reference: Axes and origin of the rows: "local_world_aligned" (the default),
+            "world" or "local", as in the module docstring.
+
+    Returns:
+        (B..., 6, nv) Jacobian with rows `[linear, angular]`.
+
+    Raises:
+        ArgumentError: Another `reference`, or a frame id out of range.
+        UnknownNameError: A frame name the model lacks.
+    """
     check_state(model, state)
     frame_id = model.frame_id(frame)
     world = _world_jacobian(model, state, model.frame_parent_joint_ids[frame_id])
@@ -56,7 +75,22 @@ def joint_jacobian(
     joint: int | str,
     reference: _Reference = "local_world_aligned",
 ) -> torch.Tensor:
-    """Jacobian of one joint (id or name), ``(B..., 6, nv)`` with rows ``[linear, angular]``; references as `frame_jacobian`."""
+    """Compute the Jacobian of one joint.
+
+    `state` must come from `model` (`check_state`).
+
+    Args:
+        joint: Id or name of the joint.
+        reference: Axes and origin of the rows: "local_world_aligned" (the default),
+            "world" or "local", as in the module docstring.
+
+    Returns:
+        (B..., 6, nv) Jacobian with rows `[linear, angular]`.
+
+    Raises:
+        ArgumentError: Another `reference`, or a joint id out of range.
+        UnknownNameError: A joint name the model lacks.
+    """
     check_state(model, state)
     joint = model.joint_id(joint)
     world = _world_jacobian(model, state, joint)
@@ -75,17 +109,29 @@ def point_jacobian(
     frames: Sequence[int | str],
     points: torch.Tensor,
 ) -> torch.Tensor:
-    """Jacobian of points fixed to frames, ``(B..., K, 3, nv)``: the world velocity of each point.
+    """Compute the Jacobian of the world velocity of points fixed to frames.
 
-    Point ``k`` sits at ``points[..., k, :]`` in the coordinates of ``frames[k]`` (id or name); ``points`` is
-    ``(K, 3)`` or ``(B..., K, 3)``, and a points batch that does not broadcast with the state's raises `ShapeError`.
-    The rows are the linear rows of a ``local_world_aligned`` frame Jacobian moved to the point. ``J.mT @ f`` maps
-    world forces ``f: (B..., K, 3, 1)`` at the points to one generalized force per point, ``(B..., K, nv, 1)``; sum
-    over ``K`` (``.sum(-3)``) for the generalized force of them all.
+    Point `k` sits at `points[..., k, :]` in the coordinates of `frames[k]`. The rows
+    are the linear rows of a `local_world_aligned` frame Jacobian moved to the point.
+    `J.mT @ f` maps world forces `f` (B..., K, 3, 1) at the points to one generalized
+    force per point, (B..., K, nv, 1). Sum over K (`.sum(-3)`) for the generalized
+    force of them all.
+
+    Args:
+        frames: Id or name of the frame of each point.
+        points: (K, 3) or (B..., K, 3) points in the coordinates of their frames.
+
+    Returns:
+        (B..., K, 3, nv) Jacobian of each point.
+
+    Raises:
+        ArgumentError: An empty `frames`.
+        ShapeError: A points batch that does not broadcast with the state's.
     """
     check_state(model, state)
     if not frames:
         raise ArgumentError("frames is empty; point_jacobian needs at least one frame")
+
     check_tensor(
         "points", points, shape=(len(frames), 3), dtype=model.dtype, device=model.device
     )
@@ -99,22 +145,30 @@ def point_jacobian(
 def point_jacobian_of_ids(
     model: Model, state: KinematicState, frame_ids: torch.Tensor, points: torch.Tensor
 ) -> torch.Tensor:
-    """`point_jacobian` of frames given as ids ``frame_ids: (K,)`` long on the state's device, ``(B..., K, 3, nv)``.
+    """Run `point_jacobian` on frames given as ids.
 
-    A caller that evaluates the same frames every call keeps their ids on the device (the collision terms), since
-    building them from a list is a host-to-device copy that waits for the device. Trusts validated inputs.
+    A caller that evaluates the same frames every call keeps their ids on the device
+    (the collision terms), since building them from a list is a host-to-device copy
+    that waits for the device. Trusts validated inputs.
+
+    Args:
+        frame_ids: (K,) long frame ids on the state's device.
+        points: (K, 3) or (B..., K, 3) points in the coordinates of their frames.
+
+    Returns:
+        (B..., K, 3, nv) Jacobian of each point.
     """
-    joints = fk_plan(model, dtype=state.q.dtype, device=state.q.device).frame_parents[
-        frame_ids
-    ]
+    # The column table masked by the support of each frame's parent joint.
+    fk = fk_plan(model, dtype=state.q.dtype, device=state.q.device)
+    joints = fk.frame_parents[frame_ids]
     plan = jacobian_plan(model, dtype=state.q.dtype, device=state.q.device)
-    world = reduced_columns(
-        model, state.jacobian_columns.unsqueeze(-3) * plan.support_mask[joints]
-    )  # (B..., K, 6, nv)
+    masked = state.jacobian_columns.unsqueeze(-3) * plan.support_mask[joints]
+    world = reduced_columns(model, masked)  # (B..., K, 6, nv)
+
+    # The world linear rows, moved from the world origin to each point.
     transform = state.frame_transforms[..., frame_ids, :, :]  # (B..., K, 3, 4)
-    position = (transform[..., :3] @ points.unsqueeze(-1)).squeeze(-1) + transform[
-        ..., 3
-    ]
+    rotated = (transform[..., :3] @ points.unsqueeze(-1)).squeeze(-1)
+    position = rotated + transform[..., 3]
     return world[..., :3, :] - _cross(position.unsqueeze(-1), world[..., 3:, :], dim=-2)
 
 
@@ -126,11 +180,21 @@ def frame_jacobian_time_variation(
     frame: int | str,
     reference: _Reference = "local_world_aligned",
 ) -> torch.Tensor:
-    """Time derivative ``dJ/dt`` of `frame_jacobian` along ``v: (B..., nv)``, ``(B..., 6, nv)``.
+    """Compute the time derivative `dJ/dt` of `frame_jacobian` along `v`.
 
-    ``v``'s batch broadcasts with the state's both ways (J̇ is linear in ``v``, so several velocities per
-    configuration are well defined); ``B...`` is the broadcast batch. ``a = J v̇ + J̇ v`` is the spatial acceleration
-    for ``"world"`` and ``"local"``, the classical acceleration of the frame origin for ``"local_world_aligned"``.
+    The batch of `v` broadcasts with the state's both ways (J̇ is linear in `v`, so
+    several velocities per configuration are well defined), and B... is the broadcast
+    batch. `a = J v̇ + J̇ v` is the spatial acceleration for "world" and "local", and
+    the classical acceleration of the frame origin for "local_world_aligned".
+
+    Args:
+        v: (B..., nv) velocity.
+        frame: Id or name of the frame.
+        reference: Axes and origin of the rows: "local_world_aligned" (the default),
+            "world" or "local", as in the module docstring.
+
+    Returns:
+        (B..., 6, nv) time derivative of the Jacobian.
     """
     check_state(model, state)
     _check_tangent(model, state, v)
@@ -138,10 +202,9 @@ def frame_jacobian_time_variation(
     jacobian, variation = _world_time_variation(
         model, state, v, model.frame_parent_joint_ids[frame_id]
     )
-    translation, rotation = (
-        state.frame_translations[..., frame_id, :],
-        state.frame_rotations[..., frame_id, :, :],
-    )
+
+    translation = state.frame_translations[..., frame_id, :]
+    rotation = state.frame_rotations[..., frame_id, :, :]
     return _express_time_variation(
         jacobian, variation, translation, rotation, v, reference
     )
@@ -155,38 +218,62 @@ def joint_jacobian_time_variation(
     joint: int | str,
     reference: _Reference = "local_world_aligned",
 ) -> torch.Tensor:
-    """Time derivative ``dJ/dt`` of `joint_jacobian` along ``v: (B..., nv)``, ``(B..., 6, nv)``; pairing as `frame_jacobian_time_variation`."""
+    """Compute the time derivative `dJ/dt` of `joint_jacobian` along `v`.
+
+    It pairs with an acceleration as `frame_jacobian_time_variation` does.
+
+    Args:
+        v: (B..., nv) velocity.
+        joint: Id or name of the joint.
+        reference: Axes and origin of the rows: "local_world_aligned" (the default),
+            "world" or "local", as in the module docstring.
+
+    Returns:
+        (B..., 6, nv) time derivative of the Jacobian.
+    """
     check_state(model, state)
     _check_tangent(model, state, v)
     joint = model.joint_id(joint)
     jacobian, variation = _world_time_variation(model, state, v, joint)
-    translation, rotation = (
-        state.joint_translations[..., joint, :],
-        state.joint_rotations[..., joint, :, :],
-    )
+
+    translation = state.joint_translations[..., joint, :]
+    rotation = state.joint_rotations[..., joint, :, :]
     return _express_time_variation(
         jacobian, variation, translation, rotation, v, reference
     )
 
 
 def _check_tangent(model: Model, state: KinematicState, v: torch.Tensor) -> None:
-    """Check ``v: (V..., nv)``; ``V...`` must broadcast with the state's batch, and the kernels broadcast it."""
+    """Check `v`, whose batch V... must broadcast with the state's batch.
+
+    The kernels broadcast it.
+
+    Args:
+        v: (V..., nv) velocity.
+    """
     check_tensor("v", v, shape=(model.nv,), dtype=model.dtype, device=model.device)
     _check_broadcast("v", tuple(v.shape[:-1]), state)
 
 
 def _check_broadcast(name: str, batch: tuple[int, ...], state: KinematicState) -> None:
-    """Raise `ShapeError` unless an input's ``batch`` broadcasts with the state's (C-TENS-2)."""
+    """Raise `ShapeError` unless `batch` broadcasts with the state's batch.
+
+    The rule is C-TENS-2.
+    """
     try:
         broadcast_batch(batch, state.q.shape[:-1])
     except ShapeError as error:
         raise ShapeError(
-            f"cannot broadcast {name} batch {batch} with the state batch {tuple(state.q.shape[:-1])}"
+            f"cannot broadcast {name} batch {batch} "
+            f"with the state batch {tuple(state.q.shape[:-1])}"
         ) from error
 
 
 def _cross(a: torch.Tensor, b: torch.Tensor, dim: int = -1) -> torch.Tensor:
-    """``torch.linalg.cross`` of operands whose batches broadcast; it broadcasts sizes but not a missing axis."""
+    """Return `torch.linalg.cross` of operands whose batches broadcast.
+
+    `torch.linalg.cross` itself broadcasts sizes but not a missing axis.
+    """
     if (  # bench-ok: a rank is static, so torch.compile traces one branch per graph
         a.dim() != b.dim()
     ):
@@ -195,7 +282,13 @@ def _cross(a: torch.Tensor, b: torch.Tensor, dim: int = -1) -> torch.Tensor:
 
 
 def _world_jacobian(model: Model, state: KinematicState, joint: int) -> torch.Tensor:
-    """World Jacobian of ``joint``, ``(B..., 6, nv)``: the shared column table masked by its support and reduced."""
+    """Return the world Jacobian of `joint`.
+
+    It is the shared column table masked by the joint's support and reduced.
+
+    Returns:
+        (B..., 6, nv) world Jacobian.
+    """
     plan = jacobian_plan(model, dtype=state.q.dtype, device=state.q.device)
     return reduced_columns(model, state.jacobian_columns * plan.support_mask[joint])
 
@@ -203,26 +296,36 @@ def _world_jacobian(model: Model, state: KinematicState, joint: int) -> torch.Te
 def _world_time_variation(
     model: Model, state: KinematicState, v: torch.Tensor, joint: int
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """World ``J`` and ``J̇`` of ``joint``, ``(B..., 6, nv)`` each, by transport of the shared column table."""
+    """Return the world `J` and `J̇` of `joint` by transport of the table.
+
+    Returns:
+        jacobian: (B..., 6, nv) world Jacobian.
+        variation: (B..., 6, nv) world time variation of the Jacobian.
+    """
     plan = jacobian_plan(model, dtype=state.q.dtype, device=state.q.device)
     columns = state.jacobian_columns  # (B..., 6, nv_full)
-    # The world spatial velocity of each column's owner, J_owner v, sums the columns that support it, weighted by v:
-    # one (6, nv_full) product, not a Jacobian per joint.
-    owner = (
-        (columns * full_tangent(model, v).unsqueeze(-2)) @ plan.owner_support
-    ).transpose(-1, -2)
-    # Each full-width column drifts with its owner's twist: ad([u; w]) = [[ŵ, û], [0, ŵ]], one cross per block.
+
+    # The world spatial velocity of each column's owner, J_owner v, sums the columns
+    # that support it, weighted by v: one (6, nv_full) product, not a Jacobian per
+    # joint.
+    weighted = columns * full_tangent(model, v).unsqueeze(-2)
+    owner = (weighted @ plan.owner_support).transpose(-1, -2)
+
+    # Each full-width column [a; b] drifts with its owner's twist [u; w]:
+    # ad([u; w]) = [[ŵ, û], [0, ŵ]], one cross per block, so the drift is
+    # [w × a + u × b; w × b].
     column = columns.transpose(-1, -2)  # (B..., nv_full, 6), as owner
-    linear = _cross(owner[..., 3:], column[..., :3]) + _cross(
-        owner[..., :3], column[..., 3:]
-    )
+    w_cross_a = _cross(owner[..., 3:], column[..., :3])
+    u_cross_b = _cross(owner[..., :3], column[..., 3:])
+    linear = w_cross_a + u_cross_b
     angular = _cross(owner[..., 3:], column[..., 3:])
-    variation = torch.cat((linear, angular), dim=-1).transpose(
-        -1, -2
-    )  # (B..., 6, nv_full)
-    return _world_jacobian(model, state, joint), reduced_columns(
-        model, variation * plan.support_mask[joint]
-    )
+
+    # The drift of the whole table, (B..., 6, nv_full), masked by the joint's support
+    # and reduced like the Jacobian.
+    variation = torch.cat((linear, angular), dim=-1).transpose(-1, -2)
+    jacobian = _world_jacobian(model, state, joint)
+    joint_variation = reduced_columns(model, variation * plan.support_mask[joint])
+    return jacobian, joint_variation
 
 
 def _express(
@@ -231,19 +334,28 @@ def _express(
     rotation: torch.Tensor,
     reference: str,
 ) -> torch.Tensor:
-    """Re-express a world Jacobian ``(B..., 6, nv)`` at a point ``translation (B..., 3)`` with axes ``rotation``."""
+    """Re-express a world Jacobian at a point, with the given axes.
+
+    Args:
+        world: (B..., 6, nv) world Jacobian.
+        translation: (B..., 3) point to express the Jacobian at.
+        rotation: (B..., 3, 3) axes of the "local" reference.
+        reference: "world", "local_world_aligned" or "local".
+
+    Raises:
+        ArgumentError: Another `reference`.
+    """
     if reference == "world":
         return world
+
+    # Move the linear rows from the world origin to the point.
     angular = world[..., 3:, :]
-    aligned = torch.cat(
-        (
-            world[..., :3, :] - _cross(translation.unsqueeze(-1), angular, dim=-2),
-            angular,
-        ),
-        dim=-2,
-    )
+    linear = world[..., :3, :] - _cross(translation.unsqueeze(-1), angular, dim=-2)
+    aligned = torch.cat((linear, angular), dim=-2)
     if reference == "local_world_aligned":
         return aligned
+
+    # The body frame: rotate both row blocks into the frame's axes.
     if reference == "local":
         rotation = rotation.mT
         return torch.cat(
@@ -260,15 +372,32 @@ def _express_time_variation(
     v: torch.Tensor,
     reference: str,
 ) -> torch.Tensor:
-    """``J̇`` in ``reference`` from the world ``J`` and ``J̇`` ``(B..., 6, nv)`` of a frame at ``translation`` with axes ``rotation``."""
+    """Express the world `J̇` of a frame in `reference`.
+
+    Args:
+        jacobian: (B..., 6, nv) world Jacobian of the frame.
+        variation: (B..., 6, nv) world time variation of the Jacobian.
+        translation: (B..., 3) origin of the frame.
+        rotation: (B..., 3, 3) axes of the frame.
+        v: (V..., nv) velocity, whose batch broadcasts with the state's.
+        reference: "world", "local_world_aligned" or "local".
+
+    Returns:
+        (B..., 6, nv) time variation in `reference`.
+
+    Raises:
+        ArgumentError: Another `reference`.
+    """
     if reference == "world":
         return variation
-    velocity = (jacobian @ v.unsqueeze(-1)).squeeze(
-        -1
-    )  # (B..., 6) world spatial velocity of the frame
+
+    # World spatial velocity of the frame, (B..., 6).
+    velocity = (jacobian @ v.unsqueeze(-1)).squeeze(-1)
+
     if reference == "local_world_aligned":
-        # The basis point moves with the frame origin, so its world velocity enters the linear rows; without this
-        # term (a static translation of J̇) the error is order one, not roundoff.
+        # The basis point moves with the frame origin, so its world velocity enters the
+        # linear rows. Without this term (a static translation of J̇) the error is
+        # order one, not roundoff.
         point_velocity = velocity[..., :3] + _cross(velocity[..., 3:], translation)
         linear = (
             variation[..., :3, :]
@@ -276,13 +405,15 @@ def _express_time_variation(
             - _cross(point_velocity.unsqueeze(-1), jacobian[..., 3:, :], dim=-2)
         )
         return torch.cat((linear, variation[..., 3:, :]), dim=-2)
+
     if reference == "local":
-        # J̇_local = Ad⁻¹ J̇ − ad(v_local) (Ad⁻¹ J), with v_local = Ad⁻¹ ov the frame's own twist.
+        # J̇_local = Ad⁻¹ J̇ − ad(v_local) (Ad⁻¹ J), with v_local = Ad⁻¹ ov the frame's
+        # own twist, (B..., 6, 1).
         local = _express(jacobian, translation, rotation, "local")
-        twist = _express(
-            velocity.unsqueeze(-1), translation, rotation, "local"
-        )  # (B..., 6, 1)
-        linear_twist, angular_twist = twist[..., :3, :], twist[..., 3:, :]
+        twist = _express(velocity.unsqueeze(-1), translation, rotation, "local")
+        linear_twist = twist[..., :3, :]
+        angular_twist = twist[..., 3:, :]
+
         correction = torch.cat(
             (
                 _cross(angular_twist, local[..., :3, :], dim=-2)
