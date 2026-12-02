@@ -107,3 +107,37 @@ def test_fp32_gradcheck_on_both_sides_of_taylor_cutoff(name, op, cutoff_ratio) -
             atol=4e-3,
             rtol=2e-2,
         )
+
+
+def _round_trip_derivatives(group: str, theta: float, dtype: torch.dtype) -> tuple[torch.Tensor, torch.Tensor]:
+    """Jacobian ``(8, n, n)`` and Hessian ``(8, n, n, n)`` of ``log(exp(x))`` at 8 tangents with rotation angle
+    ``theta`` about seeded random axes; the SE3 ones carry a translation, which exposes the V coefficients."""
+    generator = torch.Generator().manual_seed(0)
+    axis = torch.nn.functional.normalize(torch.randn(8, 3, generator=generator, dtype=torch.float64), dim=-1)
+    if group == "so3":
+        x, fn = theta * axis, lambda w: so3.log(so3.exp(w))
+    else:
+        translation = torch.randn(8, 3, generator=generator, dtype=torch.float64)
+        x, fn = torch.cat([translation, theta * axis], dim=-1), lambda xi: se3.log(se3.exp(xi))
+    x = x.to(dtype)
+    jacobian = torch.func.vmap(torch.func.jacrev(fn))(x)
+    return jacobian, torch.func.vmap(torch.func.jacrev(torch.func.jacrev(fn)))(x)
+
+
+@pytest.mark.parametrize("dtype", [torch.float64, torch.float32])
+@pytest.mark.parametrize("group", ["so3", "se3"])
+def test_log_exp_round_trip_derivatives_around_the_series_cutoffs(group, dtype) -> None:
+    """``log(exp(x)) = x`` below pi, so its Jacobian is I and its Hessian 0 (the oracle), at angles on both sides of
+    each switch to a series (``sqrt(_taylor_theta2)`` in ``so3`` and 0.2 in ``tangents``). The closed forms lose
+    ``eps / theta`` of the second derivative to cancellation above the ``so3`` switch, hence the Hessian bound.
+
+    The so3 series had the wrong coefficient (float64 Jacobian off by 1.1e-9 at theta = 1e-4) and the tangents
+    coefficients cancelled above the switch (float32 SE3 Jacobian off by 1.6e-3 and Hessian by 0.47 at 6e-3)."""
+    eps = torch.finfo(dtype).eps
+    switch = math.sqrt(_taylor_theta2(dtype))
+    for theta in [0.0, 1e-9, 0.5 * switch, 0.999 * switch, 1.001 * switch, 2.0 * switch, 0.05, 0.199, 0.201, 1.0, 3.0]:
+        jacobian, hessian = _round_trip_derivatives(group, theta, dtype)
+        eye = torch.eye(jacobian.shape[-1], dtype=dtype).expand_as(jacobian)
+        torch.testing.assert_close(jacobian, eye, atol=32 * eps, rtol=0.0, msg=lambda text: f"theta={theta}: {text}")
+        bound = 32 * eps / max(theta, switch)
+        assert hessian.abs().max() <= bound, f"theta={theta}: |hessian| {hessian.abs().max():.2e} > {bound:.2e}"
