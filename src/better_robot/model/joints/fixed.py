@@ -1,4 +1,4 @@
-"""``JointFixed``: a rigid link to the parent. ``nq = nv = 0``."""
+"""`JointFixed`: a rigid link to the parent, with `nq = nv = 0`."""
 
 from __future__ import annotations
 
@@ -14,7 +14,10 @@ from .base import JointModel
 @final
 @dataclass(frozen=True)
 class JointFixed(JointModel):
-    """Rigid link to the parent: the identity placement (the fixed offset is the model's joint placement)."""
+    """Rigid link to the parent, with the identity placement.
+
+    The fixed offset is the model's joint placement.
+    """
 
     nq: ClassVar[int] = 0
     nv: ClassVar[int] = 0
@@ -23,9 +26,8 @@ class JointFixed(JointModel):
 
     @override
     def placement(self, q: torch.Tensor) -> torch.Tensor:
-        return q.new_tensor([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]).expand(
-            *q.shape[:-1], 7
-        )
+        identity = q.new_tensor([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0])
+        return identity.expand(*q.shape[:-1], 7)
 
     @override
     def motion_subspace(self, q: torch.Tensor) -> torch.Tensor:

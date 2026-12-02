@@ -1,4 +1,4 @@
-"""``JointTranslation``: a free translation. ``nq = nv = 3``."""
+"""`JointTranslation`: a free translation, with `nq = nv = 3`."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from .base import JointModel, _uniform
 @final
 @dataclass(frozen=True)
 class JointTranslation(JointModel):
-    """Translation ``q = [x, y, z]`` with ``v = [vx, vy, vz]``. ``nq = nv = 3``."""
+    """Translation `q = [x, y, z]` with `v = [vx, vy, vz]`, `nq = nv = 3`."""
 
     nq: ClassVar[int] = 3
     nv: ClassVar[int] = 3
@@ -29,7 +29,8 @@ class JointTranslation(JointModel):
     @override
     def motion_subspace(self, q: torch.Tensor) -> torch.Tensor:
         linear = torch.eye(3, dtype=q.dtype, device=q.device)
-        return torch.cat((linear, torch.zeros_like(linear))).expand(*q.shape[:-1], 6, 3)
+        columns = torch.cat((linear, torch.zeros_like(linear)))
+        return columns.expand(*q.shape[:-1], 6, 3)
 
     @override
     def neutral(self) -> torch.Tensor:

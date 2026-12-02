@@ -1,18 +1,28 @@
-"""Configuration manifolds: how a joint's coordinates step along a tangent and how two configurations differ.
+"""Configuration manifolds of the joints.
 
-Each `JointManifold` is the pair ``integrate`` (the retraction ``q ⊕ v``) and ``difference`` (its inverse ``q1 ⊖ q0``)
-on coordinates of fixed width ``nq`` and tangents of width ``nv``, written once here and shared by every joint kind
-on that manifold. Every map is the true group exponential or logarithm of its group, so the tangent is
-the twist of the joint's motion subspace: ``d/dt placement(integrate(q, t v))`` at ``t = 0`` equals ``S(q) v``.
+A manifold says how a joint's coordinates step along a tangent and how two
+configurations differ. Each `JointManifold` is the pair `integrate`, the retraction
+`q ⊕ v`, and `difference`, its inverse `q1 ⊖ q0`. The pair works on coordinates of
+fixed width `nq` and tangents of width `nv`. It is written once here and shared by
+every joint kind on that manifold. Every map is the true group exponential or
+logarithm of its group, so the tangent is the twist of the joint's motion subspace:
+`d/dt placement(integrate(q, t v))` at `t = 0` equals `S(q) v`.
 
-- ``FIXED``: no coordinate at all (fixed joints); ``integrate`` and ``difference`` return the empty slice.
-- ``EUCLIDEAN``: one real coordinate, addition (revolute, prismatic, helical and translation joints).
-- ``CIRCLE``: ``[cos θ, sin θ]`` with the angle step ``dθ`` (unbounded revolute joints); the pair is renormalised.
-- ``ROTATION``: a unit quaternion ``[qx, qy, qz, qw]`` with an SO(3) tangent (spherical joints).
-- ``PLANE``: ``[x, y, cos θ, sin θ]`` with the SE(2) body-frame twist ``[vx, vy, dθ]`` (planar joints).
-- ``RIGID``: a pose ``[tx, ty, tz, qx, qy, qz, qw]`` with the SE(3) body-frame twist (free-flyer joints).
+- `FIXED`: no coordinate at all (fixed joints). `integrate` and `difference` return
+  the empty slice.
+- `EUCLIDEAN`: one real coordinate, addition (revolute, prismatic, helical and
+  translation joints).
+- `CIRCLE`: `[cos θ, sin θ]` with the angle step `dθ` (unbounded revolute joints).
+  The pair is renormalised.
+- `ROTATION`: a unit quaternion `[qx, qy, qz, qw]` with an SO(3) tangent (spherical
+  joints).
+- `PLANE`: `[x, y, cos θ, sin θ]` with the SE(2) body-frame twist `[vx, vy, dθ]`
+  (planar joints).
+- `RIGID`: a pose `[tx, ty, tz, qx, qy, qz, qw]` with the SE(3) body-frame twist
+  (free-flyer joints).
 
-The functions broadcast over leading axes and keep the dtype and device of their inputs.
+The functions broadcast over leading axes and keep the dtype and device of their
+inputs.
 """
 
 from __future__ import annotations
@@ -31,8 +41,17 @@ Map = Callable[[torch.Tensor, torch.Tensor], torch.Tensor]
 @final
 @dataclass(frozen=True, kw_only=True, repr=False)
 class JointManifold:
-    """``integrate(q, v)`` steps ``q: (..., nq)`` along ``v: (..., nv)``; ``difference(q0, q1)`` is the tangent
-    ``(..., nv)`` with ``integrate(q0, difference(q0, q1)) == q1``."""
+    """The pair of maps that step and subtract a joint's coordinates.
+
+    Attributes:
+        name: Name of the manifold.
+        nq: Width of the coordinates.
+        nv: Width of the tangent.
+        integrate: Map `integrate(q, v)` that steps `q` of shape `(..., nq)` along
+            `v` of shape `(..., nv)`.
+        difference: Map `difference(q0, q1)` to the tangent `(..., nv)` with
+            `integrate(q0, difference(q0, q1)) == q1`.
+    """
 
     name: str
     nq: int
@@ -56,8 +75,13 @@ def _euclidean_difference(q0: torch.Tensor, q1: torch.Tensor) -> torch.Tensor:
 def _so2_compose(
     cos_t: torch.Tensor, sin_t: torch.Tensor, angle: torch.Tensor
 ) -> torch.Tensor:
-    """``[cos, sin]`` of ``θ + angle`` from ``[cos θ, sin θ]``, renormalised so rounding never leaves the circle."""
-    cos_d, sin_d = torch.cos(angle), torch.sin(angle)
+    """Return `[cos, sin]` of `θ + angle` from `[cos θ, sin θ]`.
+
+    The pair is renormalised, so rounding never leaves the circle.
+    """
+    cos_d = torch.cos(angle)
+    sin_d = torch.sin(angle)
+    # One statement, so the summed cosine and sine die inside it.
     pair = torch.stack(
         (cos_t * cos_d - sin_t * sin_d, sin_t * cos_d + cos_t * sin_d), dim=-1
     )
@@ -67,7 +91,10 @@ def _so2_compose(
 def _so2_angle(
     cos_0: torch.Tensor, sin_0: torch.Tensor, cos_1: torch.Tensor, sin_1: torch.Tensor
 ) -> torch.Tensor:
-    """The wrapped angle from ``[cos θ0, sin θ0]`` to ``[cos θ1, sin θ1]``, in ``(-π, π]``."""
+    """Return the wrapped angle in `(-π, π]` between two `[cos, sin]` pairs.
+
+    The angle goes from `[cos θ0, sin θ0]` to `[cos θ1, sin θ1]`.
+    """
     return torch.atan2(cos_0 * sin_1 - sin_0 * cos_1, cos_0 * cos_1 + sin_0 * sin_1)
 
 
@@ -80,21 +107,26 @@ def _circle_difference(q0: torch.Tensor, q1: torch.Tensor) -> torch.Tensor:
 
 
 def _rotation_integrate(q: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
+    # One statement, so the step and the product die inside it.
     return so3.normalize_raw(so3.compose_raw(q, so3.exp_raw(v)))
 
 
 def _rotation_difference(q0: torch.Tensor, q1: torch.Tensor) -> torch.Tensor:
+    # One statement, so the inverse and the relative rotation die inside it.
     return so3.log_raw(so3.normalize_raw(so3.compose_raw(so3.inverse_raw(q0), q1)))
 
 
 def _se2_coefficients(angle: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    """``a = sin θ / θ`` and ``b = (1 - cos θ) / θ``, the entries of the SE(2) left Jacobian ``[[a, -b], [b, a]]``.
+    """Return `a = sin θ / θ` and `b = (1 - cos θ) / θ`.
 
-    Below the threshold the Taylor series keeps the derivative finite at ``θ = 0``. Above it ``b`` is written
-    ``2 sin²(θ/2) / θ``: ``1 - cos θ`` cancels for a small ``θ`` and loses a relative ``eps / θ²``.
+    They are the entries of the SE(2) left Jacobian `[[a, -b], [b, a]]`. Below the
+    threshold the Taylor series keeps the derivative finite at `θ = 0`. Above it `b`
+    is written `2 sin²(θ/2) / θ`, because `1 - cos θ` cancels for a small `θ` and
+    loses a relative `eps / θ²`.
     """
     small = angle.abs() < torch.finfo(angle.dtype).eps ** 0.25
     safe = torch.where(small, torch.ones_like(angle), angle)
+
     half_sine = torch.sin(safe / 2.0)
     a = torch.where(small, 1.0 - angle * angle / 6.0, torch.sin(safe) / safe)
     b = torch.where(
@@ -109,10 +141,10 @@ def _plane_integrate(q: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
     x, y, cos_t, sin_t = q.unbind(-1)
     vx, vy, angle = v.unbind(-1)
     a, b = _se2_coefficients(angle)
-    body_x, body_y = (
-        a * vx - b * vy,
-        b * vx + a * vy,
-    )  # the exponential's translation, in the joint frame
+
+    # The exponential's translation, in the joint frame.
+    body_x = a * vx - b * vy
+    body_y = b * vx + a * vy
     translation = torch.stack(
         (x + cos_t * body_x - sin_t * body_y, y + sin_t * body_x + cos_t * body_y),
         dim=-1,
@@ -124,11 +156,14 @@ def _plane_difference(q0: torch.Tensor, q1: torch.Tensor) -> torch.Tensor:
     x0, y0, cos_0, sin_0 = q0.unbind(-1)
     x1, y1, cos_1, sin_1 = q1.unbind(-1)
     angle = _so2_angle(cos_0, sin_0, cos_1, sin_1)
-    dx, dy = x1 - x0, y1 - y0
-    body_x, body_y = (
-        cos_0 * dx + sin_0 * dy,
-        cos_0 * dy - sin_0 * dx,
-    )  # the displacement in the frame of q0
+
+    # The displacement in the frame of q0.
+    dx = x1 - x0
+    dy = y1 - y0
+    body_x = cos_0 * dx + sin_0 * dy
+    body_y = cos_0 * dy - sin_0 * dx
+
+    # Invert the SE(2) left Jacobian [[a, -b], [b, a]], whose determinant is a² + b².
     a, b = _se2_coefficients(angle)
     det = a * a + b * b
     return torch.stack(
@@ -138,10 +173,12 @@ def _plane_difference(q0: torch.Tensor, q1: torch.Tensor) -> torch.Tensor:
 
 
 def _rigid_integrate(q: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
+    # One statement, so the step and the product die inside it.
     return se3.normalize_raw(se3.compose_raw(q, se3.exp_raw(v)))
 
 
 def _rigid_difference(q0: torch.Tensor, q1: torch.Tensor) -> torch.Tensor:
+    # One statement, so the inverse dies inside it.
     return se3.log_raw(se3.compose_raw(se3.inverse_raw(q0), q1))
 
 

@@ -1,4 +1,4 @@
-"""``JointFreeFlyer``: a floating base on a pose. ``nq = 7``, ``nv = 6``."""
+"""`JointFreeFlyer`: a floating base on a pose, with `nq = 7` and `nv = 6`."""
 
 from __future__ import annotations
 
@@ -15,10 +15,11 @@ from .base import JointModel
 @final
 @dataclass(frozen=True)
 class JointFreeFlyer(JointModel):
-    """Pose ``q = [tx, ty, tz, qx, qy, qz, qw]`` with the SE(3) body-frame twist ``v``. ``nq = 7``, ``nv = 6``.
+    """Floating base: a pose with the SE(3) body-frame twist `v`.
 
-    A floating base is this joint at index 1 of the model; the rest of the library never treats it as a special
-    case.
+    The configuration is the pose `q = [tx, ty, tz, qx, qy, qz, qw]`, so `nq = 7` and
+    `nv = 6`. A floating base is this joint at index 1 of the model. The
+    rest of the library never treats it as a special case.
     """
 
     nq: ClassVar[int] = 7
@@ -41,11 +42,21 @@ class JointFreeFlyer(JointModel):
     def random(
         self, generator: torch.Generator, *, lower: torch.Tensor, upper: torch.Tensor
     ) -> torch.Tensor:
-        """A configuration ``(7,)``: unit Gaussian translation, uniformly random rotation; ``lower, upper: (7,)`` unread."""
+        """Draw a pose with a unit Gaussian translation and a uniform rotation.
+
+        Args:
+            generator: Random generator on the limits' device.
+            lower: (7,) lower limits, unread.
+            upper: (7,) upper limits, unread.
+
+        Returns:
+            (7,) configuration in the limits' dtype.
+        """
         translation = torch.randn(
             3, generator=generator, dtype=lower.dtype, device=lower.device
         )
         quaternion = torch.randn(
             4, generator=generator, dtype=lower.dtype, device=lower.device
         )
-        return torch.cat((translation, quaternion / quaternion.norm().clamp(min=1e-8)))
+        rotation = quaternion / quaternion.norm().clamp(min=1e-8)
+        return torch.cat((translation, rotation))

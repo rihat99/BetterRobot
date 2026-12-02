@@ -1,13 +1,16 @@
-"""Public (reduced) coordinates of a model: the mimic expansion and the configuration manifold.
+"""Public (reduced) coordinates of a model.
 
-The public ``q`` and ``v`` omit mimic targets; the recursions run over every joint. ``full_configuration`` and
-``full_tangent`` expand, ``reduced_columns`` and ``reduced_mass_matrix`` contract with the same affine map, which
-is a pure function of the model's static mimic fields.
+The module holds the mimic expansion and the configuration manifold. The public `q` and
+`v` omit mimic targets, while the recursions run over every joint. `full_configuration`
+and `full_tangent` expand, and `reduced_columns` and `reduced_mass_matrix` contract,
+with the same affine map. That map is a pure function of the model's static mimic
+fields.
 
-``integrate`` and ``difference`` are the retraction and the tangent of the public coordinates. The coordinates are
-grouped by `JointManifold`: each group is one batched call of the manifold's own map over the gathered coordinate
-columns, so every joint kind on a manifold shares one formula. Mimic targets have no public
-coordinates and take no part.
+`integrate` and `difference` are the retraction and the tangent of the public
+coordinates. The coordinates are grouped by `JointManifold`: each group is one batched
+call of the manifold's own map over the gathered coordinate columns, so every joint
+kind on a manifold shares one formula. Mimic targets have no public coordinates and
+take no part.
 """
 
 from __future__ import annotations
@@ -26,22 +29,37 @@ from ..model.model import Model
 @final
 @dataclass(frozen=True)
 class MimicPlan:
-    """Affine map between public and full coordinates: ``q_full = q @ q_expansion.mT + q_offset``."""
+    """Affine map between public and full coordinates.
 
-    q_expansion: torch.Tensor  #: ``(nq_full, nq)``
-    q_offset: torch.Tensor  #: ``(nq_full,)``
-    v_expansion: torch.Tensor  #: ``(nv_full, nv)``
+    The configuration maps as `q_full = q @ q_expansion.mT + q_offset`.
+
+    Attributes:
+        q_expansion: (nq_full, nq) expansion of the configuration.
+        q_offset: (nq_full,) offset of the configuration.
+        v_expansion: (nv_full, nv) expansion of the tangent.
+    """
+
+    q_expansion: torch.Tensor
+    q_offset: torch.Tensor
+    v_expansion: torch.Tensor
 
 
 def build_mimic_plan(
     model: Model, dtype: torch.dtype, device: torch.device
 ) -> MimicPlan:
-    """The expansion matrices from ``mimic_source_ids``, ``mimic_multipliers`` and ``mimic_offsets``."""
+    """Build the expansion matrices from the model's mimic fields.
+
+    The fields are `mimic_source_ids`, `mimic_multipliers` and `mimic_offsets`.
+    """
     q_entries: list[tuple[int, int, float]] = []  # (full row, public column, weight)
     v_entries: list[tuple[int, int, float]] = []
     q_offset = [0.0] * model.nq_full
     for joint_id in range(model.njoints):
-        full_q, full_v = model.idx_qs_full[joint_id], model.idx_vs_full[joint_id]
+        full_q = model.idx_qs_full[joint_id]
+        full_v = model.idx_vs_full[joint_id]
+
+        # A mimic target follows its source's public coordinate: q scaled and offset,
+        # v scaled.
         source = model.mimic_source_ids[joint_id]
         if source != joint_id:
             q_entries.append(
@@ -52,6 +70,8 @@ def build_mimic_plan(
             )
             q_offset[full_q] = model.mimic_offsets[joint_id]
             continue
+
+        # Any other joint maps its own public coordinates one to one.
         q_entries += [
             (full_q + k, model.idx_qs[joint_id] + k, 1.0)
             for k in range(model.nqs_full[joint_id])
@@ -79,68 +99,128 @@ def build_mimic_plan(
 
 
 def mimic_plan(model: Model, *, dtype: torch.dtype, device: torch.device) -> MimicPlan:
-    """The model's `MimicPlan` in ``dtype`` on ``device`` (built once per model, dtype and device)."""
+    """Return the model's `MimicPlan` in `dtype` on `device`.
+
+    The plan is built once per model, dtype and device.
+    """
     return model._plan("mimic", build_mimic_plan, dtype=dtype, device=device)
 
 
 def full_configuration(model: Model, q: torch.Tensor) -> torch.Tensor:
-    """``q: (B..., nq)`` with the mimic targets filled in, ``(B..., nq_full)``; ``q`` itself without mimics.
+    """Return `q` with the mimic targets filled in.
 
-    Raises ``TypeError``, ``ShapeError``, ``DtypeMismatchError`` or ``DeviceMismatchError`` for a ``q`` that is not a
-    tensor of the model's dtype and device ending in ``nq``.
+    A model without mimics returns `q` itself.
+
+    Args:
+        q: (B..., nq) public configuration.
+
+    Returns:
+        (B..., nq_full) configuration over every joint.
+
+    Raises:
+        TypeError: A `q` that is not a tensor.
+        ShapeError: A `q` whose last axis is not `nq`.
+        DtypeMismatchError: A `q` in another dtype than the model's.
+        DeviceMismatchError: A `q` on another device than the model's.
     """
     check_tensor("q", q, shape=(model.nq,), dtype=model.dtype, device=model.device)
     return full_configuration_raw(model, q)
 
 
 def full_configuration_raw(model: Model, q: torch.Tensor) -> torch.Tensor:
-    """`full_configuration` without input checks, for a checked ``q: (B..., nq) → (B..., nq_full)``."""
+    """Run `full_configuration` without input checks, for a checked `q`.
+
+    Args:
+        q: (B..., nq) checked public configuration.
+
+    Returns:
+        (B..., nq_full) configuration over every joint.
+    """
     if model.nq_full == model.nq:
         return q
+
     plan = mimic_plan(model, dtype=q.dtype, device=q.device)
     return q @ plan.q_expansion.mT + plan.q_offset
 
 
 def full_tangent(model: Model, v: torch.Tensor) -> torch.Tensor:
-    """``v: (B..., nv)`` (a velocity or acceleration) over every joint, ``(B..., nv_full)``."""
+    """Return a public tangent over every joint.
+
+    Args:
+        v: (B..., nv) velocity or acceleration.
+
+    Returns:
+        (B..., nv_full) tangent over every joint.
+    """
     if model.nv_full == model.nv:
         return v
-    return v @ mimic_plan(model, dtype=v.dtype, device=v.device).v_expansion.mT
+
+    plan = mimic_plan(model, dtype=v.dtype, device=v.device)
+    return v @ plan.v_expansion.mT
 
 
 def reduced_columns(model: Model, full: torch.Tensor) -> torch.Tensor:
-    """Full-tangent columns ``(B..., nv_full)`` (a generalized force, Jacobian rows) summed onto the public ``nv``."""
+    """Sum full-tangent columns onto the public tangent.
+
+    Args:
+        full: (B..., nv_full) columns, such as a generalized force or Jacobian rows.
+
+    Returns:
+        (B..., nv) columns over the public tangent.
+    """
     if model.nv_full == model.nv:
         return full
-    return full @ mimic_plan(model, dtype=full.dtype, device=full.device).v_expansion
+
+    plan = mimic_plan(model, dtype=full.dtype, device=full.device)
+    return full @ plan.v_expansion
 
 
 def reduced_mass_matrix(model: Model, mass_full: torch.Tensor) -> torch.Tensor:
-    """``(B..., nv_full, nv_full)`` projected onto the public tangent, ``G.T @ M @ G``."""
+    """Project a mass matrix onto the public tangent, `G.T @ M @ G`.
+
+    Args:
+        mass_full: (B..., nv_full, nv_full) mass matrix over every joint.
+
+    Returns:
+        (B..., nv, nv) mass matrix over the public tangent.
+    """
     if model.nv_full == model.nv:
         return mass_full
-    expansion = mimic_plan(
-        model, dtype=mass_full.dtype, device=mass_full.device
-    ).v_expansion
+
+    plan = mimic_plan(model, dtype=mass_full.dtype, device=mass_full.device)
+    expansion = plan.v_expansion
     return expansion.mT @ mass_full @ expansion
 
 
 @final
 @dataclass(frozen=True)
 class ManifoldPlan:
-    """Coordinate columns of each manifold on one device: ``(manifold, q columns (n, nq), v columns (n, nv))``."""
+    """Coordinate columns of each manifold on one device.
+
+    Attributes:
+        device: Device of the column tensors.
+        groups: `(manifold, q columns (n, nq), v columns (n, nv))` of each manifold.
+        whole: The manifold of every coordinate when one manifold holds them all in
+            order (an arm of revolute joints), else None. `integrate` and
+            `difference` then step the whole vectors without a gather and a scatter.
+    """
 
     device: torch.device
     groups: tuple[tuple[JointManifold, torch.Tensor, torch.Tensor], ...]
-    #: The manifold of every coordinate when one manifold holds them all in order (an arm of revolute joints), else
-    #: ``None``: `integrate` and `difference` then step the whole vectors without a gather and a scatter.
     whole: JointManifold | None
 
     def columns(self, manifold: JointManifold) -> tuple[torch.Tensor, torch.Tensor]:
-        """``(q columns (n, manifold.nq), v columns (n, manifold.nv))`` long; ``n = 0`` when no joint lives there."""
+        """Return the long q and v columns of `manifold`.
+
+        Returns:
+            q_columns: (n, manifold.nq) configuration columns.
+            v_columns: (n, manifold.nv) tangent columns. n is 0 when no joint lives
+                on the manifold.
+        """
         for candidate, q_columns, v_columns in self.groups:
             if candidate is manifold:
                 return q_columns, v_columns
+
         empty = torch.zeros(0, dtype=torch.long, device=self.device)
         return empty.reshape(0, manifold.nq), empty.reshape(0, manifold.nv)
 
@@ -148,14 +228,20 @@ class ManifoldPlan:
 def build_manifold_plan(
     model: Model, dtype: torch.dtype, device: torch.device
 ) -> ManifoldPlan:
-    """Group the public coordinates by manifold, as columns of the integer ``dtype``."""
+    """Group the public coordinates by manifold, as integer columns.
+
+    The columns have the integer `dtype`.
+    """
     columns: dict[JointManifold, tuple[list[list[int]], list[list[int]]]] = {}
     for joint_id, joint in enumerate(model.joints):
         if model.nqs[joint_id] == 0:
             continue
         manifold = joint.manifold
         q_columns, v_columns = columns.setdefault(manifold, ([], []))
-        q_start, v_start = model.idx_qs[joint_id], model.idx_vs[joint_id]
+        q_start = model.idx_qs[joint_id]
+        v_start = model.idx_vs[joint_id]
+
+        # A joint holds one or more blocks of its manifold's width.
         for block in range(joint.nq // manifold.nq):
             q_columns.append(
                 [q_start + block * manifold.nq + k for k in range(manifold.nq)]
@@ -163,6 +249,8 @@ def build_manifold_plan(
             v_columns.append(
                 [v_start + block * manifold.nv + k for k in range(manifold.nv)]
             )
+
+    # A single manifold that holds every coordinate in order steps whole vectors.
     whole = None
     if len(columns) == 1:
         manifold, (q_columns, v_columns) = next(iter(columns.items()))
@@ -170,6 +258,7 @@ def build_manifold_plan(
             v_columns, []
         ) == list(range(model.nv))
         whole = manifold if in_order else None
+
     return ManifoldPlan(
         device=device,
         whole=whole,
@@ -189,14 +278,25 @@ def build_manifold_plan(
 
 
 def manifold_plan(model: Model, *, device: torch.device) -> ManifoldPlan:
-    """The model's `ManifoldPlan` on ``device`` (built once per model and device, whatever the model's dtype)."""
+    """Return the model's `ManifoldPlan` on `device`.
+
+    The plan is built once per model and device, whatever the model's dtype.
+    """
     return model._plan("manifold", build_manifold_plan, dtype=torch.long, device=device)
 
 
 def euclidean_columns(model: Model) -> tuple[torch.Tensor, torch.Tensor]:
-    """``(q columns (n,), v columns (n,))``, long on the model's device: the public coordinates whose joints declare
-    the ``EUCLIDEAN`` manifold, where ``integrate`` adds ``v`` to ``q``; the grouping ``integrate`` itself uses."""
-    q_columns, v_columns = manifold_plan(model, device=model.device).columns(EUCLIDEAN)
+    """Return the public coordinates on the `EUCLIDEAN` manifold.
+
+    These are the coordinates whose joints declare that manifold, where `integrate`
+    adds `v` to `q`. The grouping is the one `integrate` itself uses.
+
+    Returns:
+        q_columns: (n,) long configuration columns on the model's device.
+        v_columns: (n,) long tangent columns on the model's device.
+    """
+    plan = manifold_plan(model, device=model.device)
+    q_columns, v_columns = plan.columns(EUCLIDEAN)
     return q_columns.reshape(-1), v_columns.reshape(-1)
 
 
@@ -209,26 +309,47 @@ def _pair(
     width_a: int,
     width_b: int,
 ):
+    """Check two tensor inputs and expand them to their common batch."""
     check_tensor(name_a, a, shape=(width_a,), dtype=model.dtype, device=model.device)
     check_tensor(name_b, b, shape=(width_b,), dtype=model.dtype, device=model.device)
     try:
         batch = broadcast_batch(a.shape[:-1], b.shape[:-1])
     except ShapeError as error:
         raise ShapeError(
-            f"{name_a} batch {tuple(a.shape[:-1])} and {name_b} batch {tuple(b.shape[:-1])} do not broadcast"
+            f"{name_a} batch {tuple(a.shape[:-1])} and "
+            f"{name_b} batch {tuple(b.shape[:-1])} do not broadcast"
         ) from error
+
     return a.expand(*batch, width_a), b.expand(*batch, width_b), batch
 
 
 def integrate(model: Model, q: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
-    """``q ⊕ v``: step ``q: (B..., nq)`` along ``v: (B..., nv)`` on the configuration manifold; ``(B..., nq)``."""
+    """Step `q` along `v` on the configuration manifold, `q ⊕ v`.
+
+    Args:
+        q: (B..., nq) configuration.
+        v: (B..., nv) tangent.
+
+    Returns:
+        (B..., nq) stepped configuration.
+
+    Raises:
+        ShapeError: A wrong last axis, or batches that do not broadcast.
+        DtypeMismatchError: An input in another dtype than the model's.
+        DeviceMismatchError: An input on another device than the model's.
+    """
     q, v, _ = _pair(model, "q", q, "v", v, model.nq, model.nv)
     plan = manifold_plan(model, device=q.device)
+
+    # One manifold over the whole vectors: one call, no gather and no scatter.
     if plan.whole is not None:
         manifold = plan.whole
-        return manifold.integrate(
-            q.unflatten(-1, (-1, manifold.nq)), v.unflatten(-1, (-1, manifold.nv))
-        ).flatten(-2)
+        q_blocks = q.unflatten(-1, (-1, manifold.nq))
+        v_blocks = v.unflatten(-1, (-1, manifold.nv))
+        stepped = manifold.integrate(q_blocks, v_blocks)
+        return stepped.flatten(-2)
+
+    # Otherwise each manifold steps its gathered columns, written back in place.
     result = q.clone()
     for manifold, q_columns, v_columns in plan.groups:
         values = manifold.integrate(q[..., q_columns], v[..., v_columns])
@@ -239,14 +360,32 @@ def integrate(model: Model, q: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
 
 
 def difference(model: Model, q0: torch.Tensor, q1: torch.Tensor) -> torch.Tensor:
-    """``q1 ⊖ q0``: the tangent ``(B..., nv)`` from ``q0`` to ``q1``, both ``(B..., nq)``."""
+    """Return the tangent from `q0` to `q1`, `q1 ⊖ q0`.
+
+    Args:
+        q0: (B..., nq) start configuration.
+        q1: (B..., nq) end configuration.
+
+    Returns:
+        (B..., nv) tangent.
+
+    Raises:
+        ShapeError: A wrong last axis, or batches that do not broadcast.
+        DtypeMismatchError: An input in another dtype than the model's.
+        DeviceMismatchError: An input on another device than the model's.
+    """
     q0, q1, batch = _pair(model, "q0", q0, "q1", q1, model.nq, model.nq)
     plan = manifold_plan(model, device=q0.device)
+
+    # One manifold over the whole vectors: one call, no gather and no scatter.
     if plan.whole is not None:
         manifold = plan.whole
-        return manifold.difference(
-            q0.unflatten(-1, (-1, manifold.nq)), q1.unflatten(-1, (-1, manifold.nq))
-        ).flatten(-2)
+        q0_blocks = q0.unflatten(-1, (-1, manifold.nq))
+        q1_blocks = q1.unflatten(-1, (-1, manifold.nq))
+        tangent = manifold.difference(q0_blocks, q1_blocks)
+        return tangent.flatten(-2)
+
+    # Otherwise each manifold subtracts its gathered columns, written into place.
     result = q0.new_zeros(*batch, model.nv)
     for manifold, q_columns, v_columns in plan.groups:
         values = manifold.difference(q0[..., q_columns], q1[..., q_columns])

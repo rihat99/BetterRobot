@@ -1,4 +1,4 @@
-"""``Model``: one flat frozen record of a robot."""
+"""`Model`: one flat frozen record of a robot."""
 
 from __future__ import annotations
 
@@ -35,30 +35,55 @@ _V = TypeVar("_V", bound=torch.Tensor | tuple[torch.Tensor, ...])
 @final
 @dataclass(frozen=True, eq=False, repr=False, kw_only=True)
 class Model:
-    """A robot: static topology plus the tensors that parametrize it. Build one with ``better_robot.load``.
+    """A robot: static topology plus the tensors that parametrize it.
 
-    Static fields (plain Python, hashed into ``structure_key``) and tensor fields (differentiable, moved by ``to``,
-    replaced by ``with_values``); ``I...`` is an optional batch of robots sharing one topology:
+    Build one with `better_robot.load`. Static fields are plain Python and hashed into
+    `structure_key`. Tensor fields, the entries below that open with a shape, are
+    differentiable, moved by `to` and replaced by `with_values`. I... is an optional
+    batch of robots that share one topology.
 
-    | field | kind | shape / type |
-    |---|---|---|
-    | ``name`` | static | ``str`` |
-    | ``joint_names``, ``body_names``, ``frame_names`` | static | ``tuple[str, ...]`` |
-    | ``joints`` | static | ``tuple[JointModel, ...]``, joint 0 is the universe |
-    | ``parent_joint_ids`` | static | ``tuple[int, ...]``, ``parent_joint_ids[0] == -1``, ``parent_joint_ids[i] < i`` |
-    | ``frame_parent_joint_ids`` | static | ``tuple[int, ...]`` |
-    | ``nqs``, ``nvs``, ``idx_qs``, ``idx_vs`` | static | public width and start of each joint's ``q``/``v`` slice |
-    | ``nqs_full``, ``nvs_full``, ``idx_qs_full``, ``idx_vs_full`` | static | the same over every joint's coordinates |
-    | ``mimic_source_ids`` | static | public joint driving each joint (itself when not a mimic target) |
-    | ``mimic_multipliers``, ``mimic_offsets`` | static | ``q_full[j] = multiplier * q[source] + offset`` |
-    | ``joint_placements`` | tensor | ``(I..., njoints, 7)`` pose of each joint in its parent joint frame |
-    | ``body_inertias`` | tensor | ``(I..., nbodies, 10)`` mass, centre of mass, symmetric inertia |
-    | ``frame_placements`` | tensor | ``(I..., nframes, 7)`` pose of each frame in its parent joint frame |
-    | ``lower_position_limit``, ``upper_position_limit`` | tensor | ``(nq,)`` |
-    | ``velocity_limit``, ``effort_limit``, ``armature``, ``damping`` | tensor | ``(nv,)`` |
-    | ``gravity`` | tensor | ``(6,)`` spatial gravity ``[linear, angular]`` |
-    | ``q_neutral`` | tensor | ``(nq,)`` |
-    | ``_plan_owner`` | static, not hashed | ``Model`` whose plans a ``with_values``/``to`` copy shares, else ``None`` |
+    Attributes:
+        name: Name of the robot.
+        joint_names: Name of each joint.
+        body_names: Name of each body.
+        frame_names: Name of each frame.
+        joints: The `JointModel` of each joint. Joint 0 is the universe.
+        parent_joint_ids: Parent joint of each joint, with
+            `parent_joint_ids[0] == -1` and `parent_joint_ids[i] < i`.
+        frame_parent_joint_ids: Parent joint of each frame.
+        nqs: Public width of each joint's `q` slice.
+        nvs: Public width of each joint's `v` slice.
+        idx_qs: Public start of each joint's `q` slice.
+        idx_vs: Public start of each joint's `v` slice.
+        nqs_full: Width of each joint's slice of the configuration over every
+            joint's coordinates.
+        nvs_full: Width of each joint's slice of the tangent over every joint's
+            coordinates.
+        idx_qs_full: Start of each joint's slice of the configuration over every
+            joint's coordinates.
+        idx_vs_full: Start of each joint's slice of the tangent over every joint's
+            coordinates.
+        mimic_source_ids: Public joint that drives each joint, itself when the joint
+            is not a mimic target.
+        mimic_multipliers: Multiplier of each joint in
+            `q_full[j] = multiplier * q[source] + offset`.
+        mimic_offsets: Offset of each joint in the same formula.
+        joint_placements: (I..., njoints, 7) pose of each joint in its parent joint
+            frame.
+        body_inertias: (I..., nbodies, 10) mass, centre of mass and symmetric
+            inertia of each body.
+        frame_placements: (I..., nframes, 7) pose of each frame in its parent joint
+            frame.
+        lower_position_limit: (nq,) lower position limit.
+        upper_position_limit: (nq,) upper position limit.
+        velocity_limit: (nv,) velocity limit.
+        effort_limit: (nv,) effort limit.
+        armature: (nv,) armature.
+        damping: (nv,) damping.
+        gravity: (6,) spatial gravity `[linear, angular]`.
+        q_neutral: (nq,) neutral configuration.
+        _plan_owner: The `Model` whose plans a `with_values` or `to` copy shares,
+            else None. A static field that is not hashed.
     """
 
     name: str
@@ -90,27 +115,38 @@ class Model:
     damping: torch.Tensor
     gravity: torch.Tensor
     q_neutral: torch.Tensor
-    # Plans (constant tensors derived from the static fields) keyed by (kind, dtype, device); never copied.
+
+    # Plans (constant tensors derived from the static fields) keyed by (kind, dtype,
+    # device); never copied.
     _plans: dict = field(default_factory=dict, init=False, repr=False, compare=False)
-    # Tensor-field values keyed by (kind, grad mode, requires_grad flags), stored only without a graph; never copied.
+
+    # Tensor-field values keyed by (kind, grad mode, requires_grad flags), stored only
+    # without a graph; never copied.
     _memo: dict = field(default_factory=dict, init=False, repr=False, compare=False)
-    # A copy keeps every static field and plans derive from those alone, so `with_values` and `to` point their copy
-    # at the first model of the line, and `_plan` takes that model's plans instead of building them again. Not in
-    # `structure_key`, the pytree context or the value memo. The link is strong: a copy keeps that model, with its
-    # tensors and value memo, alive and pickles it along. A weak link would make every copy unpicklable and rebuild
-    # the plans once the first model is dropped; `_plans` itself cannot be handed over, as it is `init=False`.
+
+    # A copy keeps every static field and plans derive from those alone, so
+    # `with_values` and `to` point their copy at the first model of the line, and
+    # `_plan` takes that model's plans instead of building them again. Not in
+    # `structure_key`, the pytree context or the value memo. The link is strong: a
+    # copy keeps that model, with its tensors and value memo, alive and pickles it
+    # along. A weak link would make every copy unpicklable and rebuild the plans once
+    # the first model is dropped; `_plans` itself cannot be handed over, as it is
+    # `init=False`.
     _plan_owner: Model | None = field(
-        default=None, repr=False, compare=False, kw_only=True
+        default=None,
+        repr=False,
+        compare=False,
+        kw_only=True,
     )
 
     @property
     def nq(self) -> int:
-        """Width of a public configuration ``q``."""
+        """Width of a public configuration `q`."""
         return sum(self.nqs)
 
     @property
     def nv(self) -> int:
-        """Width of a public tangent ``v``."""
+        """Width of a public tangent `v`."""
         return sum(self.nvs)
 
     @property
@@ -150,13 +186,19 @@ class Model:
 
     @property
     def structure_key(self) -> tuple:
-        """Hashable value of the static fields: two models with equal keys share every plan and index table."""
+        """Hashable value of the static fields.
+
+        Two models with equal keys share every plan and index table.
+        """
         return tuple(getattr(self, name) for name in _STATIC_FIELDS)
 
     @override
     def __repr__(self) -> str:
         dtype = str(self.dtype).removeprefix("torch.")
-        return f"Model({self.name!r}, nq={self.nq}, nv={self.nv}, njoints={self.njoints}, {dtype}, {self.device})"
+        return (
+            f"Model({self.name!r}, nq={self.nq}, nv={self.nv}, "
+            f"njoints={self.njoints}, {dtype}, {self.device})"
+        )
 
     def _id(self, kind: str, names: tuple[str, ...], value: int | str) -> int:
         if isinstance(value, str):
@@ -168,24 +210,61 @@ class Model:
         return value
 
     def joint_id(self, joint: int | str) -> int:
-        """Id of a joint given by name or by a range-checked id."""
+        """Return the id of a joint given by name or by id.
+
+        Args:
+            joint: Name of the joint, or its id, which is range-checked.
+
+        Raises:
+            UnknownNameError: A name the model lacks.
+            ArgumentError: An id out of range.
+        """
         return self._id("joint", self.joint_names, joint)
 
     def frame_id(self, frame: int | str) -> int:
-        """Id of a frame given by name or by a range-checked id."""
+        """Return the id of a frame given by name or by id.
+
+        Args:
+            frame: Name of the frame, or its id, which is range-checked.
+
+        Raises:
+            UnknownNameError: A name the model lacks.
+            ArgumentError: An id out of range.
+        """
         return self._id("frame", self.frame_names, frame)
 
     def body_id(self, body: int | str) -> int:
-        """Id of a body given by name or by a range-checked id."""
+        """Return the id of a body given by name or by id.
+
+        Args:
+            body: Name of the body, or its id, which is range-checked.
+
+        Raises:
+            UnknownNameError: A name the model lacks.
+            ArgumentError: An id out of range.
+        """
         return self._id("body", self.body_names, body)
 
     def q_permutation(
         self, other_joint_order: Sequence[str]
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        """Gather indices ``(perm_q (nq,), perm_v (nv,))`` from vectors laid out in ``other_joint_order``.
+        """Return the gather indices from vectors laid out in another joint order.
 
-        The external vectors concatenate this model's public per-joint slices in the given order; names of
-        zero-width joints may be omitted. ``q_model = q_external[..., perm_q]``.
+        The external vectors concatenate this model's public per-joint slices in the
+        given order. Names of zero-width joints may be omitted. Gather with
+        `q_model = q_external[..., perm_q]`.
+
+        Args:
+            other_joint_order: Joint names in the order of the external vectors.
+
+        Returns:
+            perm_q: (nq,) gather indices into an external configuration.
+            perm_v: (nv,) gather indices into an external tangent.
+
+        Raises:
+            ArgumentError: A duplicate name, or a missing joint that has a public q
+                or v slice.
+            UnknownNameError: A name the model lacks.
         """
         order = tuple(other_joint_order)
         duplicates = sorted({name for name in order if order.count(name) > 1})
@@ -193,6 +272,7 @@ class Model:
             raise ArgumentError(
                 f"other_joint_order contains duplicate joint names: {duplicates}"
             )
+
         joint_ids = [self.joint_id(name) for name in order]
         missing = [
             name
@@ -203,52 +283,75 @@ class Model:
             raise ArgumentError(
                 f"other_joint_order is missing joints with public q/v slices: {missing}"
             )
+
+        # Start of each joint's slice in the external vectors.
         q_start, v_start = {}, {}
         q_offset = v_offset = 0
         for joint_id in joint_ids:
             q_start[joint_id], v_start[joint_id] = q_offset, v_offset
             q_offset += self.nqs[joint_id]
             v_offset += self.nvs[joint_id]
+
+        # Walk the model's joints in its own order and gather each coordinate from its
+        # external position.
         perm_q = [
             q_start[j] + k
             for j in range(self.njoints)
             if self.nqs[j]
             for k in range(self.nqs[j])
         ]
+
         perm_v = [
             v_start[j] + k
             for j in range(self.njoints)
             if self.nvs[j]
             for k in range(self.nvs[j])
         ]
+
         return (
             torch.tensor(perm_q, dtype=torch.long, device=self.device),
             torch.tensor(perm_v, dtype=torch.long, device=self.device),
         )
 
     def random_configuration(self, *, generator: torch.Generator) -> torch.Tensor:
-        """A configuration ``(nq,)`` drawn inside the position limits (a revolute joint without limits: ``[-pi, pi]``;
-        with one limit: one turn beyond it).
+        """Draw a configuration inside the position limits.
 
-        The generator is required (principle 05: a draw is reproducible by construction), never the global RNG. The
-        draw happens on the model's device, as in ``terms.random_start``, so ``generator`` lives there
-        (``torch.Generator(device=model.device)``); a meta model, which holds no values, takes a CPU generator and is
-        not checked for finite limits.
+        A revolute joint without limits draws from `[-pi, pi]`, and one with a single
+        limit from one turn beyond it. The generator is required, never the global
+        RNG (principle 05: a draw is reproducible by construction). The draw happens
+        on the model's device, as in `terms.random_start`, so `generator` lives
+        there: `torch.Generator(device=model.device)`. A meta model holds no values,
+        so it takes a CPU generator and is not checked for finite limits.
+
+        Args:
+            generator: Random generator on the model's device.
+
+        Returns:
+            (nq,) configuration.
+
+        Raises:
+            ArgumentError: A `generator` that is not a `torch.Generator`.
+            ModelError: A joint without finite position limits.
         """
         if not isinstance(generator, torch.Generator):
             raise ArgumentError(
-                f"random_configuration needs generator=torch.Generator().manual_seed(seed), got {generator!r}"
+                "random_configuration needs "
+                f"generator=torch.Generator().manual_seed(seed), got {generator!r}"
             )
+
         parts = []
         for joint_id, joint in enumerate(self.joints):
-            width, start = self.nqs[joint_id], self.idx_qs[joint_id]
+            width = self.nqs[joint_id]
+            start = self.idx_qs[joint_id]
             if width:
                 lower = self.lower_position_limit[start : start + width]
                 upper = self.upper_position_limit[start : start + width]
                 parts.append(joint.random(generator, lower=lower, upper=upper))
+
         if not parts:
             return torch.zeros(self.nq, dtype=self.dtype, device=self.device)
         sample = torch.cat(parts, dim=-1).to(dtype=self.dtype, device=self.device)
+
         # One host sync per call, off the hot path; a meta tensor has no values to read.
         if sample.device.type != "meta" and not bool(torch.isfinite(sample).all()):
             unlimited = [
@@ -258,22 +361,42 @@ class Model:
                 and not bool(torch.isfinite(sample[start : start + self.nqs[j]]).all())
             ]
             raise ModelError(
-                f"joints without finite position limits: {unlimited}; set limits before sampling"
+                f"joints without finite position limits: {unlimited}; "
+                "set limits before sampling"
             )
+
         return sample
 
     def with_values(self, **fields: torch.Tensor) -> Model:
-        """Copy with the given tensor ``fields`` replaced, each ``(I..., *event)`` (``joint_placements=``, ...).
+        """Return a copy with the given tensor fields replaced.
 
-        Placements are normalised. ``joint_placements``, ``body_inertias`` and ``frame_placements`` may carry a
-        batch ``I...`` that broadcasts across the three; the other fields have exactly their event shape. The copy
-        shares the plans of the first model of its line and keeps that model alive while it lives.
+        Placements are normalised. `joint_placements`, `body_inertias` and
+        `frame_placements` may carry a batch I... that broadcasts across the three.
+        The other fields have exactly their event shape. The copy shares the plans of
+        the first model of its line and keeps that model alive while it lives.
+
+        Args:
+            **fields: (I..., *event) new value of each named tensor field, such as
+                `joint_placements=`.
+
+        Returns:
+            The copy, with the new values checked.
+
+        Raises:
+            ArgumentError: A name that is not a tensor field.
+            ShapeError: A value of another event shape, a batch on a field that takes
+                none, or value batches that do not broadcast.
+            DtypeMismatchError: A value in another dtype than the model's.
+            DeviceMismatchError: A value on another device than the model's.
         """
         unknown = sorted(set(fields) - set(_TENSOR_FIELDS))
         if unknown:
             raise ArgumentError(
-                f"with_values: unknown tensor fields {unknown}; valid: {list(_TENSOR_FIELDS)}"
+                f"with_values: unknown tensor fields {unknown}; "
+                f"valid: {list(_TENSOR_FIELDS)}"
             )
+
+        # Check each value against the event shape of its field.
         checked = {}
         for name, value in fields.items():
             current = getattr(self, name)
@@ -282,6 +405,8 @@ class Model:
                 if name in _BATCHED_FIELDS
                 else tuple(current.shape)
             )
+
+            # Only the three batched fields may carry a batch.
             tensor = check_tensor(
                 name, value, shape=event, dtype=self.dtype, device=self.device
             )
@@ -289,9 +414,12 @@ class Model:
                 raise ShapeError(
                     f"{name} must have shape {event}, got {tuple(tensor.shape)}"
                 )
+
             checked[name] = (
                 se3.normalize_raw(tensor) if name.endswith("placements") else tensor
             )
+
+        # The batches of the three batched fields, new or kept, must broadcast.
         batches = {
             name: tuple(checked.get(name, getattr(self, name)).shape[:-2])
             for name in _BATCHED_FIELDS
@@ -300,6 +428,7 @@ class Model:
             broadcast_batch(*batches.values())
         except ShapeError as error:
             raise ShapeError(f"value batches do not broadcast: {batches}") from error
+
         return dataclasses.replace(
             self,
             **checked,
@@ -309,16 +438,28 @@ class Model:
     def to(
         self, device: torch.device | str | None = None, dtype: torch.dtype | None = None
     ) -> Model:
-        """Copy with every tensor field on ``device`` in ``dtype``; it shares the plans of the first model of its line
-        (a plan for a new dtype or device is built there on demand) and keeps that model, tensors included, alive
-        while it lives: ``load(...).to("cuda")`` holds the CPU model too. A ``dtype`` other than float32 or float64
-        raises ``DtypeMismatchError``."""
+        """Return a copy with every tensor field on `device` in `dtype`.
+
+        The copy shares the plans of the first model of its line, and a plan for a new
+        dtype or device is built there on demand. It keeps that model, tensors
+        included, alive while it lives, so `load(...).to("cuda")` holds the CPU model
+        too.
+
+        Args:
+            device: Target device, or None to keep the current one.
+            dtype: Target dtype, or None to keep the current one.
+
+        Raises:
+            DtypeMismatchError: A `dtype` other than float32 or float64.
+        """
         if dtype is not None:
             check_dtype(dtype)
+
         moved = {
             name: getattr(self, name).to(device=device, dtype=dtype)
             for name in _TENSOR_FIELDS
         }
+
         return dataclasses.replace(
             self,
             **moved,
@@ -333,64 +474,75 @@ class Model:
         dtype: torch.dtype,
         device: torch.device,
     ) -> Any:
-        """The ``kind`` plan for ``dtype`` and ``device``, built by ``build(model, dtype, device)`` on first use.
+        """Return the `kind` plan for `dtype` and `device`, built on first use.
 
-        A ``with_values`` or ``to`` copy takes the plan of its ``_plan_owner``, building it there when missing, so
-        every copy of one model shares one plan per key; a ``dataclasses.replace`` that changed a static field has
-        another ``structure_key`` and builds its own. Under ``torch.compile`` a missing plan is built in the graph and
-        not stored: the graph's outputs take the caller's mode, not the ``inference_mode(False)`` of the build
-        (AOTAutograd drops it), so a plan stored by a call under ``torch.inference_mode`` would hold inference tensors
-        and break every later autograd call.
+        `build(model, dtype, device)` builds the plan. A `with_values` or `to` copy
+        takes the plan of its `_plan_owner`, building it there when missing, so every
+        copy of one model shares one plan per key. A `dataclasses.replace` that changed
+        a static field has another `structure_key` and builds its own.
+
+        Under `torch.compile` a missing plan is built in the graph and not stored. The
+        graph's outputs take the caller's mode, not the `inference_mode(False)` of the
+        build (AOTAutograd drops it). So a plan stored by a call under
+        `torch.inference_mode` would hold inference tensors and break every later
+        autograd call.
         """
         key = (kind, dtype, device)
         if key not in self._plans:
+            # A copy whose static fields still match the owner's shares its plans.
             owner = self._plan_owner
             if owner is None or owner.structure_key != self.structure_key:
                 owner = self
+
             if key not in owner._plans:
                 if torch.compiler.is_compiling():
                     return build(self, dtype, device)
-                with torch.inference_mode(
-                    False
-                ):  # an inference tensor in a plan would break later autograd calls
+                # An inference tensor in a plan would break later autograd calls.
+                with torch.inference_mode(False):
                     owner._plans[key] = build(self, dtype, device)
             self._plans[key] = owner._plans[key]
         return self._plans[key]
 
     def _value(self, kind: str, derive: Callable[[Model], _V]) -> _V:
-        """``derive(model)``, a tensor or a tuple of tensors, memoised under ``(kind, mode, requires_grad flags)``
-        once none of them carries a graph; ``mode`` is the grad mode, or ``"inference"`` under ``torch.inference_mode``.
+        """Return `derive(model)`, memoised once no tensor of it carries a graph.
 
-        The flags of the tensor fields are in the key so that ``requires_grad_()`` on a model tensor after a query,
-        an in-place edit C-STATE-1 forbids, still gets a fresh value. A value made under ``torch.inference_mode`` is
-        an inference tensor, which a later autograd call cannot save for backward, so it is served only under
-        inference mode, where autograd records nothing, ``enable_grad`` or not. Under
-        ``torch.compile`` the memo is read, never written, under the grad mode alone (Dynamo cannot trace the
-        inference-mode check; such a value is never an inference tensor), so a value an eager call stored enters the
-        graph as an input and a missing one is derived in the graph.
+        The value is a tensor or a tuple of tensors, memoised under
+        `(kind, mode, requires_grad flags)`. `mode` is the grad mode, or "inference"
+        under `torch.inference_mode`.
+
+        The flags of the tensor fields are in the key so that `requires_grad_()` on a
+        model tensor after a query, an in-place edit C-STATE-1 forbids, still gets a
+        fresh value. A value made under `torch.inference_mode` is an inference tensor,
+        which a later autograd call cannot save for backward. So it is served only
+        under inference mode, where autograd records nothing, `enable_grad` or not.
+
+        Under `torch.compile` the memo is read, never written, under the grad mode
+        alone. Dynamo cannot trace the inference-mode check, and such a value is never
+        an inference tensor. So a value an eager call stored enters the graph as an
+        input, and a missing one is derived in the graph.
         """
         flags = tuple(getattr(self, name).requires_grad for name in _TENSOR_FIELDS)
         if torch.compiler.is_compiling():
             key = (kind, torch.is_grad_enabled(), flags)
             return self._memo[key] if key in self._memo else derive(self)
-        key = (
-            kind,
+
+        mode = (
             "inference"
             if torch.is_inference_mode_enabled()
-            else torch.is_grad_enabled(),
-            flags,
+            else torch.is_grad_enabled()
         )
+        key = (kind, mode, flags)
+
         if key not in self._memo:
             value = derive(self)
-            if any(
-                part.requires_grad for part in _pytree.tree_leaves(value)
-            ):  # a differentiable call owns its graph
+            # A differentiable call owns its graph.
+            if any(part.requires_grad for part in _pytree.tree_leaves(value)):
                 return value
             self._memo[key] = value
         return self._memo[key]
 
 
-#: The pytree context: the static fields (the plan link is not data of the robot).
+# The pytree context: the static fields (the plan link is not data of the robot).
 _STATIC_FIELDS = tuple(
     f.name
     for f in dataclasses.fields(Model)
@@ -403,10 +555,9 @@ def _flatten(model: Model) -> tuple[list[torch.Tensor], tuple]:
 
 
 def _unflatten(leaves: Iterable[torch.Tensor], context: tuple) -> Model:
-    return Model(
-        **dict(zip(_STATIC_FIELDS, context, strict=True)),
-        **dict(zip(_TENSOR_FIELDS, leaves, strict=True)),
-    )
+    static = dict(zip(_STATIC_FIELDS, context, strict=True))
+    tensors = dict(zip(_TENSOR_FIELDS, leaves, strict=True))
+    return Model(**static, **tensors)
 
 
 _pytree.register_pytree_node(Model, _flatten, _unflatten)

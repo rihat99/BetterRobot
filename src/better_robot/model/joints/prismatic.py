@@ -1,4 +1,4 @@
-"""``JointPrismatic``: a translation along ``axis``. ``nq = nv = 1``."""
+"""`JointPrismatic`: a translation along `axis`, with `nq = nv = 1`."""
 
 from __future__ import annotations
 
@@ -15,7 +15,11 @@ from .base import JointModel, _axis_column, _uniform, check_axis
 @final
 @dataclass(frozen=True)
 class JointPrismatic(JointModel):
-    """Translation along ``axis`` by the displacement ``q``. ``nq = nv = 1``."""
+    """Translation along `axis` by the displacement `q`, with `nq = nv = 1`.
+
+    Attributes:
+        axis: Unit axis in the joint frame.
+    """
 
     axis: tuple[float, float, float]
     nq: ClassVar[int] = 1
@@ -23,7 +27,7 @@ class JointPrismatic(JointModel):
     manifold: ClassVar[JointManifold] = EUCLIDEAN
 
     def __post_init__(self) -> None:
-        """Raise ``ArgumentError`` unless ``axis`` is a tuple of three floats with unit norm."""
+        """Raise `ArgumentError` unless `axis` is a unit tuple of three floats."""
         check_axis(self.axis)
 
     @override
