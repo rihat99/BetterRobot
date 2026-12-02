@@ -61,9 +61,11 @@ class ArrowsLayer(Layer):
             )
 
         super().__init__(name, self.origins.shape[0])
-        self.shaft_radius = shaft_radius
-        self.head_radius = head_radius
-        self.head_length = head_length
+        self.shaft_radius, self.head_radius, self.head_length = (
+            shaft_radius,
+            head_radius,
+            head_length,
+        )
         self.min_length = min_length
         self._elements = self.origins.shape[1]
         self._colors = step_colors(colors, self.origins.shape[:2], convert=linear_uint8)
