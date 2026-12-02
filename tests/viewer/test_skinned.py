@@ -48,7 +48,8 @@ def test_bounds_hold_every_skinned_vertex_without_skinning_one(
     poses = np.repeat(bind[None], steps, axis=0)
     for j in range(1, 6):
         parent_quaternion = torch.from_numpy(poses[:, j - 1, 3:])
-        poses[:, j, 3:] = so3.compose(parent_quaternion, turns[:, j].float()).numpy()
+        joint_turn = turns[:, j].float()
+        poses[:, j, 3:] = so3.compose(parent_quaternion, joint_turn).numpy()
         bone = torch.from_numpy(joints[j] - joints[j - 1])
         offset = bone.float().expand(steps, 3)
         poses[:, j, :3] = (
@@ -99,6 +100,7 @@ def test_two_bone_mesh_bends_at_the_second_bone() -> None:
         dtype=np.float32,
     )
     posed = np.stack([bind, bent_bones])
+
     layer = SkinnedMeshLayer(
         "body",
         vertices,
