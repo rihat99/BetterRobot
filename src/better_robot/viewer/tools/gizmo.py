@@ -152,10 +152,10 @@ class PoseGizmo:
         return idle
 
     def remove(self) -> None:
-        """Remove the handle from the scene, drop a pending pose and stop the worker.
+        """Remove the handle from the scene and stop the worker.
 
-        A callback that is running finishes before `remove` returns, unless `remove`
-        is called from a callback.
+        A pending pose is dropped. A callback that is running finishes before `remove`
+        returns, unless `remove` is called from a callback.
         """
         with self._condition:
             self._closed = True
