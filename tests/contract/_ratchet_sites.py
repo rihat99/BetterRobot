@@ -1,7 +1,8 @@
-"""The ``path::symbol`` key of a linter finding and the comparison of found sites with a counted ratchet.
+"""The `path::symbol` key of a linter finding, and the check of a counted ratchet.
 
-A counted ratchet (``tests/contract/ratchets/*.json``) maps a key to ``{"count": n, "reason": ...}``: ``n`` open sites
-under that key, so a second site inside a listed symbol fails (principle 6.1).
+A counted ratchet (`tests/contract/ratchets/*.json`) maps a key to
+`{"count": n, "reason": ...}`: `n` open sites under that key, so a second site inside
+a listed symbol fails (principle 6.1). This module compares the sites found with it.
 """
 
 from __future__ import annotations
@@ -17,7 +18,11 @@ REPO = Path(__file__).resolve().parents[2]
 
 @cache
 def _scopes(path: Path) -> tuple[tuple[int, int, str], ...]:
-    """``(first line, last line, dotted name)`` of every class and function in ``path``, outer before inner."""
+    """List every class and function in `path`, outer before inner.
+
+    Returns:
+        `(first line, last line, dotted name)` of each class and function.
+    """
     scopes: list[tuple[int, int, str]] = []
 
     def visit(node: ast.AST, prefix: str) -> None:
@@ -34,24 +39,42 @@ def _scopes(path: Path) -> tuple[tuple[int, int, str], ...]:
 
 
 def site(path: Path, line: int) -> str:
-    """``<path from the repository root>::<innermost class or function holding line>``, ``<module>`` outside any;
-    ``line`` counts from 1."""
+    """Return the ratchet key of one line of a source file.
+
+    Args:
+        path: The source file.
+        line: The line number, counted from 1.
+
+    Returns:
+        `<path from the repository root>::<innermost class or function holding line>`,
+        with `<module>` for a line outside any.
+    """
     names = [
         name for first, last, name in _scopes(path.resolve()) if first <= line <= last
     ]
-    return f"{path.resolve().relative_to(REPO).as_posix()}::{names[-1] if names else '<module>'}"
+    relative = path.resolve().relative_to(REPO).as_posix()
+    return f"{relative}::{names[-1] if names else '<module>'}"
 
 
 def counts(ratchet: Path) -> dict[str, int]:
-    """Key to count of open sites of the counted ratchet file ``ratchet``."""
+    """Map each key of a counted ratchet file to its count of open sites."""
     return {
         key: entry["count"] for key, entry in json.loads(ratchet.read_text()).items()
     }
 
 
 def compare(ratchet: Path, found: Mapping[str, int]) -> tuple[list[str], list[str]]:
-    """``(over, under)``: keys with more sites than ``ratchet`` allows (new sites to fix) and keys with fewer (lower
-    or drop the entry with the fix), each as ``"key: found (ratchet n)"``."""
+    """Compare the sites found with what the counted ratchet file `ratchet` allows.
+
+    Args:
+        ratchet: The counted ratchet file.
+        found: The count of sites found, keyed like the ratchet.
+
+    Returns:
+        `(over, under)`, each sorted and each entry `"key: found (ratchet n)"`. `over`
+        holds the keys with more sites than the ratchet allows (new sites to fix).
+        `under` holds the keys with fewer (lower or drop the entry with the fix).
+    """
     allowed = counts(ratchet)
     over = [
         f"{key}: {found[key]} (ratchet {allowed.get(key, 0)})"

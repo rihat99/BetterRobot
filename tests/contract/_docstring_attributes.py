@@ -18,6 +18,12 @@ def docstring_attributes(cls: type) -> dict[str, str]:
     An entry is a line `name: text` indented four spaces below the heading. A line
     indented eight spaces continues it, joined with one space. The block ends at the
     first other line that is not blank.
+
+    Args:
+        cls: The class whose docstring is read.
+
+    Returns:
+        The text of each entry, keyed by field name.
     """
     entries: dict[str, str] = {}
     name = None  # None outside the block, "" in the block before its first entry
