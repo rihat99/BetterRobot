@@ -1,79 +1,129 @@
-"""The speed suite: wall time of each function per robot, device, compile mode and batch, with reference columns.
+r"""The speed suite: wall time of each function per robot, device, compile mode and batch, with reference columns.
 
-Usage (from the repository root; on CPU pin one core whose SMT sibling is idle; never time CPU and CUDA at once)::
+Usage, from the repository root. On CPU, pin one core whose SMT sibling is idle. Never
+time CPU and CUDA at once.
 
-    taskset -c 5 uv run python benchmarks/speed.py run --device cpu --grad --out cpu.json
-    taskset -c 5 uv run python benchmarks/speed.py run --device cpu --dtype float64 --robots panda7,g1 --out cpu64.json
-    CUDA_VISIBLE_DEVICES=4 uv run python benchmarks/speed.py run --device cuda --grad --out cuda.json
-    uv run python benchmarks/speed.py table cpu.json cpu64.json --before old_cpu.json --reference frax_cpu.json
-    PYTHONPATH=/another/checkout/src uv run python benchmarks/speed.py run ...   # time another version of the library
+    taskset -c 5 uv run python benchmarks/speed.py run --device cpu --grad \
+        --out cpu.json
+    taskset -c 5 uv run python benchmarks/speed.py run --device cpu --dtype float64 \
+        --robots panda7,g1 --out cpu64.json
+    CUDA_VISIBLE_DEVICES=4 uv run python benchmarks/speed.py run --device cuda --grad \
+        --out cuda.json
+    uv run python benchmarks/speed.py table cpu.json cpu64.json --before old_cpu.json \
+        --reference frax_cpu.json
+    # Time another version of the library:
+    PYTHONPATH=/another/checkout/src uv run python benchmarks/speed.py run ...
 
-Robots, from ``tests/fixtures/robots``: ``panda`` (fixed base, nq = nv = 8: seven arm joints and one finger coordinate
-the other finger mimics), ``panda7`` (the same with both fingers fixed: the 7-dof arm frax ships) and ``g1``
-(free-flyer root, nq 36, nv 35, for every function). Modes: ``eager``, ``compile`` and ``reduce-overhead`` (CUDA
-default); ``adapt`` is the one adapter from a mode to a callable: the library's ``kinematics.compiled``, or the
-solve's own ``step=`` hook for a solve, whose loop breaks the graph.
+Robots, from `tests/fixtures/robots`:
 
-Functions. A call does what a user's call does and returns what it computes, so compiled code cannot drop it:
-``forward_kinematics`` returns ``forward_kinematics(model, q).joint_transforms``, ``forward_kinematics_frames`` the
-joint and the frame transforms (an eager state may compute the frames for both; compiled code only for the second),
-``joint_poses``, ``frame_jacobian`` (first ``IK_FRAMES`` frame), ``joint_jacobians`` (the state's
-``jacobian_columns``, the column table each joint's Jacobian masks, as Pinocchio's ``computeJointJacobians``),
-``inverse_dynamics``, ``mass_matrix``, ``forward_dynamics`` and ``center_of_mass``, each of a fresh state. ``--grad``
-adds for each of these a row of forward and backward: ``torch.autograd.grad(sum(output.sum()), q)``. On CPU at batch
-1 the run adds Pinocchio float64 rows (group ``test-oracles``) on the same models, one call per sample.
+- `panda`: fixed base, nq = nv = 8. Seven arm joints and one finger coordinate, which
+  the other finger mimics.
+- `panda7`: the same with both fingers fixed, the 7-dof arm that frax ships.
+- `g1`: free-flyer root, nq 36, nv 35, for every function.
+
+Modes are `eager`, `compile` and `reduce-overhead` (in the default on CUDA only).
+`adapt` is the one adapter from a mode to a callable: the library's
+`kinematics.compiled`, or for a solve, whose loop breaks the graph, the solve's own
+`step=` hook.
+
+Functions. A call does what a user's call does and returns what it computes, so
+compiled code cannot drop it. Each function works on a fresh state:
+
+- `forward_kinematics` returns `forward_kinematics(model, q).joint_transforms`.
+- `forward_kinematics_frames` returns the joint and the frame transforms. An eager
+  state may compute the frames for both rows, compiled code only for the second.
+- `joint_poses`.
+- `frame_jacobian`, of the first `IK_FRAMES` frame.
+- `joint_jacobians`: the state's `jacobian_columns`, the column table that each joint's
+  Jacobian masks, as Pinocchio's `computeJointJacobians`.
+- `inverse_dynamics`, `mass_matrix`, `forward_dynamics` and `center_of_mass`.
+
+`--grad` adds for each of these a row of forward and backward,
+`torch.autograd.grad(sum(output.sum()), q)`. On CPU at batch 1 the run adds Pinocchio
+float64 rows (group `test-oracles`) on the same models, one call per sample.
 
 IK, aligned with the frax reference run as far as the two algorithms allow:
 
-- start ``start_configuration``: frax's home pose for the Panda (fingers at ``q_neutral``); G1 standing at
-  (0, 0, 0.793) with every joint at zero (frax's ``default_configuration``);
-- targets: the ``IK_FRAMES`` poses at seeded ``terms.random_start`` configurations of the start (every limited joint
-  uniform within its limits; G1's base stays at the start pose); batch ``B`` takes the first ``B``, so a batch above
-  ``POOL`` draws fresh ones;
-- success: every target frame within 1 mm and 0.01 rad, over at least ``POOL`` targets (``success_targets``): a row
-  with ``B < POOL`` reports an eager solve of the whole pool, since a solve treats each sample on its own (LM freezes
-  a done element; the starts draw per sample);
-- ``ik_step``: one ``LevenbergMarquardt.step`` from ``init(start)`` (frax: one QP step from ``init(start)``, which is
-  zeros); ``solve_ik``: the default call, one start (frax: at most 200 steps, stopping at 1e-4 on max |v|);
-  ``solve_ik_multistart``: the library's multi-start call, ``MULTISTART`` (``seeds``, ``iterations``): every start of
-  every target in one batch, the best kept (frax: five samples). Both rows compare a library's own call for one start
-  and for several, at its own budget, by time and success;
-- ``iterations``: ``Result.iterations``, the steps every sample of the batch runs (frax: the median over samples of
-  its own count, summed over the starts); ``seeds``: the starts per target.
-- ``ik_step_constrained``: one ``SequentialQP.step`` from ``init(start)`` of the same problem with clearance rows
-  (``CLEARANCE``: an obstacle sphere and the robot's own sphere pairs kept ``MARGIN_M`` apart, the ``closest`` pairs
-  as rows; the joint limits are the step's box); ``solve_ik_constrained``: ``CONSTRAINED_ITERATIONS`` such steps
-  (``Phase(stop_every=0)``). The start holds every row. A solve row adds ``max_violation_m`` and ``within_1e-4``, the
-  largest violation over every row (all sphere pairs) and the share of targets within 1e-4 m; ``success_rate`` counts
-  every target, and a target whose configuration breaks a row cannot be reached (G1: almost every target does);
-- compiled solves: the LM step is compiled once per row with ``kinematics.compiled`` and passed as
-  ``solve_ik(step=)`` (adapter ``solve_ik(step=)``).
-- ``track``: one ``optim.track`` call of the ``ik_step`` problem (the joint limits are its box, steps of at most
-  5 mrad), warm started from the call before (a control loop's steady state; frax's ``ik_step`` is the same tick, cold);
-  ``track_constrained``: the same with the clearance rows of ``ik_step_constrained``.
+- start, `start_configuration`: frax's home pose for the Panda, with the fingers at
+  `q_neutral`. The G1 stands at (0, 0, 0.793) with every joint at zero (frax's
+  `default_configuration`).
+- targets: the `IK_FRAMES` poses at seeded `terms.random_start` configurations of the
+  start. Every limited joint is uniform within its limits, and the G1's base stays at
+  the start pose. Batch `B` takes the first `B` targets, so a batch above `POOL` draws
+  fresh ones.
+- success: every target frame within 1 mm and 0.01 rad, over at least `POOL` targets
+  (`success_targets`). A row with `B < POOL` reports an eager solve of the whole pool,
+  since a solve treats each sample on its own: LM freezes a done element, and the
+  starts draw per sample.
+- `ik_step`: one `LevenbergMarquardt.step` from `init(start)`. frax: one QP step from
+  `init(start)`, which is zeros.
+- `solve_ik`: the default call, one start. frax: at most 200 steps, stopping at 1e-4
+  on max |v|.
+- `solve_ik_multistart`: the library's multi-start call with `MULTISTART` (`seeds`,
+  `iterations`). Every start of every target runs in one batch, and the best is kept.
+  frax: five samples. The two solve rows compare a library's own call for one start
+  and for several, at its own budget, by time and success.
+- `iterations`: `Result.iterations`, the steps that every sample of the batch runs.
+  frax: the median over samples of its own count, summed over the starts.
+- `seeds`: the starts per target.
+- `ik_step_constrained`: one `SequentialQP.step` from `init(start)` of the same problem
+  with clearance rows. `CLEARANCE` gives an obstacle sphere and the robot's own sphere
+  pairs, kept `MARGIN_M` apart, with the `closest` pairs as rows. The joint limits are
+  the step's box.
+- `solve_ik_constrained`: `CONSTRAINED_ITERATIONS` such steps (`Phase(stop_every=0)`).
+  The start holds every row. The row adds `max_violation_m` and `within_1e-4`: the
+  largest violation over every row (all sphere pairs) and the share of targets within
+  1e-4 m. `success_rate` counts every target, and a target whose configuration breaks
+  a row cannot be reached (on the G1 almost every target does).
+- compiled solves: the solver's step (LM, or `SequentialQP` for the constrained solve)
+  is compiled once per row with `kinematics.compiled` and passed as `solve_ik(step=)`
+  or `Phase(step=)` (adapter `solve_ik(step=)`).
+- `track`: one `optim.track` call of the `ik_step` problem, with the joint limits as its
+  box and steps of at most 5 mrad. It is warm started from the call before, a control
+  loop's steady state. frax's `ik_step` is the same tick, cold.
+- `track_constrained`: the same with the clearance rows of `ik_step_constrained`.
 
-What still differs: LM with hard bounds against frax's QP with a posture task and limit rows; the frames (``panda_hand``,
-G1's ``rubber_hand`` and ``ankle_roll`` links against frax's end-effector, hand and foot offsets); frax's G1 URDF
-revision and Panda inertias; frax.ik runs in float64 only, so compare it with a ``--dtype float64`` run.
+What still differs:
 
-Timing. A row is warmed up, then timed as the median over samples, each one or more calls at least ``SAMPLE_S`` long
-between ``torch.cuda.synchronize`` calls: at least ``MIN_SAMPLES``, at most ``--repeats``, none started after
-``ROW_BUDGET_S``. Compiles are cold: the run first compiles a throwaway function (the compiler's one-time start-up)
-and calls each function once eagerly at batch 1 (filling the model's memo, which a compiled first call would trace),
-then each compiled row runs after ``torch.compiler.reset()`` in an empty compile cache of its own;
-``compile_seconds`` sums the warm-up calls that compile a graph (``kinematics.compiled`` runs a key's first call
-eagerly and compiles on the second; a solve compiles its step inside, once per key it meets). A compiled row's
-counted calls (the timed ones and one more) run with the garbage collector off,
-as in the counter gate, so ``recompiles`` counts only graphs compiled after the warm-up; that last call (a CUDA graph
-replay under reduce-overhead) is compared with eager as ``max_rel_diff_vs_eager``. A failure is a row with ``error``;
-the larger batches of that function, pass and mode are then ``skipped``, as are those after a call above
-``--max-call-s`` or a compile above ``--max-compile-s``. The run re-executes itself with glibc's allocator thresholds
-fixed (``FIXED_MALLOC``; see the benchmark guide): otherwise a large-batch time can double from page faults alone.
-``meta`` names the library measured (``src_root``, ``src_commit``, ``src_tree``: the git tree of its ``src/``,
-``src_dirty``), which ``PYTHONPATH`` may take from another checkout than the harness's, and records the cores and
-how busy their SMT siblings were at start and end.
+- LM with hard bounds, against frax's QP with a posture task and limit rows.
+- The frames: `panda_hand` and the G1's `rubber_hand` and `ankle_roll` links, against
+  frax's end-effector, hand and foot offsets.
+- frax's G1 URDF revision and Panda inertias.
+- frax.ik runs in float64 only, so compare it with a `--dtype float64` run.
 
-Row schema, shared by every row of a run and of a reference JSON (``{"meta": {...}, "rows": [...]}``):
+Timing. A row is warmed up, then timed as the median over samples. Each sample is one or
+more calls, at least `SAMPLE_S` long, between `torch.cuda.synchronize` calls. A row
+takes at least `MIN_SAMPLES` samples and at most `--repeats`, and none starts after
+`ROW_BUDGET_S`.
+
+Compiles are cold. The run first compiles a throwaway function, the compiler's one-time
+start-up. It then calls each function once eagerly at batch 1 to fill the model's
+memo, whose construction a compiled first call would trace. Each compiled row then runs
+after `torch.compiler.reset()` in an empty compile cache of its own.
+
+`compile_seconds` sums the warm-up calls that compile a graph. `kinematics.compiled`
+runs a key's first call eagerly and compiles on the second, and a solve compiles its
+step inside, once per key it meets.
+
+A compiled row's counted calls (the timed ones and one more) run with the garbage
+collector off, as in the counter gate, so `recompiles` counts only graphs compiled after
+the warm-up. That last call (a CUDA graph replay under reduce-overhead) is compared with
+eager as `max_rel_diff_vs_eager`.
+
+A failure is a row with `error`. The larger batches of that function, pass and mode are
+then `skipped`, as are those after a call above `--max-call-s` or a compile above
+`--max-compile-s`.
+
+The run re-executes itself with glibc's allocator thresholds fixed (`FIXED_MALLOC`, see
+the benchmark guide). Otherwise a large-batch time can double from page faults alone.
+
+`meta` names the library measured: `src_root`, `src_commit`, `src_tree` (the git tree
+of its `src/`) and `src_dirty`. `PYTHONPATH` may take the library from another checkout
+than the harness's. `meta` also records the cores and how busy their SMT siblings were
+at start and end.
+
+Row schema, shared by every row of a run and of a reference JSON
+(`{"meta": {...}, "rows": [...]}`):
 
     library           "better_robot", "pinocchio", "frax", ...
     function          one of FUNCTIONS
@@ -81,28 +131,38 @@ Row schema, shared by every row of a run and of a reference JSON (``{"meta": {..
     device            "cpu" or "cuda"
     dtype             "float32" or "float64"
     batch             samples per call
-    mode              one of MODES; a reference names its own ("jit", "jit(vmap)", "c++")
-    seconds_per_call  median wall time of one call; absent when the row has "error" or "skipped" (text)
-    compile_seconds   the warm-up calls of a compiled row that compile a graph, summed (optional)
+    mode              one of MODES; a reference names its own ("jit", "jit(vmap)",
+                      "c++")
+    seconds_per_call  median wall time of one call; absent when the row has "error"
+                      or "skipped" (text)
+    compile_seconds   the warm-up calls of a compiled row that compile a graph,
+                      summed (optional)
 
-A run's rows add ``grad``, ``nq``, ``nv``, ``seconds_min``, ``seconds_spread`` (interquartile range over the
-median), ``samples``, ``calls_per_sample``, ``page_faults`` per call, ``loadavg``, on CUDA ``gpu_other_pids`` (other
-processes on the GPU at the row's start or end: the row was timed on a shared GPU), on compiled rows
-``adapter`` (``ADAPTERS``), ``graph_breaks``, ``graphs``, ``recompiles``, ``cudagraph_skips`` and
-``max_rel_diff_vs_eager`` (largest
-``max |compiled - eager| / max |eager|`` over the outputs), on IK rows ``iterations``, on solves ``seeds``, ``success_rate``,
-``success_targets``, ``median_position_error_m`` and ``median_rotation_error_rad``.
+A run's rows add `grad`, `nq`, `nv`, `seconds_min`, `seconds_spread` (interquartile
+range over the median), `samples`, `calls_per_sample`, `page_faults` per call and
+`loadavg`. On CUDA they add `gpu_other_pids`, the other processes on the GPU at the
+row's start or end: a row with any was timed on a shared GPU. Compiled rows add
+`adapter` (`ADAPTERS`), `graph_breaks`, `graphs`, `recompiles`, `cudagraph_skips` and
+`max_rel_diff_vs_eager`, the largest `max |compiled - eager| / max |eager|` over the
+outputs. IK rows add `iterations`. Solves add `seeds`, `success_rate`,
+`success_targets`, `median_position_error_m` and `median_rotation_error_rad`.
 
-``table`` prints the rows of one or more runs as two markdown tables, kinematics and dynamics, then IK: microseconds
-per sample, spread, samples, page faults per call and compile seconds; IK rows add iterations, microseconds per
-iteration (per sample over ``iterations``) and success. ``--before`` adds the same row of older runs and the speedup
-``before / after``; each library of ``--reference`` (and the runs' own Pinocchio rows) adds its microseconds per
-sample, its dtype and mode (and nv when it differs), on IK rows its iterations, microseconds per iteration and
-success, and the ratio ``ours / reference``. A ratio within the two rows' spreads (``|ratio - 1|`` at most their sum)
-is marked ``~``, one without a spread ``?``, one across dtypes ``*``; a cell of ``NOT_COMPARABLE`` reads ``n/c``.
-A reference row matches on function, robot, device and batch, preferring the same dtype; a Pinocchio row (a serial
-loop) matches every device and batch at its batch-1 time per sample. CPU rows above ``CPU_HEADLINE_BATCH`` are
-flagged: page faults dominate them.
+`table` prints the rows of one or more runs as two markdown tables, kinematics and
+dynamics, then IK. A row shows microseconds per sample, spread, samples, compile seconds
+and page faults per call. IK rows show iterations, microseconds per iteration (per
+sample over `iterations`) and success in place of the page faults.
+
+- `--before` adds the same row of older runs and the speedup `before / after`.
+- Each library of `--reference`, and the runs' own Pinocchio rows, adds its microseconds
+  per sample, its dtype and mode (and nv when it differs), on IK rows its iterations,
+  microseconds per iteration and success, and the ratio `ours / reference`.
+- A ratio within the two rows' spreads (`|ratio - 1|` at most their sum) is marked `~`,
+  one without a spread `?`, and one across dtypes `*`. A cell of `NOT_COMPARABLE` reads
+  `n/c`.
+- A reference row matches on function, robot, device and batch, preferring the same
+  dtype. A Pinocchio row (a serial loop) matches every device and batch at its batch-1
+  time per sample.
+- CPU rows above `CPU_HEADLINE_BATCH` are flagged: page faults dominate them.
 """
 
 from __future__ import annotations
@@ -145,20 +205,13 @@ URDFS = {
 }
 ROBOTS = tuple(URDFS)
 FIXED_FINGERS = ("panda_finger_joint1", "panda_finger_joint2")  # fixed in panda7
-PANDA_HOME = (
-    0.0,
-    -math.pi / 6,
-    0.0,
-    -3 * math.pi / 4,
-    0.0,
-    5 * math.pi / 9,
-    0.0,
-)  # frax's Panda home pose
-G1_BASE_POSITION = (
-    0.0,
-    0.0,
-    0.793,
-)  # frax's G1 default: identity orientation, every joint at zero
+
+# frax's Panda home pose.
+PANDA_HOME = (0.0, -math.pi / 6, 0.0, -3 * math.pi / 4, 0.0, 5 * math.pi / 9, 0.0)
+
+# frax's G1 default: identity orientation, every joint at zero.
+G1_BASE_POSITION = (0.0, 0.0, 0.793)
+
 IK_FRAMES = {
     "panda": ("panda_hand",),
     "panda7": ("panda_hand",),
@@ -171,11 +224,11 @@ IK_FRAMES = {
 }
 REFERENCE_ROBOTS = {("frax", "panda"): "panda7"}  # frax's Panda has its fingers fixed
 NOT_COMPARABLE = {
-    (
-        "frax",
-        "joint_jacobians",
-    ): "frax returns every joint's full Jacobian, 2 x (nv, 3, nv)"
+    ("frax", "joint_jacobians"): (
+        "frax returns every joint's full Jacobian, 2 x (nv, 3, nv)"
+    ),
 }
+
 BATCHES = "1,64,1024,4096,16384,65536"
 CPU_HEADLINE_BATCH = 4096
 POOL = 1024
@@ -191,10 +244,10 @@ MODES = ("eager", "compile", "reduce-overhead")
 SOLVES = ("solve_ik", "solve_ik_multistart", "solve_ik_constrained")
 ADAPTERS = ("kinematics.compiled", "solve_ik(step=)")
 COMPILE_MODES = {"compile": "default", "reduce-overhead": "reduce-overhead"}
-MULTISTART = (
-    32,
-    16,
-)  # (seeds, iterations) of solve_ik_multistart: success 1.000 Panda, 0.991 G1 (I1 measurement)
+
+# (seeds, iterations) of solve_ik_multistart: success 1.000 Panda, 0.991 G1 (I1
+# measurement).
+MULTISTART = (32, 16)
 
 
 def adapter(function: str) -> str:
@@ -257,7 +310,9 @@ FUNCTIONS = (
     "track",
     "track_constrained",
 )
-# sphere file, obstacle (x, y, z, radius) and the number of closest self pairs of the constrained IK rows
+
+# Sphere file, obstacle (x, y, z, radius) and the number of closest self pairs of the
+# constrained IK rows.
 CLEARANCE = {
     "panda": ("panda.json", (0.45, 0.25, 0.45, 0.10), 8),
     "panda7": ("panda.json", (0.45, 0.25, 0.45, 0.10), 8),
@@ -265,9 +320,9 @@ CLEARANCE = {
 }
 MARGIN_M = 0.02
 CONSTRAINED_ITERATIONS = 50
-SERIAL_REFERENCES = {
-    "pinocchio"
-}  # one call per sample: its batch-1 time per sample holds at every batch
+
+# One call per sample: its batch-1 time per sample holds at every batch.
+SERIAL_REFERENCES = {"pinocchio"}
 
 
 def load_model(robot: str, dtype: torch.dtype, device: torch.device) -> br.Model:
