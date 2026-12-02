@@ -69,6 +69,8 @@ def main() -> None:
         kernel=optim.Huber(delta=0.03),
         window=1,
     )
+
+    # Smooth accelerations, and the joints (not the root) pulled toward neutral.
     problem.residual(
         "smooth", terms.finite_difference(model, order=2, dt=1 / FPS), weight=1e-5
     )
