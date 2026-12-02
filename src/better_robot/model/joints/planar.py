@@ -1,4 +1,7 @@
-"""``JointPlanar``: a rigid motion in the joint's ``xy`` plane. ``nq = 4``, ``nv = 3``."""
+"""`JointPlanar`: a rigid motion in the joint's `xy` plane.
+
+`nq = 4` and `nv = 3`.
+"""
 
 from __future__ import annotations
 
@@ -14,8 +17,11 @@ from .base import JointModel, _uniform
 @final
 @dataclass(frozen=True)
 class JointPlanar(JointModel):
-    """Translation ``[x, y]`` in the plane and rotation ``θ`` about ``z``, ``q = [x, y, cos θ, sin θ]``; the tangent
-    ``v = [vx, vy, dθ]`` is the SE(2) twist in the child frame. ``nq = 4``, ``nv = 3``."""
+    """Translation `[x, y]` in the plane and rotation `θ` about `z`.
+
+    The configuration is `q = [x, y, cos θ, sin θ]`. The tangent `v = [vx, vy, dθ]` is
+    the SE(2) twist in the child frame. `nq = 4` and `nv = 3`.
+    """
 
     nq: ClassVar[int] = 4
     nv: ClassVar[int] = 3
@@ -25,7 +31,9 @@ class JointPlanar(JointModel):
     @override
     def placement(self, q: torch.Tensor) -> torch.Tensor:
         x, y, cos_t, sin_t = q.unbind(-1)
-        # The half angle through atan2: the half-angle identities have an infinite derivative at θ = 0.
+
+        # The half angle through atan2: the half-angle identities have an infinite
+        # derivative at θ = 0.
         half = torch.atan2(sin_t, cos_t) * 0.5
         zero = torch.zeros_like(x)
         return torch.stack(
@@ -45,17 +53,22 @@ class JointPlanar(JointModel):
     def random(
         self, generator: torch.Generator, *, lower: torch.Tensor, upper: torch.Tensor
     ) -> torch.Tensor:
-        """A configuration ``(4,)``: ``x``, ``y`` uniform inside ``lower, upper: (4,)``, ``θ`` uniform on the circle.
+        """Draw `x` and `y` uniformly inside the limits and `θ` on the circle.
 
-        The result has the limits' dtype and device.
+        Args:
+            generator: Random generator on the limits' device.
+            lower: (4,) lower limits, of which the first two are read.
+            upper: (4,) upper limits, of which the first two are read.
+
+        Returns:
+            (4,) configuration in the limits' dtype and on their device.
         """
         x = _uniform(generator, lower[:1], upper[:1])
-        y = _uniform(
-            generator, lower[1:2], upper[1:2]
-        )  # a draw of its own, so the random stream is x's then y's
-        angle = (
-            torch.rand(1, generator=generator, dtype=lower.dtype, device=lower.device)
-            * 2.0
-            - 1.0
-        ) * torch.pi
+        # A draw of its own, so the random stream is x's then y's.
+        y = _uniform(generator, lower[1:2], upper[1:2])
+
+        unit = torch.rand(
+            1, generator=generator, dtype=lower.dtype, device=lower.device
+        )
+        angle = (unit * 2.0 - 1.0) * torch.pi
         return torch.cat((x, y, torch.cos(angle), torch.sin(angle)))

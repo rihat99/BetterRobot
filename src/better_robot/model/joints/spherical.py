@@ -1,4 +1,7 @@
-"""``JointSpherical``: a ball joint on a unit quaternion. ``nq = 4``, ``nv = 3``."""
+"""`JointSpherical`: a ball joint on a unit quaternion.
+
+`nq = 4` and `nv = 3`.
+"""
 
 from __future__ import annotations
 
@@ -15,7 +18,10 @@ from .base import JointModel
 @final
 @dataclass(frozen=True)
 class JointSpherical(JointModel):
-    """Rotation ``q = [qx, qy, qz, qw]`` with the SO(3) tangent ``v``. ``nq = 4``, ``nv = 3``."""
+    """Rotation `q = [qx, qy, qz, qw]` with the SO(3) tangent `v`.
+
+    `nq = 4` and `nv = 3`.
+    """
 
     nq: ClassVar[int] = 4
     nv: ClassVar[int] = 3
@@ -24,14 +30,15 @@ class JointSpherical(JointModel):
 
     @override
     def placement(self, q: torch.Tensor) -> torch.Tensor:
-        return torch.cat((q.new_zeros(*q.shape[:-1], 3), so3.normalize_raw(q)), dim=-1)
+        translation = q.new_zeros(*q.shape[:-1], 3)
+        rotation = so3.normalize_raw(q)
+        return torch.cat((translation, rotation), dim=-1)
 
     @override
     def motion_subspace(self, q: torch.Tensor) -> torch.Tensor:
         angular = torch.eye(3, dtype=q.dtype, device=q.device)
-        return torch.cat((torch.zeros_like(angular), angular)).expand(
-            *q.shape[:-1], 6, 3
-        )
+        columns = torch.cat((torch.zeros_like(angular), angular))
+        return columns.expand(*q.shape[:-1], 6, 3)
 
     @override
     def neutral(self) -> torch.Tensor:
