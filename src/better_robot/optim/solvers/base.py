@@ -1,15 +1,19 @@
-"""`Solver` and `State`, and the rules that more than one solver's step follows, each written once.
+"""`Solver`, `State` and the rules that several solvers' steps follow.
 
-- Where a batch element takes no step (it is done, or its step was refused), it keeps its variables, loss, per-term
-  losses and normal equations: `select`, `selected_terms` and `selected_fields` take the new value only where the
-  step was taken.
-- The damping of LM and ``SequentialQP`` follows Nielsen's rule, and a done problem keeps its damping and growth:
-  `nielsen`.
+Each rule is written once.
+
+- Where a batch element takes no step (it is done, or its step was refused), it keeps
+  its variables, loss, per-term losses and normal equations. `select`,
+  `selected_terms` and `selected_fields` take the new value only where the step was
+  taken.
+- The damping of LM and `SequentialQP` follows Nielsen's rule, and a done problem
+  keeps its damping and growth: `nielsen`.
 - A first state has the diagnostics of a stepped one, for no step: `no_step`.
-- A tolerance left at ``None`` takes a value the dtype can resolve: `tolerances`.
-- A solver that minimizes the loss alone refuses an active constraint term: `cost_only`.
-- A coordinate held by an active step bound that the gradient pushes against does not move: `unblocked`,
-  `projected`.
+- A tolerance left at None takes a value the dtype can resolve: `tolerances`.
+- A solver that minimizes the loss alone refuses an active constraint term:
+  `cost_only`.
+- A coordinate held by an active step bound that the gradient pushes against does not
+  move: `unblocked`, `projected`.
 """
 
 from __future__ import annotations
@@ -32,62 +36,91 @@ from ..problem import Problem
 class State:
     """Optimizer state of a batch of problems.
 
-    After a ``step``, ``extra`` holds the diagnostic keys of ``DIAGNOSTICS`` that the solver
-    computes, each ``(B,)``: ``grad_norm`` (largest gradient entry before the step), ``step_norm``
-    (largest entry of the step taken, 0 where none was taken), ``accepted`` (bool, the step
-    moved the variables), ``damping`` (LM and ``SequentialQP``, damping for the next step) and ``violation``
-    (``SequentialQP`` only: the largest distance of a constraint term's output from its bounds at ``x``, in that
-    term's unit, 0 where every constraint holds). LM, Gauss-Newton and L-BFGS write the first three;
-    ``TorchOptim`` writes none. ``run`` stacks them into
-    ``Result.diagnostics``. The ``init`` of LM, Gauss-Newton and ``SequentialQP`` writes them too, for no step
-    (``grad_norm`` at ``x``, ``step_norm`` 0, ``accepted`` false): a first state has the keys of a stepped one, so a
-    compiled step serves both with one key.
-    ``Solver.warm_keys`` names the ``extra`` entries a warm start keeps.
+    After a `step`, `extra` holds the diagnostic keys of `DIAGNOSTICS` that the solver
+    computes, each (B,):
 
-    Every solver also writes ``terms``, ``{name: (B,)}``: the detached loss of each active term from
-    the evaluation that ``loss`` comes from, so logging needs no second forward. ``TorchOptim`` adds
-    ``info``, the ``{name: info}`` dicts of terms returning ``(value, info)`` (see ``Problem.evaluate``).
-    LM, Gauss-Newton and ``SequentialQP`` keep ``normal``, the normal equations at ``x``: a step linearizes once,
-    at its candidate, and that serves the next step where the candidate is taken. ``SequentialQP`` steps an iterate
-    that ``x`` follows only while it is within the solver's tolerance of the constraints: it keeps ``iterate`` (the
-    iterate's variables and its loss), ``normal`` and ``rows`` there (the constraint terms linearized, ``None``
-    without one), ``radius`` (the bound on the largest entry of its next step, infinite until a refused step sets
-    it) and ``qp``, the ``QPSolution`` of its last quadratic program, which starts the next one; its ``accepted``
-    and ``step_norm`` are the iterate's.
-    ``solver`` is the class of the solver that made the state; a warm start needs a solver of that class.
-    A state belongs to the problem ``init`` made it for: ``step`` it with that problem only. A loop that changes the
-    problem's data (a new target each tick) calls ``init`` again, or ``run(..., state=)``, which does; stepping the old
-    state would reuse the previous data's ``normal``.
+    - `grad_norm`: the largest gradient entry before the step.
+    - `step_norm`: the largest entry of the step taken, 0 where none was taken.
+    - `accepted`: bool, the step moved the variables.
+    - `damping`: LM and `SequentialQP` only, the damping for the next step.
+    - `violation`: `SequentialQP` only, the largest distance of a constraint term's
+      output from its bounds at `x`, in that term's unit, 0 where every constraint
+      holds.
+
+    LM, Gauss-Newton and L-BFGS write the first three, and `TorchOptim` writes none.
+    `run` stacks them into `Result.diagnostics`. The `init` of LM, Gauss-Newton and
+    `SequentialQP` writes them too, for no step: `grad_norm` at `x`, `step_norm` 0,
+    `accepted` false. So a first state has the keys of a stepped one, and a compiled
+    step serves both with one key. `Solver.warm_keys` names the `extra` entries a warm
+    start keeps.
+
+    Every solver also writes `terms`, `{name: (B,)}`: the detached loss of each active
+    term from the evaluation that `loss` comes from, so logging needs no second
+    forward. `TorchOptim` adds `info`, the `{name: info}` dicts of terms returning
+    `(value, info)` (see `Problem.evaluate`). LM, Gauss-Newton and `SequentialQP` keep
+    `normal`, the normal equations at `x`. A step linearizes once, at its candidate,
+    and that serves the next step where the candidate is taken.
+
+    `SequentialQP` steps an iterate that `x` follows only while it is within the
+    solver's tolerance of the constraints. Its `accepted` and `step_norm` are the
+    iterate's, and it keeps four more entries.
+
+    - `iterate`: the iterate's variables and its loss.
+    - `normal` and `rows` at the iterate. `rows` holds the constraint terms
+      linearized, None without one.
+    - `radius`: the bound on the largest entry of its next step, infinite until a
+      refused step sets it.
+    - `qp`: the `QPSolution` of its last quadratic program, which starts the next one.
+
+    A state belongs to the problem `init` made it for: `step` it with that problem
+    only. A loop that changes the problem's data (a new target each tick) calls `init`
+    again, or `run(..., state=)`, which does. Stepping the old state would reuse the
+    previous data's `normal`.
+
+    Attributes:
+        x: Variables by name, each (B, *event).
+        loss: (B,) loss at `x`.
+        done: (B,) bool, per-problem convergence.
+        solver: The solver kind that made this state. A warm start needs a solver of
+            that class.
+        iteration: Steps taken so far. It is 0 inside a `Phase.step` hook, whose count
+            `run` keeps.
+        extra: Solver-owned entries (damping, moments, ...), described above.
     """
 
-    x: dict[str, torch.Tensor] = field(repr=False)  #: variables, each ``(B, *event)``.
-    loss: torch.Tensor = field(repr=False)  #: ``(B,)`` loss at ``x``.
+    x: dict[str, torch.Tensor] = field(repr=False)
+    loss: torch.Tensor = field(repr=False)
     _: KW_ONLY
-    done: torch.Tensor = field(repr=False)  #: ``(B,)`` bool, per-problem convergence.
-    solver: type[Solver]  #: the solver kind that made this state.
-    iteration: int = 0  #: steps taken so far; 0 inside a ``Phase.step`` hook, whose count ``run`` keeps.
-    extra: dict[str, Any] = field(
-        default_factory=dict, repr=False
-    )  #: solver-owned (damping, moments, ...).
+    done: torch.Tensor = field(repr=False)
+    solver: type[Solver]
+    iteration: int = 0
+    extra: dict[str, Any] = field(default_factory=dict, repr=False)
 
 
+# The diagnostic keys of `State.extra` that `run` stacks into `Result.diagnostics`.
 DIAGNOSTICS = ("grad_norm", "step_norm", "accepted", "damping", "violation")
 
 
 class Solver(ABC):
-    """A solver is ``init(problem, x) -> State`` and ``step(problem, state) -> State``; a new one subclasses this.
+    """A solver: an `init` that makes a `State` and a `step` that advances it.
 
-    ``solve`` and ``run`` call ``init`` once and then ``step`` up to the iteration budget, stopping
-    early once every batch element is done (see ``Phase.stop_every``). ``warm_keys`` names the
-    ``State.extra`` entries a warm start (``run(..., state=)``) keeps; ``init`` recomputes the rest. Every
-    ``State`` a solver returns names it (``solver=type(self)``) and carries its ``warm_keys`` entries.
+    The two are `init(problem, x) -> State` and `step(problem, state) -> State`, and a
+    new solver subclasses this class. `solve` and `run` call `init` once and then
+    `step` up to the iteration budget, stopping early once every batch element is done
+    (see `Phase.stop_every`). `warm_keys` names the `State.extra` entries a warm start
+    (`run(..., state=)`) keeps, and `init` recomputes the rest. Every `State` a solver
+    returns names it (`solver=type(self)`) and carries its `warm_keys` entries.
+
+    Attributes:
+        warm_keys: The `State.extra` entries a warm start keeps.
     """
 
     warm_keys: ClassVar[tuple[str, ...]] = ()
 
     @override
     def __repr__(self) -> str:
-        # a setting left at None takes the dtype's default, so only the set ones are printed
+        # A setting left at None takes the dtype's default, so only the set ones are
+        # printed.
         settings = ", ".join(
             f"{name}={value!r}"
             for name, value in vars(self).items()
@@ -97,18 +130,42 @@ class Solver(ABC):
 
     @abstractmethod
     def init(self, problem: Problem, x: dict[str, torch.Tensor]) -> State:
-        """Start state at variables ``x``: loss evaluated, nothing done, solver-owned ``extra`` set up."""
+        """Return the start state at variables `x`.
+
+        The loss is evaluated, nothing is done, and the solver-owned `extra` is set up.
+
+        Args:
+            x: (B, *event) value of each variable, by name.
+
+        Returns:
+            The start state.
+        """
 
     @abstractmethod
     def step(self, problem: Problem, state: State) -> State:
-        """One iteration for every batch element; done or rejected elements keep their values. ``problem`` is the one
-        ``state`` was made for (see ``State``)."""
+        """Take one iteration for every batch element.
+
+        Done or rejected elements keep their values. `problem` is the one `state` was
+        made for (see `State`).
+
+        Returns:
+            The next state.
+        """
 
 
 def select(
     mask: torch.Tensor, new: dict[str, torch.Tensor], old: dict[str, torch.Tensor]
 ) -> dict[str, torch.Tensor]:
-    """Per batch element, take ``new`` where ``mask: (B,)`` is true, else ``old``."""
+    """Take `new` where `mask` is true, else `old`, per batch element.
+
+    Args:
+        mask: (B,) bool.
+        new: (B, ...) tensors by name.
+        old: (B, ...) tensors by name, with the names of `new`.
+
+    Returns:
+        (B, ...) tensors by name.
+    """
     return {
         name: torch.where(mask.reshape(-1, *([1] * (value.ndim - 1))), value, old[name])
         for name, value in new.items()
@@ -118,8 +175,17 @@ def select(
 def selected_fields[Fields: Normal | BandedNormal | ArrowNormal | Rows](
     mask: torch.Tensor, new: Fields, old: Fields
 ) -> Fields:
-    """Normal equations, or constraint rows: ``new`` where ``mask: (B,)`` is true, else ``old``; the band of an arrow
-    too, one layout."""
+    """Select normal equations, or constraint rows, per batch element.
+
+    The result is `new` where `mask` is true, else `old`. The band of an arrow is
+    selected too, as one layout.
+
+    Args:
+        mask: (B,) bool.
+
+    Returns:
+        The selected fields, of the type of `new`.
+    """
     changes: dict[str, Any] = {}
     for item in fields(new):
         value = getattr(new, item.name)
@@ -134,7 +200,16 @@ def selected_fields[Fields: Normal | BandedNormal | ArrowNormal | Rows](
 def selected_terms(
     mask: torch.Tensor, new: dict[str, torch.Tensor], old: dict[str, torch.Tensor]
 ) -> dict[str, torch.Tensor]:
-    """Per-term losses ``{name: (B,)}``: ``new`` where ``mask: (B,)`` is true, else ``old``."""
+    """Select per-term losses per batch element.
+
+    Args:
+        mask: (B,) bool.
+        new: (B,) loss of each term, by name.
+        old: (B,) loss of each term, by name.
+
+    Returns:
+        (B,) loss of each term, by name: `new` where `mask` is true, else `old`.
+    """
     return {name: torch.where(mask, value, old[name]) for name, value in new.items()}
 
 
@@ -146,39 +221,74 @@ def nielsen(
     *,
     most: float,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """The damping and growth, each ``(B,)``, after a step from ``state`` (``extra["damping"]`` and
-    ``extra["growth"]``), by Nielsen's rule on the ratio of the ``decrease`` of the loss to the ``predicted`` one.
+    """Return the damping and growth after a step, by Nielsen's rule.
 
-    Where the step was ``taken`` the damping is scaled by ``1 - (2 · ratio - 1)³`` clamped to ``[1/3, most]`` (1 never
-    raises the damping on a taken step, 2 is Nielsen's factor whole) and the growth is reset to 2; elsewhere the
-    damping is multiplied by the growth and the growth doubles, except on a done problem, which keeps both so that a
-    warm start from it does not begin at a limit. The damping stays within ``[1e-12, 1e12]``.
+    The rule acts on the ratio of the `decrease` of the loss to the `predicted` one.
+    Where the step was `taken`, the damping is scaled by `1 - (2 · ratio - 1)³`
+    clamped to `[1/3, most]`, and the growth is reset to 2. A `most` of 1 never raises
+    the damping on a taken step, and 2 is Nielsen's factor whole. Elsewhere the
+    damping is multiplied by the growth and the growth doubles. A done problem keeps
+    both, so that a warm start from it does not begin at a limit. The damping stays
+    within `[1e-12, 1e12]`.
+
+    Args:
+        state: The state before the step, with `extra["damping"]` and
+            `extra["growth"]`.
+        decrease: (B,) decrease of the loss.
+        predicted: (B,) predicted decrease of the loss.
+        taken: (B,) bool, true where the step was taken.
+        most: Largest factor of the damping on a taken step.
+
+    Returns:
+        The (B,) damping and the (B,) growth.
     """
     damping, growth = state.extra["damping"], state.extra["growth"]
     ratio = decrease / predicted.clamp_min(1e-30)
     factor = (1.0 - (2.0 * ratio - 1.0) ** 3).clamp(min=1.0 / 3.0, max=most)
-    new_damping = (
-        damping * torch.where(taken, factor, torch.where(state.done, 1.0, growth))
-    ).clamp(1e-12, 1e12)
-    return new_damping, torch.where(
-        taken, 2.0, torch.where(state.done, growth, growth * 2.0)
-    )
+
+    # A taken step scales the damping by Nielsen's factor. Elsewhere it grows, but a
+    # done problem keeps it.
+    untaken_scale = torch.where(state.done, 1.0, growth)
+    scale = torch.where(taken, factor, untaken_scale)
+    new_damping = (damping * scale).clamp(1e-12, 1e12)
+
+    # A taken step resets the growth to 2. Elsewhere it doubles, but a done problem
+    # keeps it.
+    untaken_growth = torch.where(state.done, growth, growth * 2.0)
+    new_growth = torch.where(taken, 2.0, untaken_growth)
+    return new_damping, new_growth
 
 
 def cost_only(problem: Problem, solver: Solver) -> None:
-    """Refuse a problem with active constraint terms (``ArgumentError``): ``solver`` minimizes the loss alone."""
+    """Refuse a problem with active constraint terms.
+
+    `solver` minimizes the loss alone.
+
+    Raises:
+        ArgumentError: An active constraint term.
+    """
     held = [term.name for term in active_terms(problem) if term.kind in CONSTRAINTS]
     if held:
         raise ArgumentError(
-            f"{type(solver).__name__} minimizes the loss and holds no constraint term, and {held} are active; solve "
-            "with SequentialQP, or switch them off with weights"
+            f"{type(solver).__name__} minimizes the loss and holds no constraint term, "
+            f"and {held} are active; "
+            "solve with SequentialQP, or switch them off with weights"
         )
 
 
 def tolerances(
     dtype: torch.dtype, gradient: float | None, loss: float | None, step: float | None
 ) -> tuple[float, float, float]:
-    """Fill unset tolerances with values the dtype can resolve (gradient, relative loss, step)."""
+    """Fill unset tolerances with values the dtype can resolve.
+
+    Args:
+        gradient: Gradient tolerance, or None.
+        loss: Relative loss tolerance, or None.
+        step: Step tolerance, or None.
+
+    Returns:
+        The gradient, relative loss and step tolerances.
+    """
     default_gradient, default_loss, default_step = (
         (1e-8, 1e-12, 1e-10) if dtype == torch.float64 else (1e-7, 0.0, 0.0)
     )
@@ -194,11 +304,22 @@ def no_step(
     bounds: tuple[torch.Tensor, torch.Tensor] | None,
     loss: torch.Tensor,
 ) -> dict[str, torch.Tensor]:
-    """The diagnostic keys of a state no step has made, from the gradient ``g: (B, n)`` at its ``x`` and the step
-    bounds there: ``init`` writes them so that its state has the keys of a stepped one (one `kinematics.compiled` key
-    for both)."""
+    """Return the diagnostic keys of a state that no step has made.
+
+    `init` writes them so that its state has the keys of a stepped one, one
+    `kinematics.compiled` key for both.
+
+    Args:
+        g: (B, n) gradient at the state's `x`.
+        bounds: Lower and upper step bounds at `x`, each (B, n), or None.
+        loss: (B,) loss at `x`.
+
+    Returns:
+        `grad_norm`, `step_norm` and `accepted`, each (B,).
+    """
+    free_gradient = projected(g, bounds)
     return {
-        "grad_norm": projected(g, bounds).abs().amax(-1),
+        "grad_norm": free_gradient.abs().amax(-1),
         "step_norm": torch.zeros_like(loss),
         "accepted": torch.zeros_like(loss, dtype=torch.bool),
     }
@@ -207,12 +328,30 @@ def no_step(
 def unblocked(
     g: torch.Tensor, bounds: tuple[torch.Tensor, torch.Tensor] | None
 ) -> torch.Tensor | bool:
-    """``(B, n)`` mask of the coordinates not held by an active step bound that the gradient ``g`` pushes against."""
+    """Return the mask of the coordinates that no active step bound holds.
+
+    An active step bound holds a coordinate that the gradient `g` pushes against it.
+
+    Args:
+        g: (B, n) gradient.
+        bounds: Lower and upper step bounds, each (B, n), or None.
+
+    Returns:
+        (B, n) mask, or True without bounds.
+    """
     return True if bounds is None else ~blocked(g, *bounds)
 
 
 def projected(
     g: torch.Tensor, bounds: tuple[torch.Tensor, torch.Tensor] | None
 ) -> torch.Tensor:
-    """Gradient ``(B, n)`` with the entries that push against an active step bound zeroed."""
+    """Zero the gradient entries that push against an active step bound.
+
+    Args:
+        g: (B, n) gradient.
+        bounds: Lower and upper step bounds, each (B, n), or None.
+
+    Returns:
+        (B, n) gradient.
+    """
     return g * unblocked(g, bounds)

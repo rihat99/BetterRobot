@@ -1,10 +1,13 @@
-"""Solvers: ``init(problem, x) -> State`` and ``step(problem, state) -> State``, one module per solver.
+"""Solvers, one module per solver.
 
-Every tensor in ``State`` is batch-first. A step computes all batch elements and keeps
-the old value where an element is done or its step was rejected, so shapes never change.
-``step`` itself reads no tensor back to Python, except the ``LBFGS`` line search: one flag
-per trial, to stop once every problem has its step (``stop_search=False`` runs every trial instead).
-`base` holds `Solver`, `State` and the rules more than one solver follows; a solver module holds what is its own.
+A solver is `init(problem, x) -> State` and `step(problem, state) -> State`.
+
+Every tensor in `State` is batch-first. A step computes all batch elements and keeps
+the old value where an element is done or its step was rejected, so shapes never
+change. `step` itself reads no tensor back to Python, except the `LBFGS` line search.
+It reads one flag per trial, to stop once every problem has its step, and
+`stop_search=False` runs every trial instead. `base` holds `Solver`, `State` and the
+rules more than one solver follows. A solver module holds what is its own.
 """
 
 from __future__ import annotations

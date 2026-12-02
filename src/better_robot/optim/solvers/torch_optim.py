@@ -1,4 +1,4 @@
-"""`TorchOptim`: any ``torch.optim`` optimizer on the problem's loss."""
+"""`TorchOptim`: any `torch.optim` optimizer on the problem's loss."""
 
 from __future__ import annotations
 
@@ -14,17 +14,22 @@ from .base import Solver, State, cost_only
 
 @final
 class TorchOptim(Solver):
-    """Run any ``torch.optim`` optimizer on the problem's loss.
+    """Any `torch.optim` optimizer, run on the problem's loss.
 
-    The optimizer steps the ambient tensors; afterwards they are projected onto their
-    manifolds and bounds. ``State.loss`` is the loss before the step (no extra evaluation);
-    ``extra["terms"]`` and ``extra["info"]`` come from the same, last closure evaluation.
-    Adam-like optimizers keep batch elements independent; ``torch.optim.LBFGS`` couples them
-    through its line search and treats the batch as one problem.
-    ``factory(params)`` builds the optimizer over the list of variable tensors, e.g.
-    ``TorchOptim(lambda params: torch.optim.Adam(params, lr=1e-2))``. ``scheduler(optimizer)`` may
-    return a ``torch.optim.lr_scheduler`` object; its ``step()`` is called without arguments once per
-    solver step.
+    The optimizer steps the ambient tensors, and afterwards they are projected onto
+    their manifolds and bounds. `State.loss` is the loss before the step (no extra
+    evaluation). `extra["terms"]` and `extra["info"]` come from the same, last closure
+    evaluation. Adam-like optimizers keep batch elements independent.
+    `torch.optim.LBFGS` couples them through its line search and treats the batch as
+    one problem.
+
+    Args:
+        factory: `factory(params)` builds the optimizer over the list of variable
+            tensors, such as
+            `TorchOptim(lambda params: torch.optim.Adam(params, lr=1e-2))`.
+        scheduler: `scheduler(optimizer)` may return a `torch.optim.lr_scheduler`
+            object, or None. Its `step()` is called without arguments once per solver
+            step.
     """
 
     def __init__(
@@ -38,17 +43,22 @@ class TorchOptim(Solver):
     @override
     def init(self, problem: Problem, x: dict[str, torch.Tensor]) -> State:
         cost_only(problem, self)
+
+        # Detached leaf copies of the variables, which the optimizer steps.
         params = {
             name: value.detach().clone().requires_grad_(True)
             for name, value in x.items()
         }
         optimizer = self.factory(list(params.values()))
+
+        # No loss is known before the first step.
         loss = next(iter(x.values())).new_full(
             (next(iter(x.values())).shape[0],), float("inf")
         )
         extra = {"params": params, "optimizer": optimizer}
         if self.scheduler is not None:
             extra["scheduler"] = self.scheduler(optimizer)
+
         return State(
             x=params,
             loss=loss,
@@ -59,7 +69,10 @@ class TorchOptim(Solver):
 
     @override
     def step(self, problem: Problem, state: State) -> State:
-        params, optimizer = state.extra["params"], state.extra["optimizer"]
+        params = state.extra["params"]
+        optimizer = state.extra["optimizer"]
+
+        # The closure keeps the loss, terms and info of its last evaluation.
         last = {}
 
         def closure() -> torch.Tensor:
@@ -68,6 +81,7 @@ class TorchOptim(Solver):
             total = loss.sum()
             total.backward()
             self._mask_gradients(problem, params)
+
             last.update(
                 loss=loss.detach(),
                 terms={name: value.detach() for name, value in terms.items()},
@@ -78,11 +92,14 @@ class TorchOptim(Solver):
         optimizer.step(closure)
         if self.scheduler is not None:
             state.extra["scheduler"].step()
+
+        # Project the stepped tensors onto their manifolds and bounds, in place.
         with torch.no_grad():
             for name, value in problem.project(params).items():
                 params[name].copy_(value)
         current = {name: value.detach().clone() for name, value in params.items()}
         extra = {**state.extra, "terms": last["terms"], "info": last["info"]}
+
         return State(
             x=current,
             loss=last["loss"],
@@ -94,15 +111,24 @@ class TorchOptim(Solver):
 
     @staticmethod
     def _mask_gradients(problem: Problem, params: dict[str, torch.Tensor]) -> None:
+        """Multiply the gradient of each variable by its free mask, in place.
+
+        Raises:
+            ShapeError: A free mask whose tangent coordinates are not the variable's
+                ambient coordinates.
+        """
         for name, mask in (problem.free or {}).items():
             gradient = params[name].grad
             if gradient is None:
                 continue
             if gradient.shape[1:].numel() != mask.shape[-1]:
                 raise ShapeError(
-                    f"free mask of {name!r} is in tangent coordinates ({mask.shape[-1]}) but the variable has "
-                    f"{gradient.shape[1:].numel()} ambient coordinates; use a second-order solver for this phase"
+                    f"free mask of {name!r} is in tangent coordinates "
+                    f"({mask.shape[-1]}) but the variable has "
+                    f"{gradient.shape[1:].numel()} ambient coordinates; "
+                    f"use a second-order solver for this phase"
                 )
+
             gradient.mul_(
                 mask.to(gradient.dtype).reshape(-1, *gradient.shape[1:])
                 if mask.ndim == 2
