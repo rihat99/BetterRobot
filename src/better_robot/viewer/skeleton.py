@@ -2043,10 +2043,8 @@ def _heads(
     heads = {}
     for g in tree.glyphs:
         # A trunk: a floating root, or two or more child joints.
-        trunk = (tree.group[g] == 0 and tree.kind[g] == "free") or len(
-            tree.children[g]
-        ) >= 2
-        if trunk:
+        floating = tree.group[g] == 0 and tree.kind[g] == "free"
+        if floating or len(tree.children[g]) >= 2:
             head = _head(tree, recipe, g, clouds.get(g, []))
             if head is not None:
                 heads[g] = head
@@ -2220,9 +2218,16 @@ def _sticks(
 
 
 def unit_cylinder(sides: int = 48) -> tuple[np.ndarray, np.ndarray]:
-    """Closed cylinder of radius 1 along z from ``-0.5`` to ``0.5``: ``(vertices (V, 3), faces (F, 3))``.
+    """Build a closed cylinder of radius 1 along z, from -0.5 to 0.5.
 
-    The caps have their own ring of vertices, so the rim stays sharp under smooth shading.
+    The caps have their own ring of vertices, so the rim stays sharp under smooth
+    shading.
+
+    Args:
+        sides: Number of vertices around the axis.
+
+    Returns:
+        `(vertices, faces)`: (V, 3) vertices and (F, 3) triangles.
     """
     angles = np.linspace(0.0, 2.0 * np.pi, sides, endpoint=False)
     ring = np.stack([np.cos(angles), np.sin(angles)], axis=1)
@@ -2231,6 +2236,8 @@ def unit_cylinder(sides: int = 48) -> tuple[np.ndarray, np.ndarray]:
     vertices = np.concatenate(
         [low, high, low, high, [[0.0, 0.0, -0.5], [0.0, 0.0, 0.5]]]
     )
+
+    # Two triangles per quad of the side, then a fan around the centre of each cap.
     i = np.arange(sides)
     j = (i + 1) % sides
     faces = np.concatenate(
@@ -2247,7 +2254,15 @@ def unit_cylinder(sides: int = 48) -> tuple[np.ndarray, np.ndarray]:
 
 
 def unit_ball(rings: int = 16, sides: int = 32) -> tuple[np.ndarray, np.ndarray]:
-    """Sphere of radius 1 as ``rings`` bands of ``sides`` quads: ``(vertices (V, 3), faces (F, 3))``."""
+    """Build a sphere of radius 1 as `rings` bands of `sides` quads.
+
+    Args:
+        rings: Number of bands from pole to pole.
+        sides: Number of quads around each band.
+
+    Returns:
+        `(vertices, faces)`: (V, 3) vertices and (F, 3) triangles.
+    """
     polar = np.linspace(0.0, np.pi, rings + 1)[1:-1, None]
     turn = np.linspace(0.0, 2.0 * np.pi, sides, endpoint=False)[None, :]
     grid = np.stack(
@@ -2261,12 +2276,16 @@ def unit_ball(rings: int = 16, sides: int = 32) -> tuple[np.ndarray, np.ndarray]
     vertices = np.concatenate(
         [grid.reshape(-1, 3), [[0.0, 0.0, 1.0], [0.0, 0.0, -1.0]]]
     )
-    top, bottom = len(vertices) - 2, len(vertices) - 1
+
+    # A fan at each pole, and two triangles per quad between them.
+    top = len(vertices) - 2
+    bottom = len(vertices) - 1
     i = np.arange(sides)
     j = (i + 1) % sides
     faces = [np.stack([np.full(sides, top), i, j], axis=1)]
     for ring in range(rings - 2):
-        a, b = ring * sides, (ring + 1) * sides
+        a = ring * sides
+        b = (ring + 1) * sides
         faces += [
             np.stack([a + i, b + i, b + j], axis=1),
             np.stack([a + i, b + j, a + j], axis=1),
@@ -2277,24 +2296,32 @@ def unit_ball(rings: int = 16, sides: int = 32) -> tuple[np.ndarray, np.ndarray]
 
 
 def unit_box(chamfer: float = 0.12) -> tuple[np.ndarray, np.ndarray]:
-    """Cube of side 1 with chamfered edges and corners, to draw flat-shaded: ``(vertices (24, 3), faces (44, 3))``.
+    """Build a unit cube with chamfered edges and corners, for flat shading.
 
-    Each corner is inset by ``chamfer`` along two of its three axes, which gives three vertices per corner; their
-    convex hull has six square faces, twelve edge strips and eight corner triangles.
+    Each corner is inset by `chamfer` along two of its three axes, which gives three
+    vertices per corner. Their convex hull has six square faces, twelve edge strips
+    and eight corner triangles.
+
+    Args:
+        chamfer: The inset of each corner vertex.
+
+    Returns:
+        `(vertices, faces)`: (24, 3) vertices and (44, 3) triangles.
     """
     corners = np.array(
         [[x, y, z] for x in (-0.5, 0.5) for y in (-0.5, 0.5) for z in (-0.5, 0.5)]
     )
-    kept = np.eye(3, dtype=bool)[
-        None
-    ]  # per vertex, the axis that stays on the cube's face
-    vertices = np.where(
+    # Per vertex, the axis that stays on the cube's face.
+    kept = np.eye(3, dtype=bool)[None]
+    chamfered = np.where(
         kept, corners[:, None, :], corners[:, None, :] * (1.0 - 2.0 * chamfer)
-    ).reshape(24, 3)
+    )
+    vertices = chamfered.reshape(24, 3)
+
+    # One face per outward direction (6 faces, 12 edges, 8 corners): the vertices
+    # farthest along it, sorted by angle around it into a fan.
     faces = []
-    for normal in np.ndindex(
-        3, 3, 3
-    ):  # the 26 outward directions: 6 faces, 12 edges, 8 corners
+    for normal in np.ndindex(3, 3, 3):
         direction = np.array(normal, dtype=np.float64) - 1.0
         if not direction.any():
             continue
@@ -2304,10 +2331,7 @@ def unit_box(chamfer: float = 0.12) -> tuple[np.ndarray, np.ndarray]:
             direction, [1.0, 0.0, 0.0] if abs(direction[0]) < 0.5 else [0.0, 1.0, 0.0]
         )
         spread = vertices[ring] - vertices[ring].mean(axis=0)
-        ring = ring[
-            np.argsort(
-                np.arctan2(spread @ np.cross(direction, across), spread @ across)
-            )
-        ]
+        angles = np.arctan2(spread @ np.cross(direction, across), spread @ across)
+        ring = ring[np.argsort(angles)]
         faces += [(ring[0], ring[k], ring[k + 1]) for k in range(1, len(ring) - 1)]
     return vertices.astype(np.float32), np.array(faces, dtype=np.uint32)
