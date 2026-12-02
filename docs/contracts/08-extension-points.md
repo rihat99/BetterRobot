@@ -6,8 +6,8 @@ The library grows by adding *to* fixed seams, not by editing their consumers. Th
 
 ## C-EXT-1 Terms are plain functions (MUST)
 
-A *term* is a plain function (`src/better_robot/optim/problem.py::TermFn`) whose argument names are the
-`Problem` entries it reads and which returns residuals `(..., r)`. Robot-specific terms are *factories* in
+A *term* is a plain function (`src/better_robot/optim/problem.py::TermFn`) whose positional parameter names are
+the `Problem` entries it reads and which returns residuals `(..., r)`. Robot-specific terms are *factories* in
 `terms`: a function that takes the model and options and returns a `TermFn` closing over them. Terms carry
 no state and are never subclasses; `src/better_robot/optim/problem.py::Term` is the record `Problem` keeps per
 registered term, not a base class for users.

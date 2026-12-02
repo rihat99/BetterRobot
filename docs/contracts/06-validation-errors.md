@@ -94,8 +94,12 @@ Terms and cached values name what they read by string (`reads=("state",)`). An u
 `UnknownNameError` (a `KeyError`) from the registration calls `Problem.residual`, `Problem.scalar` and
 `Problem.cached` (`src/better_robot/optim/problem.py::Problem._resolve_reads`), never from inside a
 solve: wiring mistakes are found before the first step, with the message naming the known values. Reads left to
-the parameter names are passed by position, so a keyword-only parameter is no read: it keeps its default (a keyword
-that `functools.partial` binds), and one without a default raises `ArgumentError` there.
+the parameter names are the positional ones, passed by position, so a keyword-only parameter is no read. A keyword
+that `functools.partial` binds keeps its value. Any other keyword-only parameter raises `ArgumentError`: one without
+a default at registration, one with a default when its name is a variable, data entry or cached value, at
+registration or at the `Problem.cached` or `Problem.with_(data=)` call that adds that name later. The message says to
+make the parameter positional to read it, or to bind it with `functools.partial` to fix its value.
 
 Enforcement: `tests/optim/test_problem.py::test_unknown_read_fails_at_registration`,
-`tests/optim/test_problem.py::test_a_keyword_that_partial_binds_is_no_read`.
+`tests/optim/test_problem.py::test_a_keyword_that_partial_binds_is_no_read`,
+`tests/optim/test_problem.py::test_a_keyword_only_default_named_like_an_entry_is_refused`.

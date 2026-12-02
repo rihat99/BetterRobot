@@ -1,9 +1,10 @@
 """Optimization over named tensors: plain-function terms, torch.optim, Gauss-Newton, LM and sequential QP.
 
 A ``Problem`` holds variables, each a named tensor ``(B, *event)``; the ``B`` problems of a batch are independent.
-A term is a plain function whose parameter names are the variables, ``data`` tensors or ``cached`` values it reads;
-``TermFn`` bundles a function with its reads, an analytic ``jacobian`` or a time ``window``. A problem is read-only once
-built: registering a term adds a name, and ``with_`` returns a new problem with other data, weights or free masks.
+A term is a plain function whose positional parameter names are the variables, ``data`` tensors or ``cached`` values
+it reads; ``TermFn`` bundles a function with its reads, an analytic ``jacobian`` or a time ``window``.
+A problem is read-only once built: registering a term adds a name, and ``with_`` returns a new problem with other
+data, weights or free masks.
 ``Problem.equality`` and ``Problem.inequality`` register constraint terms, rows of a step and never part of the loss.
 ``Problem.loss`` is an ordinary differentiable ``(B,)`` tensor, so any ``torch.optim`` optimizer can minimize it
 (``TorchOptim``). ``Problem.linearize`` builds the Gauss-Newton normal equations from the same terms: ``Normal``

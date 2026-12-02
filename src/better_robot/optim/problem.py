@@ -1,8 +1,8 @@
 """``Problem``: named tensors, cached intermediates and cost terms written as plain functions.
 
 A variable is a tensor ``(B, *event)``; the ``B`` problems of a batch are independent.
-A term is a function whose parameter names are the variables, data tensors or cached
-values it reads. ``Problem.loss`` is an ordinary differentiable ``(B,)`` tensor, so any
+A term is a function whose positional parameter names are the variables, data tensors or
+cached values it reads. ``Problem.loss`` is an ordinary differentiable ``(B,)`` tensor, so any
 ``torch.optim`` loop can minimize it; ``Problem.linearize`` gives Gauss-Newton and LM
 their normal equations from the same terms.
 """
@@ -10,6 +10,7 @@ their normal equations from the same terms.
 from __future__ import annotations
 
 import copy
+import functools
 import inspect
 from collections.abc import Callable, Mapping
 from dataclasses import KW_ONLY, dataclass
@@ -120,6 +121,7 @@ class Problem:
         "_weights",
         "_free",
         "_cached",
+        "_keyword_defaults",
         "_sealed",
         "_slices",
         "_tangent_dim",
@@ -167,6 +169,9 @@ class Problem:
         self._weights: dict[str, float | torch.Tensor] = {}
         self._free: dict[str, torch.Tensor] | None = None
         self._cached: dict[str, TermFn] = {}
+        # "term 'fit'" or "cached value 'c'" -> the keyword-only parameters whose default it keeps, which no later name
+        # may match; rebound, never changed in place, so the copies _copy makes keep their own
+        self._keyword_defaults: dict[str, tuple[str, ...]] = {}
         self._sealed = False
         self._slices: dict[str, slice] = {}
         offset = 0
@@ -248,14 +253,18 @@ class Problem:
     ) -> str:
         """Register a value shared by terms, computed at most once per evaluation; returns its name.
 
-        Usable as a decorator; the name defaults to the function name. Terms read the value by that name.
+        Usable as a decorator; the name defaults to the function name. Terms read the value by that name. ``reads``
+        defaults as for ``residual``.
         """
         if isinstance(fn, TermFn):
             fn, reads = fn.fn, reads if reads is not None else fn.reads
         name = name or fn.__name__
         self._require_unsealed(name)
         self._require_new_name(name)
-        self._cached[name] = TermFn(fn=fn, reads=self._resolve_reads(name, fn, reads))
+        reads, keyword_defaults = self._resolve_reads(name, fn, reads)
+        self._cached[name] = TermFn(fn=fn, reads=reads)
+        if keyword_defaults:
+            self._keyword_defaults = {**self._keyword_defaults, f"cached value {name!r}": keyword_defaults}
         return name
 
     def residual(
@@ -275,9 +284,12 @@ class Problem:
         group and the loss is ``Σ kernel.rho(weight · ‖r‖²)`` over the other axes.
         A tensor ``weight`` has the shape of the output, with or without the batch axis; a negative number is
         refused (``ArgumentError``), a negative entry of a tensor is not checked. ``reads`` defaults to the
-        parameter names of ``fn``, which gets them by position: a keyword-only parameter keeps its default (a keyword
-        that ``functools.partial`` binds) and one without a default is refused (``ArgumentError``). ``jacobian`` is
-        optional: without it the Jacobian comes from autodiff. A
+        positional parameter names of ``fn``, which gets them by position, so a keyword-only parameter is no read.
+        Left to that default, a keyword that ``functools.partial`` binds keeps its value, and any other keyword-only
+        parameter raises ``ArgumentError``: without a default at once, with one when its name is a variable, data
+        entry or cached value, here or when that name is added later (``cached``, ``with_(data=)``). Make it
+        positional to read it, or bind it with ``functools.partial`` to fix it. ``jacobian`` is optional: without it
+        the Jacobian comes from autodiff. A
         ``TermFn`` brings its own ``reads``, ``jacobian`` and ``window``; a keyword given here replaces the bundle's.
 
         ``window=k`` declares a time-local term: the output is ``(B, T - k + 1, m)`` and row
@@ -367,8 +379,9 @@ class Problem:
     ) -> Problem:
         """A new problem with data entries added or replaced, term weights overridden and/or coordinates frozen.
 
-        ``data`` adds entries, or replaces those of the same name; a new name may not be a variable or a
-        cached value. ``weights[name] = 0`` switches a term off. ``free[variable]``
+        ``data`` adds entries, or replaces those of the same name; a new name may not be a variable, a
+        cached value or a keyword-only parameter whose default a term keeps (``residual``). ``weights[name] = 0``
+        switches a term off. ``free[variable]``
         is a bool mask over that variable's tangent coordinates, ``(n,)`` or ``(B, n)``; unlisted variables
         stay free. For a time variable the mask may cover one knot; it is then repeated over time. This
         problem is left as it was. The new problem is sealed: register every term before calling ``with_``.
@@ -496,7 +509,7 @@ class Problem:
         self._require_unsealed(name)
         if name in self._terms:
             raise ArgumentError(f"a term named {name!r} already exists")
-        reads = self._resolve_reads(name, fn, reads)
+        reads, keyword_defaults = self._resolve_reads(name, fn, reads)
         term = Term(
             name,
             fn,
@@ -512,6 +525,8 @@ class Problem:
         if window is not None and jacobian is None:
             require_twice_differentiable(self, term)
         self._terms[name] = term
+        if keyword_defaults:
+            self._keyword_defaults = {**self._keyword_defaults, f"{kind} term {name!r}": keyword_defaults}
 
     def _copy(self) -> Problem:
         """A sealed problem sharing this one's tensors, with registries of its own."""
@@ -531,11 +546,23 @@ class Problem:
     def _require_new_name(self, name: str) -> None:
         if name in self._variables or name in self._data or name in self._cached:
             raise ArgumentError(f"name {name!r} is already used by a variable, data tensor or cached value")
+        keeping = [owner for owner, defaults in self._keyword_defaults.items() if name in defaults]
+        if keeping:
+            raise ArgumentError(
+                f"name {name!r} would never be read by {', '.join(keeping)}: each keeps the default of its keyword-only "
+                f"parameter {name!r} (a term's reads are passed by position); make the parameter positional to read it, "
+                "or bind it with functools.partial to fix its value"
+            )
 
-    def _resolve_reads(self, name: str, fn: Callable[..., Any], reads: tuple[str, ...] | None) -> tuple[str, ...]:
+    def _resolve_reads(
+        self, name: str, fn: Callable[..., Any], reads: tuple[str, ...] | None
+    ) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        """The names ``fn`` reads, and the keyword-only parameters whose default it keeps when ``reads`` is ``None``."""
+        known = [*self._variables, *self._data, *self._cached]
+        keyword_defaults: tuple[str, ...] = ()
         if reads is None:
-            # A term is called with its reads by position, so a keyword-only parameter is no read: one with a default
-            # keeps it (a keyword that functools.partial binds), and one without could never be filled.
+            # A term is called with its reads by position, so a keyword-only parameter is no read: one without a
+            # default could never be filled, and one with a default named like an entry would silently not read it.
             parameters = inspect.signature(fn).parameters.values()
             keyword_only = [parameter for parameter in parameters if parameter.kind is inspect.Parameter.KEYWORD_ONLY]
             unfilled = [parameter.name for parameter in keyword_only if parameter.default is inspect.Parameter.empty]
@@ -544,16 +571,25 @@ class Problem:
                     f"{name!r} has the keyword-only parameters {unfilled}, and a term's reads are passed by position; "
                     "make them positional (a functools.partial binds keywords after the parameters the term reads)"
                 )
+            unwrapped = inspect.unwrap(fn)  # the callable whose signature inspect reported
+            bound = unwrapped.keywords if isinstance(unwrapped, functools.partial) else {}
+            keyword_defaults = tuple(parameter.name for parameter in keyword_only if parameter.name not in bound)
+            shadowed = [default for default in keyword_defaults if default in known]
+            if shadowed:
+                raise ArgumentError(
+                    f"{name!r} keeps the default of its keyword-only parameters {shadowed}, which are variable, data "
+                    "or cached value names it would never read (a term's reads are passed by position); make them "
+                    "positional to read them, or bind them with functools.partial to fix their value"
+                )
             reads = tuple(
                 parameter.name for parameter in parameters if parameter.kind is not inspect.Parameter.KEYWORD_ONLY
             )
-        known = [*self._variables, *self._data, *self._cached]
         for read in reads:
             if read not in known:
                 error = UnknownNameError("variable, data or cached value", read, valid=known)
                 error.add_note(f"{name!r} reads it; register cached values before the terms that read them")
                 raise error
-        return tuple(reads)
+        return tuple(reads), keyword_defaults
 
     def _known_variables(self, mapping: Mapping[str, Any] | None) -> Mapping[str, Any]:
         mapping = mapping or {}

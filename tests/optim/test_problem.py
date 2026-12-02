@@ -138,6 +138,56 @@ def test_a_keyword_that_partial_binds_is_no_read():
     torch.testing.assert_close(problem.residuals()["fit"], torch.full((2, 3), -2.0))
     with pytest.raises(exceptions.ArgumentError, match=r"keyword-only parameters \['x', 'target'\]"):
         problem.residual("first", functools.partial(scale_first, scale=2.0))
+    # A bound keyword stays bound when an entry has its name: 2 · (0 - 3) by hand.
+    problem.residual("bound", functools.partial(scaled, target=torch.full((2, 3), 3.0), scale=2.0))
+    assert problem.terms["bound"].reads == ("x",)
+    torch.testing.assert_close(problem.residuals()["bound"], torch.full((2, 3), -6.0))
+
+
+class _Scaled:
+    def __call__(self, x, *, scale=1.0):
+        return scale * (x - 1.0)
+
+    def method(self, x, *, scale=1.0):
+        return scale * (x - 1.0)
+
+
+def _scaled(x, *, scale=1.0):
+    return scale * (x - 1.0)
+
+
+@functools.wraps(_scaled)
+def _wrapped_scaled(*args, **kwargs):
+    return _scaled(*args, **kwargs)
+
+
+@pytest.mark.parametrize(
+    "fn",
+    [_scaled, _wrapped_scaled, _Scaled(), _Scaled().method, lambda x, *, scale=1.0: scale * (x - 1.0)],
+    ids=["function", "wraps", "callable", "method", "lambda"],
+)
+def test_a_keyword_only_default_named_like_an_entry_is_refused(fn):
+    """A term gets its reads by position, so ``f(x, *, scale=1.0)`` never reads an entry named ``scale``: registration
+    refuses it while ``scale`` is a variable, data entry or cached value, and so do ``cached`` and ``with_(data=)``
+    when they add that name later. It silently computed with ``scale=1.0`` (``-1`` here for ``-5``)."""
+    data = {"target": torch.ones(2, 3), "scale": torch.full((2, 3), 5.0)}
+    problem = optim.Problem({"x": torch.zeros(2, 3)}, data=data)
+    fix = "make the parameter positional to read it, or bind it with functools.partial"
+    with pytest.raises(exceptions.ArgumentError, match=r"\['scale'\].*make them positional"):
+        problem.residual("term", fn)
+    with pytest.raises(exceptions.ArgumentError, match=r"\['scale'\].*make them positional"):
+        problem.cached(fn, name="value")
+    with pytest.raises(exceptions.ArgumentError, match=r"\['x'\]"):
+        problem.residual("variable", lambda target, *, x=None: x - target)
+
+    # A name the problem does not know keeps its default; adding that name later is refused.
+    problem = optim.Problem({"x": torch.zeros(2, 3)}, data={"target": torch.ones(2, 3)})
+    problem.residual("term", fn)
+    torch.testing.assert_close(problem.residuals()["term"], torch.full((2, 3), -1.0))  # 1 · (0 - 1) by hand
+    with pytest.raises(exceptions.ArgumentError, match=f"'scale' would never be read by residual term 'term'.*{fix}"):
+        problem.with_(data={"scale": torch.full((2, 3), 5.0)})
+    with pytest.raises(exceptions.ArgumentError, match="'scale' would never be read"):
+        problem.cached(lambda x: 5.0 * x, name="scale")
 
 
 def test_time_local_terms_match_row_by_row_autodiff():
