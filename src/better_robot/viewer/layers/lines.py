@@ -1,4 +1,7 @@
-"""``LinesLayer``: line segments, static or per step (trajectories, skeleton wires, a frustum's edges)."""
+"""The `LinesLayer`: line segments, static or per step.
+
+Examples are trajectories, skeleton wires and a frustum's edges.
+"""
 
 from __future__ import annotations
 
@@ -14,10 +17,19 @@ from ..theme import LIGHT, RGB, Theme, linear_uint8, step_colors
 
 @final
 class LinesLayer(Layer):
-    """Segments ``points (T, N, 2, 3)`` or static ``(N, 2, 3)`` (start, end) drawn ``width`` pixels wide.
+    """Line segments drawn `width` pixels wide.
 
-    ``colors`` is one RGB, ``(N, 3)`` one per segment, or ``(T, N, 3)`` per step; ``None`` draws them in the theme's
-    ``text`` colour, dark on the light theme and light on the dark one.
+    Args:
+        name: Name of the layer.
+        points: (T, N, 2, 3) segments as (start, end), or static (N, 2, 3).
+        colors: One RGB, (N, 3) one per segment, or (T, N, 3) per step. None draws
+            them in the theme's `text` colour, dark on the light theme and light on
+            the dark one.
+        width: Line width in pixels.
+        tags: The groups the layer belongs to, by default its name.
+
+    Raises:
+        ShapeError: Points or colours of another shape.
     """
 
     def __init__(
@@ -32,20 +44,22 @@ class LinesLayer(Layer):
         self.points = as_frames(points, 3, name="points")
         if self.points.shape[2:] != (2, 3):
             raise ShapeError(
-                f"points must be (N, 2, 3) or (T, N, 2, 3) segments, got {self.points.shape}"
+                "points must be (N, 2, 3) or (T, N, 2, 3) segments, "
+                f"got {self.points.shape}"
             )
+
         super().__init__(name, self.points.shape[0], tags=tags)
         n_segments = self.points.shape[1]
-        # uint8 (N, 3) or (T, N, 3); None follows the theme
+
+        # uint8 (N, 3) or (T, N, 3) colours. None follows the theme.
         self._colors = (
             None
             if colors is None
             else step_colors(colors, self.points.shape[:2], convert=linear_uint8)
         )
         self.width = width
-        self._ink = linear_uint8(
-            LIGHT.text, (n_segments,)
-        )  # the theme's text colour, set by ``apply_theme``
+        # The theme's text colour, set by `apply_theme`.
+        self._ink = linear_uint8(LIGHT.text, (n_segments,))
         self._lines: Any = None
 
     @override
@@ -77,7 +91,11 @@ class LinesLayer(Layer):
             self._lines.colors = self._segment_colors(step)
 
     def _segment_colors(self, step: int) -> np.ndarray:
-        """Colours ``(N, 2, 3)`` uint8 of both ends of each segment at ``step``, as viser takes them."""
+        """Return the colours of both ends of each segment at `step`.
+
+        Returns:
+            (N, 2, 3) uint8 colours, as viser takes them.
+        """
         colors = (
             self._ink
             if self._colors is None

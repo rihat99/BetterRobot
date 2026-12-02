@@ -1,4 +1,4 @@
-"""``ImagePanel``: an image in the sidebar that follows the current step, e.g. the input video."""
+"""The `ImagePanel`: an image in the sidebar that follows the current step."""
 
 from __future__ import annotations
 
@@ -16,11 +16,22 @@ if TYPE_CHECKING:
 
 @final
 class ImagePanel(Layer):
-    """Sidebar image per step: ``images`` ``(T, H, W, 3)`` uint8, one ``(H, W, 3)``, or a callable ``step -> image``.
+    """Sidebar image per step, such as the input video.
 
-    A callable is evaluated only when its step is shown (decoding video frames on demand) and needs ``nsteps``.
-    Lives in the GUI like `PlotPanel`; ``Viewer.add(..., times=...)`` syncs a video recorded at another rate.
-    ``format`` is the transport encoding, ``"jpeg"`` or ``"png"``.
+    A callable is evaluated only when its step is shown (decoding video frames on
+    demand) and needs `nsteps`. The panel lives in the GUI like `PlotPanel`.
+    `Viewer.add(..., times=...)` syncs a video recorded at another rate.
+
+    Args:
+        name: Name of the layer and label of the image.
+        images: (T, H, W, 3) uint8 images, one (H, W, 3) image, or a callable
+            `step -> image`.
+        nsteps: Number of steps, needed for a callable `images`.
+        format: Transport encoding, "jpeg" or "png".
+
+    Raises:
+        ArgumentError: A callable `images` without `nsteps`.
+        ShapeError: Images of another shape.
     """
 
     def __init__(
@@ -34,23 +45,27 @@ class ImagePanel(Layer):
         if callable(images):
             if nsteps is None:
                 raise ArgumentError(
-                    "a callable `images` needs `nsteps`: pass ImagePanel(name, images, nsteps=T)"
+                    "a callable `images` needs `nsteps`: "
+                    "pass ImagePanel(name, images, nsteps=T)"
                 )
         else:
             images = np.asarray(images)
             images = images[None] if images.ndim == 3 else images
+
             if images.ndim != 4:
                 raise ShapeError(
-                    f"images must be (H, W, 3) or (T, H, W, 3), got shape {images.shape}"
+                    "images must be (H, W, 3) or (T, H, W, 3), "
+                    f"got shape {images.shape}"
                 )
             nsteps = len(images)
+
         super().__init__(name, nsteps)
         self._images = images
         self.format = format
         self._image: Any = None
 
     def image_at(self, step: int) -> np.ndarray:
-        """Image ``(H, W, 3)`` shown at ``step``."""
+        """Return the (H, W, 3) image shown at `step`."""
         return self._images(step) if callable(self._images) else self._images[step]
 
     @override

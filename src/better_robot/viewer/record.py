@@ -1,18 +1,25 @@
-"""``Viewer.record``: one headless Chromium runs viser's own client, steps it frame by frame and encodes in the page.
+"""`Viewer.record`: viser's own client, rendered and encoded in Chromium.
 
-The page opens at a fixed pixel ratio with its canvas pinned to the output size and the client's render loop stopped.
-Per frame, Python pushes the step (``Viewer.show``) and a marker through viser's websocket; one call into the page
-waits for the marker, applies the messages, renders once and hands the canvas to the browser's video encoder
-(WebCodecs), so no image is read back per frame. The encoded chunks stream to Python, which writes the WebM itself
-and hands it to ``ffmpeg`` for an MP4. A ``.png`` is one still of the same canvas. The page is reached through viser
-client internals (``window.__viserMutable``, the react-three-fiber store of its scene, the camera controls); ``PROBE``
-checks their shape, and a mismatch names the viser version.
+One headless Chromium runs viser's own client, steps it frame by frame and encodes in
+the page. The page opens at a fixed pixel ratio, with its canvas pinned to the output
+size and the client's render loop stopped. Per frame, Python pushes the step
+(`Viewer.show`) and a marker through viser's websocket. One call into the page waits
+for the marker, applies the messages, renders once and hands the canvas to the
+browser's video encoder (WebCodecs), so no image is read back per frame. The encoded
+chunks stream to Python, which writes the WebM itself and hands it to `ffmpeg` for an
+MP4. A `.png` is one still of the same canvas.
 
-Chromium is ``$BETTER_ROBOT_CHROME``, else ``chromium``, ``google-chrome`` or ``chrome-headless-shell`` on ``PATH``,
-driven over the DevTools protocol on a pipe. A machine without ``libasound.so.2`` (common on servers) makes Chromium
-exit at start: put a copy of the library on ``LD_LIBRARY_PATH``. ``gpu=None`` renders on the CPU (SwiftShader, which
-ships with Chromium); ``gpu=<index>`` renders on that NVIDIA GPU (the ``nvidia-smi`` index) through ANGLE on Vulkan,
-moved to the front of Vulkan's device list by Mesa's device-select layer (``DRI_PRIME``).
+The page is reached through viser client internals (`window.__viserMutable`, the
+react-three-fiber store of its scene, the camera controls). `PROBE` checks their
+shape, and a mismatch names the viser version.
+
+Chromium is `$BETTER_ROBOT_CHROME`, else `chromium`, `google-chrome` or
+`chrome-headless-shell` on `PATH`, driven over the DevTools protocol on a pipe. A
+machine without `libasound.so.2` (common on servers) makes Chromium exit at start: put
+a copy of the library on `LD_LIBRARY_PATH`. `gpu=None` renders on the CPU
+(SwiftShader, which ships with Chromium). `gpu=<index>` renders on that NVIDIA GPU (the
+`nvidia-smi` index) through ANGLE on Vulkan, moved to the front of Vulkan's device list
+by Mesa's device-select layer (`DRI_PRIME`).
 """
 
 from __future__ import annotations
@@ -42,14 +49,16 @@ if TYPE_CHECKING:
     from .viewer import Viewer
 
 _CHROME_NAMES = ("chromium", "google-chrome", "chrome-headless-shell")
-_MARKER = "/__record_marker"  # a hidden node whose position tells the page that a frame's messages have arrived
-_CODECS = {
-    "vp09.00.51.08": "V_VP9",
-    "vp8": "V_VP8",
-}  # WebCodecs codec -> WebM codec id, in order of preference
-_H264 = "avc1.640034"  # High profile, level 5.2: up to 3840 x 2160 at 60 fps; an .mp4 takes its stream as it is
+# A hidden node whose position tells the page that a frame's messages have arrived.
+_MARKER = "/__record_marker"
+# WebCodecs codec -> WebM codec id, in order of preference.
+_CODECS = {"vp09.00.51.08": "V_VP9", "vp8": "V_VP8"}
+# High profile, level 5.2: up to 3840 x 2160 at 60 fps. An .mp4 takes its stream as it
+# is.
+_H264 = "avc1.640034"
 
-# The client internals the recorder drives; the guarded test runs this probe against the pinned viser.
+# The client internals the recorder drives. The guarded test runs this probe against
+# the pinned viser.
 PROBE = r"""
 (() => {
   const m = window.__viserMutable;
@@ -68,7 +77,8 @@ PROBE = r"""
 })()
 """
 
-# The recorder installed in the page as window.__brRecorder; Python awaits its methods with Runtime.evaluate.
+# The recorder installed in the page as window.__brRecorder. Python awaits its methods
+# with Runtime.evaluate.
 _RECORDER = r"""
 (() => {
   const m = window.__viserMutable, root = m.scene.__r3f.root, state = root.getState(), canvas = m.canvas;  // state's functions are stable
@@ -184,11 +194,21 @@ def _record(
     fps: float,
     bitrate: float,
 ) -> Path:
-    """Record ``steps`` of ``viewer`` into ``path`` with the arguments ``Viewer.record`` checked; returns ``path``."""
+    """Record `steps` of `viewer` into `path` and return `path`.
+
+    The arguments are the ones `Viewer.record` checked.
+
+    Raises:
+        OptionalDependencyError: No ffmpeg for an .mp4, or an ffmpeg that fails. The
+            encoded video is then kept beside `path`.
+    """
     suffix = path.suffix.lower()
     ffmpeg = _ffmpeg(required=True) if suffix == ".mp4" else None
     codecs = [] if suffix == ".png" else [_H264, *_CODECS] if ffmpeg else list(_CODECS)
-    shown, playing = viewer.timeline.step, viewer.timeline.playing
+
+    # Record with playback paused, then show the step that was shown and play on.
+    shown = viewer.timeline.step
+    playing = viewer.timeline.playing
     viewer.timeline.pause()
     try:
         with viewer.lock, _Page(viewer, size, camera, fov, gpu) as page:
@@ -197,14 +217,18 @@ def _record(
         viewer.show(shown)
         if playing:
             viewer.timeline.play()
+
     if ffmpeg is None:
         path.write_bytes(data)
         return path
-    if (
-        codec == _H264
-    ):  # only the container changes; -r stamps the frames, the stream's own timing is the encoder's
+
+    # H.264 changes only its container: -r stamps the frames, and the stream's own
+    # timing is the encoder's.
+    if codec == _H264:
         convert = ["-f", "h264", "-r", f"{fps:g}", "-i", "pipe:0", "-c", "copy"]
-    else:  # a browser without an H.264 encoder: transcode its WebM, which takes longer than the rendering
+    else:
+        # A browser without an H.264 encoder: transcode its WebM, which takes longer
+        # than the rendering.
         convert = [
             "-f",
             "webm",
@@ -219,6 +243,7 @@ def _record(
             "-pix_fmt",
             "yuv420p",
         ]
+
     command = [
         ffmpeg,
         "-y",
@@ -229,50 +254,78 @@ def _record(
         "+faststart",
         str(path),
     ]
+
     run = subprocess.run(command, input=data, capture_output=True, check=False)
-    if run.returncode != 0:  # the encoded video is the costly part: keep it
+    if run.returncode != 0:
+        # The encoded video is the costly part: keep it.
         kept = path.with_suffix(".h264" if codec == _H264 else ".webm")
         kept.write_bytes(data)
         reason = run.stderr.decode(errors="replace").strip()
         raise OptionalDependencyError(
-            f"an ffmpeg that writes {path.name} ({ffmpeg} exited with code {run.returncode}"
+            f"an ffmpeg that writes {path.name} "
+            f"({ffmpeg} exited with code {run.returncode}"
             f"{f': {reason}' if reason else ''})",
-            install=f"apt install ffmpeg, or point BETTER_ROBOT_FFMPEG at a working one; the video is kept in {kept}",
+            install=(
+                "apt install ffmpeg, or point BETTER_ROBOT_FFMPEG at a working one; "
+                f"the video is kept in {kept}"
+            ),
         )
     return path
 
 
 def _chrome() -> str:
-    """Path of a Chromium binary: ``$BETTER_ROBOT_CHROME``, else the first of ``_CHROME_NAMES`` on ``PATH``."""
+    """Return the path of a Chromium binary.
+
+    It is `$BETTER_ROBOT_CHROME`, else the first of `_CHROME_NAMES` on `PATH`.
+
+    Raises:
+        OptionalDependencyError: No Chromium.
+    """
     path = os.environ.get("BETTER_ROBOT_CHROME") or next(
         filter(None, map(shutil.which, _CHROME_NAMES)), None
     )
+
     if path is None:
         raise OptionalDependencyError(
             "Chromium (Viewer.record)",
-            install="npx playwright install chromium-headless-shell, then put chrome-headless-shell on PATH or point "
-            "BETTER_ROBOT_CHROME at it (chromium or google-chrome work too)",
+            install=(
+                "npx playwright install chromium-headless-shell, then put "
+                "chrome-headless-shell on PATH or point "
+                "BETTER_ROBOT_CHROME at it (chromium or google-chrome work too)"
+            ),
         )
     return path
 
 
 def _ffmpeg(*, required: bool) -> str | None:
-    """Path of ``ffmpeg`` (``$BETTER_ROBOT_FFMPEG``, else on ``PATH``); when it is missing, ``None`` or the error."""
+    """Return the path of `ffmpeg`, from `$BETTER_ROBOT_FFMPEG` or `PATH`.
+
+    A missing ffmpeg returns None, or raises when `required`.
+
+    Raises:
+        OptionalDependencyError: A missing ffmpeg that is `required`.
+    """
     path = os.environ.get("BETTER_ROBOT_FFMPEG") or shutil.which("ffmpeg")
+
     if path is None and required:
         raise OptionalDependencyError(
             "ffmpeg (Viewer.record to .mp4)",
-            install="apt install ffmpeg, or set BETTER_ROBOT_FFMPEG to its path; or record to .webm, which needs nothing",
+            install=(
+                "apt install ffmpeg, or set BETTER_ROBOT_FFMPEG to its path; "
+                "or record to .webm, which needs nothing"
+            ),
         )
     return path
 
 
 @final
 class _Page:
-    """A headless Chromium on the viewer's page: canvas pinned to ``size``, the recorder in.
+    """A headless Chromium on the viewer's page, its canvas pinned to `size`.
 
-    ``camera`` is ``(position, look_at)``, each ``(3,)``, or ``(S, 3)`` for a camera that moves with the ``S`` recorded
-    steps. A context manager: entering launches the browser and waits for viser's client, exiting kills it.
+    The recorder is installed in the page. `camera` is `(position, look_at)`, each
+    (3,), or (S, 3) for a camera that moves with the S recorded steps. The page is a
+    context manager: entering launches the browser and waits for viser's client, and
+    exiting kills it.
     """
 
     def __init__(
@@ -290,24 +343,30 @@ class _Page:
             fov,
             gpu,
         )
-        # A server bound to every interface is reached through loopback: 0.0.0.0 and :: are no destination on every
-        # system, and Chromium is closing them.
-        self.origin = viewer.url.replace("//0.0.0.0:", "//127.0.0.1:").replace(
-            "//[::]:", "//[::1]:"
-        )
+
+        # A server bound to every interface is reached through loopback: 0.0.0.0 and ::
+        # are no destination on every system, and Chromium is closing them.
+        url = viewer.url.replace("//0.0.0.0:", "//127.0.0.1:")
+        self.origin = url.replace("//[::]:", "//[::1]:")
+
         self._profile = tempfile.TemporaryDirectory(prefix="better_robot_record_")
         self._process: subprocess.Popen | None = None
-        self._pipes: tuple[int, int] | None = (
-            None  # (write to Chromium, read from Chromium)
-        )
+        # (write to Chromium, read from Chromium).
+        self._pipes: tuple[int, int] | None = None
         self._buffer = b""
         self._id = 0
         self._session = ""
-        self._failure = ""  # why the last eval with check off returned None: DevTools' refusal or a page error
+        # Why the last eval with check off returned None: DevTools' refusal or a page
+        # error.
+        self._failure = ""
         self._prime = ""  # DRI_PRIME of the requested GPU
 
     def __enter__(self) -> _Page:
-        """Launch Chromium on the page and prepare it; ``OptionalDependencyError`` or ``ArgumentError`` if it cannot."""
+        """Launch Chromium on the page and prepare it.
+
+        It raises `OptionalDependencyError` or `ArgumentError` when it cannot.
+        """
+        # The URL gives viser's client the first camera of the recording.
         width, height = self.size
         position, look_at = (
             ",".join(f"{value:.9g}" for value in vector.reshape(-1, 3)[0])
@@ -315,9 +374,12 @@ class _Page:
         )
         up = ",".join(f"{value:g}" for value in self.viewer.theme.up_vector)
         url = (
-            f"{self.origin}/?fixedDpr=1&initialCameraPosition={position}&initialCameraLookAt={look_at}"
+            f"{self.origin}/?fixedDpr=1&initialCameraPosition={position}"
+            f"&initialCameraLookAt={look_at}"
             f"&initialCameraUp={up}&initialCameraFov={self.fov:.9g}"
         )
+
+        # Render on the CPU (SwiftShader) or on the requested GPU (ANGLE on Vulkan).
         environment = dict(os.environ)
         if self.gpu is None:
             flags = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
@@ -329,6 +391,7 @@ class _Page:
                 "--ignore-gpu-blocklist",
                 "--enable-gpu",
             ]
+
         command = [
             _chrome(),
             "--headless",
@@ -336,7 +399,8 @@ class _Page:
             "--remote-debugging-pipe",
             f"--user-data-dir={self._profile.name}",
             f"--window-size={width},{height}",
-            f"--unsafely-treat-insecure-origin-as-secure={self.origin}",  # WebCodecs needs a secure origin
+            # WebCodecs needs a secure origin.
+            f"--unsafely-treat-insecure-origin-as-secure={self.origin}",
             "--hide-scrollbars",
             "--mute-audio",
             "--disable-background-timer-throttling",
@@ -345,9 +409,11 @@ class _Page:
             *flags,
             url,
         ]
+
+        # Chromium reads the protocol on fd 3 and writes it on fd 4. The pipes arrive as
+        # stdin and stdout, and the shell moves them there (it redirects single-digit
+        # descriptors only) before it becomes Chromium.
         to_chrome, from_chrome = os.pipe(), os.pipe()
-        # Chromium reads the protocol on fd 3 and writes it on fd 4: the pipes arrive as stdin and stdout, and the shell
-        # moves them there (it redirects single-digit descriptors only) before it becomes Chromium.
         self._process = subprocess.Popen(
             [
                 "/bin/sh",
@@ -360,11 +426,13 @@ class _Page:
             stdout=from_chrome[1],
             stderr=subprocess.DEVNULL,
             env=environment,
-            start_new_session=True,  # a group of its own, which __exit__ kills whole
+            # A group of its own, which __exit__ kills whole.
+            start_new_session=True,
         )
         os.close(to_chrome[0])
         os.close(from_chrome[1])
         self._pipes = (to_chrome[1], from_chrome[0])
+
         try:
             self._open()
         except BaseException:
@@ -373,25 +441,40 @@ class _Page:
         return self
 
     def __exit__(self, *exc: object) -> None:
-        """Kill the browser and its helpers, which outlive it by a moment and write into the profile, then remove it."""
-        if (
-            self._process is not None
-        ):  # also when the main process has exited: its helpers may not have
-            with contextlib.suppress(
-                ProcessLookupError
-            ):  # no process of the group is left
+        """Kill the browser and its helpers, then remove the profile.
+
+        The helpers outlive the browser by a moment and write into the profile.
+        """
+        # Also when the main process has exited: its helpers may not have.
+        if self._process is not None:
+            # ProcessLookupError: no process of the group is left.
+            with contextlib.suppress(ProcessLookupError):
                 os.killpg(self._process.pid, signal.SIGKILL)
             self._process.wait()
+
         if self._pipes is not None:
             for fd in self._pipes:
                 os.close(fd)
             self._pipes = None
+
         self._profile.cleanup()
 
     def _open(self) -> None:
-        """Attach to the page, wait for viser's client and check its internals, install the recorder, pin the canvas."""
+        """Attach to the page and make it ready to record.
+
+        It waits for viser's client and checks its internals, installs the recorder and
+        pins the canvas.
+
+        Raises:
+            OptionalDependencyError: A Chromium that opens no page, or a viser without
+                the client internals the recorder drives.
+            ArgumentError: A page that cannot be loaded or evaluated, a `gpu` that is
+                not reachable, or a `size` above the renderer's limit.
+        """
         deadline = time.monotonic() + 60.0
-        # Chrome, unlike its headless shell, may list no target on the first answer and its page a moment later.
+
+        # Chrome, unlike its headless shell, may list no target on the first answer and
+        # its page a moment later.
         while not (
             pages := [
                 t
@@ -401,14 +484,21 @@ class _Page:
         ):
             if time.monotonic() > deadline:
                 raise OptionalDependencyError(
-                    "a headless Chromium that opens a page (this one listed no page for 60 s)",
-                    install="npx playwright install chromium-headless-shell, then point BETTER_ROBOT_CHROME at it",
+                    "a headless Chromium that opens a page "
+                    "(this one listed no page for 60 s)",
+                    install=(
+                        "npx playwright install chromium-headless-shell, "
+                        "then point BETTER_ROBOT_CHROME at it"
+                    ),
                 )
             time.sleep(0.05)
-        self._session = self._send(
+        attached = self._send(
             "Target.attachToTarget", targetId=pages[0]["targetId"], flatten=True
-        )["sessionId"]
-        # A full Chrome's window also holds its toolbar, so the page gets the output size itself, not the window's rest.
+        )
+        self._session = attached["sessionId"]
+
+        # A full Chrome's window also holds its toolbar, so the page gets the output
+        # size itself, not the window's rest.
         width, height = self.size
         self._send(
             "Emulation.setDeviceMetricsOverride",
@@ -418,38 +508,50 @@ class _Page:
             mobile=False,
             session=self._session,
         )
+
+        # Wait for viser's client and check the internals the recorder drives.
         while (missing := self.eval(PROBE, check=False)) != []:
-            if missing == [
-                "window.__viserMutable"
-            ]:  # no viser client: the page may not have loaded at all
+            # No viser client: the page may not have loaded at all.
+            if missing == ["window.__viserMutable"]:
                 shown = self.eval("location.href", check=False)
                 if (
                     str(shown).startswith("chrome-error:")
                     or time.monotonic() > deadline
                 ):
                     raise ArgumentError(
-                        f"Chromium could not load the viewer's page from {self.origin} (it shows {shown!r}); the "
+                        "Chromium could not load the viewer's page "
+                        f"from {self.origin} (it shows {shown!r}); the "
                         "server must be reachable at that address from this host"
                     )
+
             if time.monotonic() > deadline:
-                if (
-                    missing is None
-                ):  # the page never answered: say what DevTools did, not the viser version
+                # The page never answered: say what DevTools did, not the viser version.
+                if missing is None:
                     raise ArgumentError(
-                        f"the viewer's page could not be evaluated for 60 s: {self._failure}"
+                        "the viewer's page could not be evaluated for 60 s: "
+                        f"{self._failure}"
                     )
                 raise OptionalDependencyError(
-                    f"viser {version('viser')} with the client internals Viewer.record drives (missing: {missing})",
-                    install="uv sync --extra viewer, which installs the viser version the lock pins",
+                    f"viser {version('viser')} with the client internals "
+                    f"Viewer.record drives (missing: {missing})",
+                    install=(
+                        "uv sync --extra viewer, "
+                        "which installs the viser version the lock pins"
+                    ),
                 )
             time.sleep(0.05)
+
+        # Install the recorder and pin the canvas to the output size.
         self.eval(_RECORDER)
         width, height, limit, renderer = self.call("pin", *self.size)
         if self.gpu is not None and "NVIDIA" not in renderer:
             raise ArgumentError(
-                f"gpu={self.gpu} is not reachable: Chromium renders on {renderer!r}; pass gpu=None"
+                f"gpu={self.gpu} is not reachable: Chromium renders on {renderer!r}; "
+                "pass gpu=None"
             )
-        # NVIDIA's Vulkan driver keeps a few MiB on the first GPU of any Vulkan program; the rendering GPU must be listed.
+
+        # NVIDIA's Vulkan driver keeps a few MiB on the first GPU of any Vulkan program.
+        # The rendering GPU must be listed.
         held = (
             _gpus_of(self._process.pid)
             if self.gpu is not None and self._process is not None
@@ -457,24 +559,39 @@ class _Page:
         )
         if held and self._prime not in held:
             raise ArgumentError(
-                f"gpu={self.gpu} is not reachable: Chromium holds {sorted(held)} instead; pass gpu=None"
+                f"gpu={self.gpu} is not reachable: Chromium holds {sorted(held)} "
+                "instead; pass gpu=None"
             )
         if (width, height) != self.size:
             raise ArgumentError(
-                f"size {self.size} is above this renderer's limit of {limit} pixels ({renderer})"
+                f"size {self.size} is above this renderer's limit of {limit} pixels "
+                f"({renderer})"
             )
 
     def record(
         self, steps: Sequence[int], *, codecs: Sequence[str], fps: float, bitrate: float
     ) -> tuple[bytes, str]:
-        """``(data, codec)``: a video of ``steps`` at ``fps`` and ``bitrate`` bits per second in the first of ``codecs``
-        the browser encodes (H.264 as its raw stream, VP9 or VP8 as a WebM), or with no ``codecs`` a PNG of
-        ``steps[0]`` (codec ``"png"``)."""
+        """Record a video of `steps`, or a PNG of `steps[0]`.
+
+        The video is at `fps` and `bitrate` bits per second, in the first of `codecs`
+        the browser encodes: H.264 as its raw stream, VP9 or VP8 as a WebM. With no
+        `codecs` it is a PNG of `steps[0]`, with codec "png".
+
+        Returns:
+            `(data, codec)`.
+
+        Raises:
+            ArgumentError: A browser that encodes none of `codecs` at this size.
+        """
         server, (position, look_at) = self.viewer.server, self.camera
         marker = server.scene.add_frame(_MARKER, show_axes=False, visible=False)
 
         def push(index: int, marker_id: int) -> list | None:
-            """Send ``steps[index]``, then the marker at ``marker_id`` (never 0, where it starts); the frame's camera."""
+            """Send a step and the marker, and return the frame's camera.
+
+            It sends `steps[index]`, then the marker at `marker_id`, which is never 0,
+            where the marker starts. The camera is None for a camera that does not move.
+            """
             with server.atomic():
                 self.viewer.show(steps[index])
                 marker.position = (float(marker_id), 0.0, 0.0)
@@ -489,36 +606,48 @@ class _Page:
             self.call("settle", -1, push(0, -1))
             if not codecs:
                 return base64.b64decode(self.call("png")), "png"
+
             width, height = self.size
             codec = self.call("start", list(codecs), width, height, round(bitrate), fps)
             if codec is None:
                 raise ArgumentError(
-                    f"this browser encodes none of {list(codecs)} at {width}x{height}; record smaller"
+                    f"this browser encodes none of {list(codecs)} at {width}x{height}; "
+                    "record smaller"
                 )
+
             chunks = []
             for index in range(len(steps)):
                 chunks += self.call("frame", index, push(index, index + 1))
             chunks += self.call("finish")
         finally:
             marker.remove()
+
         chunks = [
             (int(time), bool(key), base64.b64decode(data)) for time, key, data in chunks
         ]
         if codec == _H264:
             return b"".join(data for _, _, data in chunks), codec
-        return _webm(
-            chunks, codec=_CODECS[codec], width=width, height=height, fps=fps
-        ), codec
+        video = _webm(chunks, codec=_CODECS[codec], width=width, height=height, fps=fps)
+        return video, codec
 
     def call(self, method: str, *args: Any) -> Any:
-        """Await ``window.__brRecorder.<method>(*args)`` in the page and return its JSON value."""
+        """Await a method of the recorder in the page and return its JSON value.
+
+        The call is `window.__brRecorder.<method>(*args)`.
+        """
         return self.eval(
             f"window.__brRecorder.{method}({', '.join(map(json.dumps, args))})"
         )
 
     def eval(self, expression: str, *, check: bool = True) -> Any:
-        """Await ``expression`` in the page and return its JSON value; a page error raises, or returns ``None`` when
-        ``check`` is off, as does a page between two documents, where DevTools finds no context to evaluate in."""
+        """Await `expression` in the page and return its JSON value.
+
+        A page error raises, or returns None when `check` is off. So does a page between
+        two documents, where DevTools finds no context to evaluate in.
+
+        Raises:
+            ArgumentError: A page error or a DevTools refusal, when `check` is on.
+        """
         try:
             result = self._send(
                 "Runtime.evaluate",
@@ -527,42 +656,60 @@ class _Page:
                 returnByValue=True,
                 session=self._session,
             )
-        except (
-            ArgumentError
-        ) as error:  # DevTools' refusal while the page navigates: the wait polls again
+        except ArgumentError as error:
+            # DevTools' refusal while the page navigates: the wait polls again.
             if check:
                 raise
             self._failure = str(error)
             return None
+
         if "exceptionDetails" in result:
             details = result["exceptionDetails"]
-            failure = f"the recording page failed: {details.get('exception', details).get('description')}"
+            description = details.get("exception", details).get("description")
+            failure = f"the recording page failed: {description}"
             if check:
                 raise ArgumentError(failure)
             self._failure = failure
             return None
+
         return result["result"].get("value")
 
     def _send(self, method: str, *, session: str = "", **params: Any) -> dict:
-        """Send one DevTools command and return its result; events in between are skipped."""
+        """Send one DevTools command and return its result.
+
+        Events in between are skipped.
+
+        Raises:
+            OptionalDependencyError: A Chromium that exited.
+            ArgumentError: A command that DevTools refuses.
+        """
         assert self._pipes is not None and self._process is not None
         self._id += 1
         message = {"id": self._id, "method": method, "params": params} | (
             {"sessionId": session} if session else {}
         )
         data = json.dumps(message).encode() + b"\0"
-        while data:  # a pipe write over 4 KiB (the recorder's script) may stop part way when a signal arrives
+        # A pipe write over 4 KiB (the recorder's script) may stop part way when a
+        # signal arrives.
+        while data:
             data = data[os.write(self._pipes[0], data) :]
+
+        # Read until the reply to this command, skipping events.
         while True:
             while b"\0" not in self._buffer:
                 data = os.read(self._pipes[1], 1 << 20)
                 if not data:
                     raise OptionalDependencyError(
-                        f"a headless Chromium that starts (it exited with code {self._process.wait()})",
-                        install="put libasound.so.2 on LD_LIBRARY_PATH (see better_robot.viewer.record), or point "
-                        "BETTER_ROBOT_CHROME at a Chromium that starts headless",
+                        "a headless Chromium that starts "
+                        f"(it exited with code {self._process.wait()})",
+                        install=(
+                            "put libasound.so.2 on LD_LIBRARY_PATH "
+                            "(see better_robot.viewer.record), or point "
+                            "BETTER_ROBOT_CHROME at a Chromium that starts headless"
+                        ),
                     )
                 self._buffer += data
+
             raw, _, self._buffer = self._buffer.partition(b"\0")
             reply = json.loads(raw)
             if reply.get("id") == self._id:
@@ -572,18 +719,29 @@ class _Page:
 
 
 def _dri_prime(gpu: int) -> str:
-    """``DRI_PRIME`` value that puts GPU ``gpu`` (``nvidia-smi`` index) first in Vulkan's device list."""
+    """Return the `DRI_PRIME` that puts a GPU first in Vulkan's device list.
+
+    Args:
+        gpu: The GPU's `nvidia-smi` index.
+
+    Raises:
+        ArgumentError: A GPU that is not reachable: no device-select layer, no
+            `nvidia-smi`, or an index that `nvidia-smi` rejects.
+    """
     layers = glob("/usr/share/vulkan/implicit_layer.d/*device_select*.json")
     if not layers + glob("/etc/vulkan/implicit_layer.d/*device_select*.json"):
         raise ArgumentError(
-            f"gpu={gpu} is not reachable: Mesa's Vulkan device-select layer is missing (mesa-vulkan-drivers); "
+            f"gpu={gpu} is not reachable: Mesa's Vulkan device-select layer is "
+            "missing (mesa-vulkan-drivers); "
             "pass gpu=None"
         )
+
     nvidia_smi = shutil.which("nvidia-smi")
     if nvidia_smi is None:
         raise ArgumentError(
             f"gpu={gpu} is not reachable: nvidia-smi is not on PATH; pass gpu=None"
         )
+
     query = [
         nvidia_smi,
         "--query-gpu=pci.bus_id",
@@ -591,44 +749,55 @@ def _dri_prime(gpu: int) -> str:
         "-i",
         str(gpu),
     ]
+
     run = subprocess.run(query, capture_output=True, text=True, check=False)
     if run.returncode != 0:
         raise ArgumentError(
-            f"gpu={gpu} is not reachable: {run.stdout.strip() or run.stderr.strip()}; pass gpu=None"
+            f"gpu={gpu} is not reachable: "
+            f"{run.stdout.strip() or run.stderr.strip()}; pass gpu=None"
         )
     return _prime(run.stdout.strip())
 
 
 def _prime(bus: str) -> str:
-    """``DRI_PRIME``'s spelling of the PCI bus ``bus`` as ``nvidia-smi`` prints it (``00000000:A5:00.0``)."""
+    """Return `DRI_PRIME`'s spelling of a PCI bus as `nvidia-smi` prints it.
+
+    Args:
+        bus: A PCI bus such as `00000000:A5:00.0`.
+    """
     domain, number, device_function = bus.lower().split(":")
     return f"pci-{int(domain, 16):04x}_{number}_{device_function.replace('.', '_')}"
 
 
 def _gpus_of(browser: int) -> set[str]:
-    """GPUs (as ``DRI_PRIME`` spells them) on which ``nvidia-smi`` lists a descendant of process ``browser``; empty
-    when it lists none of them (as inside a container)."""
+    """Return the GPUs on which `nvidia-smi` lists a descendant of `browser`.
+
+    The GPUs are spelled as `DRI_PRIME` spells them. The set is empty when `nvidia-smi`
+    lists none of them, as inside a container.
+
+    Args:
+        browser: Process id of the browser.
+    """
     listing = subprocess.run(
         ["nvidia-smi", "-q", "-d", "PIDS"], capture_output=True, text=True, check=False
     ).stdout
-    found, bus = set(), ""
+
+    found = set()
+    bus = ""
     for line in listing.splitlines():
         if line.startswith("GPU "):
             bus = line.split()[1]
         elif match := re.search(r"Process ID\s+:\s+(\d+)", line):
             pid = int(match.group(1))
-            while (
-                pid > 1 and pid != browser
-            ):  # up the parents: Chromium's GPU process is a grandchild
+            # Up the parents: Chromium's GPU process is a grandchild. The parent's pid
+            # is the second field after the command's closing parenthesis.
+            while pid > 1 and pid != browser:
                 try:
-                    pid = int(
-                        Path(f"/proc/{pid}/stat")
-                        .read_text()
-                        .rsplit(")", 1)[1]
-                        .split()[1]
-                    )
+                    stat = Path(f"/proc/{pid}/stat").read_text()
+                    pid = int(stat.rsplit(")", 1)[1].split()[1])
                 except OSError:
                     break
+
             if pid == browser:
                 found.add(_prime(bus))
     return found
@@ -642,11 +811,18 @@ def _webm(
     height: int,
     fps: float,
 ) -> bytes:
-    """A WebM file of one video track (``codec`` ``V_VP9`` or ``V_VP8``) from ``chunks`` ``[(time_us, key, bytes)]``."""
+    """Return a WebM file of one video track.
 
-    def element(
-        element_id: int, payload: bytes
-    ) -> bytes:  # EBML: id, 8-byte size, payload
+    Args:
+        chunks: The encoded chunks, each `(time_us, key, bytes)`.
+        codec: `V_VP9` or `V_VP8`.
+        width: Width of a frame in pixels.
+        height: Height of a frame in pixels.
+        fps: Frames per second.
+    """
+
+    def element(element_id: int, payload: bytes) -> bytes:
+        """Return an EBML element: id, 8-byte size, payload."""
         size = (len(payload) | 1 << 56).to_bytes(8, "big")
         return (
             element_id.to_bytes((element_id.bit_length() + 7) // 8, "big")
@@ -655,11 +831,13 @@ def _webm(
         )
 
     def uint(element_id: int, value: int) -> bytes:
+        """Return an EBML element that holds an unsigned integer."""
         return element(
             element_id, value.to_bytes(max(1, (value.bit_length() + 7) // 8), "big")
         )
 
-    header = element(  # EBML version 1, ids up to 4 bytes, sizes up to 8, doctype webm version 4 (read 2)
+    # EBML version 1, ids up to 4 bytes, sizes up to 8, doctype webm version 4 (read 2).
+    header = element(
         0x1A45DFA3,
         uint(0x4286, 1)
         + uint(0x42F7, 1)
@@ -669,28 +847,36 @@ def _webm(
         + uint(0x4287, 4)
         + uint(0x4285, 2),
     )
-    info = element(  # times in milliseconds, muxing and writing application, duration
+
+    # Times in milliseconds, muxing and writing application, duration.
+    info = element(
         0x1549A966,
         uint(0x2AD7B1, 1_000_000)
         + element(0x4D80, b"better_robot")
         + element(0x5741, b"better_robot")
         + element(0x4489, struct.pack(">d", chunks[-1][0] / 1000.0 + 1000.0 / fps)),
     )
+
+    # The track: number 1, uid 1, type video, codec, frame duration in ns, and size.
     track = (
         uint(0xD7, 1) + uint(0x73C5, 1) + uint(0x83, 1) + element(0x86, codec.encode())
     )
     track += uint(0x23E383, round(1e9 / fps)) + element(
         0xE0, uint(0xB0, width) + uint(0xBA, height)
     )
-    clusters, start, blocks = [], 0, b""
+
+    # A new cluster at each key frame and after 30 s: a block's time is 16 bits after
+    # its cluster's.
+    clusters = []
+    start = 0
+    blocks = b""
     for time_us, key, data in chunks:
         ms = round(time_us / 1000.0)
-        if (
-            not blocks or key or ms - start > 30000
-        ):  # a block's time is 16 bits after its cluster's
+        if not blocks or key or ms - start > 30000:
             if blocks:
                 clusters.append(element(0x1F43B675, uint(0xE7, start) + blocks))
-            start, blocks = ms, b""
+            start = ms
+            blocks = b""
         blocks += element(
             0xA3,
             b"\x81"
@@ -699,6 +885,8 @@ def _webm(
             + data,
         )
     clusters.append(element(0x1F43B675, uint(0xE7, start) + blocks))
+
+    # The segment: info, tracks and clusters.
     return header + element(
         0x18538067,
         info + element(0x1654AE6B, element(0xAE, track)) + b"".join(clusters),

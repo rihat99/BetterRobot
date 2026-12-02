@@ -1,4 +1,4 @@
-"""``PlotPanel``: time series in the sidebar with a marker at the current step."""
+"""The `PlotPanel`: time series in the sidebar, marked at the current step."""
 
 from __future__ import annotations
 
@@ -28,10 +28,20 @@ _PALETTE = (
 
 @final
 class PlotPanel(Layer):
-    """Series ``(T, K)`` against time ``t = step / fps`` (uPlot); a dot per series marks the step.
+    """Time series in the sidebar, drawn by uPlot against time t = step / fps.
 
-    Lives in the GUI, not the 3D scene: ``build`` does nothing and ``build_gui`` creates the chart, which holds
-    ``series`` as it was then; a push moves only the marker.
+    A dot per series marks the step. The panel lives in the GUI, not the 3D scene:
+    `build` does nothing, and `build_gui` creates the chart, which holds `series` as it
+    was then. A push moves only the marker.
+
+    Args:
+        name: Name of the layer, and the start of the default labels.
+        series: (T, K) values of K series.
+        labels: One label per series. None labels series k as "<name> k".
+        fps: Steps per second, for the time axis.
+
+    Raises:
+        ShapeError: Labels that do not match the series.
     """
 
     def __init__(
@@ -46,8 +56,10 @@ class PlotPanel(Layer):
         super().__init__(name, self.series.shape[0])
         if labels is not None and len(labels) != self.series.shape[1]:
             raise ShapeError(
-                f"labels must have one entry per series ({self.series.shape[1]}), got {len(labels)}"
+                f"labels must have one entry per series ({self.series.shape[1]}), "
+                f"got {len(labels)}"
             )
+
         self.labels = labels or [f"{name} {k}" for k in range(self.series.shape[1])]
         self.time = np.arange(self.series.shape[0], dtype=np.float64) / fps
         self._plot: Any = None
@@ -58,6 +70,7 @@ class PlotPanel(Layer):
 
     @override
     def build_gui(self, sidebar: Sidebar) -> None:
+        # The time axis, then one float64 column per series.
         data = (
             self.time,
             *(
@@ -65,11 +78,13 @@ class PlotPanel(Layer):
                 for k in range(self.series.shape[1])
             ),
         )
+
         with sidebar.section("Plots"):
             plot = sidebar.gui.add_uplot(
-                # seconds on the x axis, not a date: uPlot reads x as a Unix time unless told otherwise
                 data,
                 self._series_config(0),
+                # Seconds on the x axis, not a date: uPlot reads x as a Unix time unless
+                # told otherwise.
                 scales={"x": {"time": False}},
                 aspect=1.6,
                 legend={"show": False},
@@ -81,7 +96,9 @@ class PlotPanel(Layer):
         self._plot.series = self._series_config(step)
 
     def _series_config(self, step: int) -> tuple[dict[str, Any], ...]:
+        """Return uPlot's options for the time axis and the series at `step`."""
         marker = {"show": True, "size": 8, "filter": (step,)}
+
         return (
             {"label": "t"},
             *(
