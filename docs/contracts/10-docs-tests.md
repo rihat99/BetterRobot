@@ -6,28 +6,58 @@ snippet in the docs is a test. Tests exist to pin contracts and parity, not to c
 ## C-DOC-1 Every public object has a docstring that names its tensor shapes (MUST)
 
 Every public object, a name in a package `__all__` and each method and property of a public class, has a
-docstring. It names the shape of each tensor parameter next to the parameter, `q: (B..., nq)`, the shape of a
-tensor result and that of each tensor field of a public dataclass, so the shape is greppable. Numpy `Parameters` /
-`Returns` sections are one way to write that, not a
-requirement. Private helpers need a docstring only when the maths is not obvious. A docstring cites a name in plain
-backticks or as an mkdocstrings cross-reference (`[Model][better_robot.Model]`), never with a Sphinx role, which
-MkDocs prints as literal text.
+docstring in the Google style. Its first line is one short sentence: a command for a function ("Compute",
+"Return"), a noun phrase for a class, a property or a field. Prose after it says what the caller must know. Then
+`Args` lists each tensor parameter with its shape first, `q: (B..., nq) configuration.`, `Returns` gives the shape of
+a tensor result, and `Raises` names each error class with its cause. A parameter whose name and type say all
+there is to say gets no line, and a function of one tensor may keep its shape in the first sentence. A public
+dataclass lists its fields under `Attributes`, each tensor field with its shape first, and not in `#:` comments
+beside the fields. Every shape is then greppable. Private helpers need a docstring only when the maths is not
+obvious.
+
+Docstrings and comments are plain sentences wrapped at 88 columns. A docstring cites a name in single backticks or
+as an mkdocstrings cross-reference (`[Model][better_robot.Model]`), never with a Sphinx role, which MkDocs prints as
+literal text. A comment sits above the paragraph of code it explains, and an end-of-line comment holds a few words,
+such as a shape or a unit.
 
 ```python { .no-run }
 # good
 def integrate(model: Model, q: Tensor, v: Tensor) -> Tensor:
-    """Step ``q: (B..., nq)`` along ``v: (B..., nv)`` on the configuration manifold; ``(B..., nq)``."""
+    """Step a configuration along a tangent on the configuration manifold.
+
+    Args:
+        q: (B..., nq) configuration.
+        v: (B..., nv) tangent step.
+
+    Returns:
+        (B..., nq) configuration after the step.
+    """
 # bad: no shape for q, v or the result
 def integrate(model: Model, q: Tensor, v: Tensor) -> Tensor:
     """Advance a configuration by a tangent step."""
+
+# good
+@dataclass(frozen=True)
+class KinematicState:
+    """World placements of every joint at one configuration batch.
+
+    Attributes:
+        q: (B..., nq) configuration the state was computed at.
+        joint_transforms: (B..., njoints, 3, 4) world `[R | p]` of every joint.
+    """
+
+    q: Tensor
+    joint_transforms: Tensor
+# bad: the shapes sit in trailing comments
+    q: Tensor  #: ``(B..., nq)`` configuration the state was computed at.
 ```
 
 `C-DOC-4` ("No Sphinx roles in docstrings") is retired and its ID is not reused: the owner retired it on 2 December
-2026, and its rule, plain backticks or an mkdocstrings cross-reference and never a Sphinx role, is the last sentence of
-this rule's first paragraph, which review checks.
+2026, and its rule, plain backticks or an mkdocstrings cross-reference and never a Sphinx role, is part of the second
+paragraph of this rule, which review checks.
 
 Enforcement: `tests/contract/test_ruff_ratchets.py` (ruff's `D1` rules on `src/`: every public name has a
-docstring); `[review]` (the shapes and the citations in it).
+docstring); `[review]` (the shapes, the form and the citations in it).
 
 ## C-DOC-2 Every documentation snippet executes (MUST)
 
