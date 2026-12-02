@@ -1,7 +1,11 @@
-"""Every example runs to completion on CPU without a browser: the viewer examples and example 07 with ``--check``
-build their scene on the stand-in server (``better_robot.testing.FakeServer``; example 07's ``--check`` runs the
-model and kinematics its ``--no-viewer`` runs, then the scene). The avoidance demos that take ``--robot`` also run their scripted path on the
-G1, and each avoidance demo's ``rows`` readout keeps its bound while its ``off`` readout breaks it."""
+"""Every example runs to completion on CPU without a browser.
+
+The viewer examples and example 07 with `--check` build their scene on the stand-in
+server (`better_robot.testing.FakeServer`). Example 07's `--check` runs the model and
+kinematics its `--no-viewer` runs, then the scene. The avoidance demos that take
+`--robot` also run their scripted path on the G1. Each avoidance demo's `rows` readout
+keeps its bound while its `off` readout breaks it.
+"""
 
 from __future__ import annotations
 
@@ -37,7 +41,10 @@ _RUNS = [
         )
     ),
 ]
-_BOUNDS = {  # avoidance demo: its readout's bound, +1 if the rows keep it at or above (-1: below), metres per unit
+
+# Each avoidance demo to its readout's bound, +1 if the rows keep the readout at or
+# above the bound (-1: below), and metres per unit of the readout.
+_BOUNDS = {
     "05_avoid_joint_limits.py": (0.0, -1, 1.0),  # rad past the limit
     "06_avoid_singularity.py": (0.03, 1, 1.0),  # manipulability
     "07_avoid_floor.py": (20.0, 1, 1e-3),  # mm above the floor
@@ -53,7 +60,9 @@ _BOUNDS = {  # avoidance demo: its readout's bound, +1 if the rows keep it at or
     ids=[" ".join([name, *flags]) for name, flags in _RUNS],
 )
 def test_example_runs_headless(example: str, arguments: list[str]) -> None:
+    """The example exits with 0, and only the rows readout keeps its bound."""
     environment = {**os.environ, "OMP_NUM_THREADS": "2", "CUDA_VISIBLE_DEVICES": ""}
+
     completed = subprocess.run(
         [sys.executable, str(_ROOT / example), *arguments],
         cwd=_ROOT,
@@ -64,11 +73,13 @@ def test_example_runs_headless(example: str, arguments: list[str]) -> None:
         timeout=300,
     )
     assert completed.returncode == 0, completed.stderr[-2000:]
+
+    # The rows readout keeps the bound within the tolerance, the off readout breaks it.
     if (name := Path(example).name) in _BOUNDS:
         bound, sense, unit = _BOUNDS[name]
-        tolerance = (
-            4e-4 if "g1" in arguments else 1e-4
-        ) / unit  # the guide's bounds: Panda 1e-4, G1 4e-4
+        # The guide's bounds: Panda 1e-4, G1 4e-4.
+        tolerance = (4e-4 if "g1" in arguments else 1e-4) / unit
+
         readouts = dict(
             re.findall(
                 r"^\w+ (rows|off) *:[^\d+-]*([-+]?\d+\.\d+)",

@@ -8,8 +8,17 @@ import torch
 def box_mesh(
     dtype: torch.dtype, device: torch.device | str = "cpu"
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """The closed, outward-wound box of size ``(2, 3, 4)`` centred at the origin: ``vertices (8, 3)`` in ``dtype`` and
-    ``faces (12, 3)`` int64, both on ``device``."""
+    """Build the closed, outward-wound box of size (2, 3, 4).
+
+    The box is centred at the origin.
+
+    Args:
+        dtype: The dtype of the vertices.
+        device: The device of both tensors.
+
+    Returns:
+        `vertices` (8, 3) in `dtype` and `faces` (12, 3) int64, both on `device`.
+    """
     vertices = torch.tensor(
         [
             [-1.0, -1.5, -2.0],

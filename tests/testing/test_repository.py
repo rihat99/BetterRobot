@@ -1,5 +1,7 @@
-"""``testing.repository`` on small git repositories written to ``tmp_path``: a clean one has no problem, and each
-planted break of a layout or agent-file rule is a line that names its path and its principle.
+"""`testing.repository` on small git repositories written to `tmp_path`.
+
+A clean repository has no problem. Each planted break of a layout or agent-file rule is
+a line that names its path and its principle.
 """
 
 from __future__ import annotations
@@ -10,7 +12,9 @@ from pathlib import Path
 from better_robot.testing import repository
 
 CLEAN = {
-    ".gitignore": ".claude/*\n!.claude/settings.json\n!.claude/rules/\n!.claude/skills/\n",
+    ".gitignore": (
+        ".claude/*\n!.claude/settings.json\n!.claude/rules/\n!.claude/skills/\n"
+    ),
     "./.claude/settings.json": "{}\n",
     "AGENTS.md": "Read CLAUDE.md.\n",
     "CLAUDE.md": "# Toy\n",
@@ -23,22 +27,28 @@ TOP_LEVEL = {".claude", ".gitignore", "AGENTS.md", "CLAUDE.md", "src", "tests"}
 
 
 def _repo(root: Path, files: dict[str, str]) -> Path:
+    """Write the files under `root`, track them with git and return `root`."""
     for name, text in files.items():
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
+
     subprocess.run(["git", "init", "-q"], cwd=root, check=True)
     subprocess.run(["git", "add", "."], cwd=root, check=True)
     return root
 
 
 def _paths(problems: list[str]) -> list[str]:
-    """The path each problem names, a nested one written from the root as the fixtures write it."""
+    """Return the path that each problem names, as the fixtures write it.
+
+    A nested path is written from the root, as in `./src/toy/io`.
+    """
     paths = [line.split(": ", 1)[0] for line in problems]
     return [f"./{path}" if "/" in path else path for path in paths]
 
 
 def test_a_clean_repository_has_no_problem(tmp_path: Path) -> None:
+    """A clean repository has no layout problem and no agent-file problem."""
     root = _repo(tmp_path, CLEAN)
     assert (
         repository.layout_problems(
@@ -50,6 +60,7 @@ def test_a_clean_repository_has_no_problem(tmp_path: Path) -> None:
 
 
 def test_each_layout_break_is_a_line(tmp_path: Path) -> None:
+    """Each layout break is one line, and an allowed break is not."""
     files = {
         **CLEAN,
         "notes.txt": "",
@@ -67,14 +78,17 @@ def test_each_layout_break_is_a_line(tmp_path: Path) -> None:
     )
 
     assert _paths(problems) == [
-        "AGENTS.txt", "big.bin", "link", "notes.txt", "CLAUDE.md", "./src/toy/io", "./tests/misc", "big.bin", "link",
-        "empty", "./empty/__pycache__",
+        "AGENTS.txt", "big.bin", "link", "notes.txt", "CLAUDE.md", "./src/toy/io",
+        "./tests/misc", "big.bin", "link", "empty", "./empty/__pycache__",
     ]  # fmt: skip
     assert [line[line.index("(principle") :] for line in problems] == [
         "(principle 9.1)"
     ] * 5 + ["(principle 9.2)"] * 2 + ["(principle 9.3)"] * 2 + ["(principle 9.6)"] * 2
+
+    # Allowing the planted paths leaves the other breaks. A symlink is never allowed.
+    planted_top_level = {"AGENTS.txt", "big.bin", "link", "notes.txt"}
     allowed = repository.layout_problems(
-        root, package="toy", top_level=(TOP_LEVEL | {"AGENTS.txt", "big.bin", "link", "notes.txt"}) - {"CLAUDE.md"},
+        root, package="toy", top_level=(TOP_LEVEL | planted_top_level) - {"CLAUDE.md"},
         suites={"contract", "misc"}, large_on_purpose={"big.bin"},
     )  # fmt: skip
     assert _paths(allowed) == [
@@ -82,10 +96,11 @@ def test_each_layout_break_is_a_line(tmp_path: Path) -> None:
         "link",
         "empty",
         "./empty/__pycache__",
-    ]  # a symlink is never allowed
+    ]
 
 
 def test_each_agent_file_break_is_a_line(tmp_path: Path) -> None:
+    """Each agent-file break is one line that names its path."""
     files = {
         **CLEAN,
         "CLAUDE.md": "line\n" * 201,
@@ -99,16 +114,16 @@ def test_each_agent_file_break_is_a_line(tmp_path: Path) -> None:
     (root / ".gitignore").write_text(".claude/*\n!.claude/skills/\n")
     (root / ".claude" / "rules").mkdir()
     (root / ".claude" / "rules" / "new.md").write_text("")
-    (root / ".cursorrules").write_text(
-        ""
-    )  # ignored or not, it steers the agent of whoever has it
+    # Ignored or not, it steers the agent of whoever has it.
+    (root / ".cursorrules").write_text("")
     (root / ".git" / "info" / "exclude").write_text(".cursorrules\n")
 
     problems = repository.agent_file_problems(root)
 
     assert _paths(problems) == [
-        "./.claude/skills/release/SKILL.md", "CLAUDE.md", "./src/toy/core/CLAUDE.md", "./src/toy/core/CLAUDE.md",
-        "AGENTS.md", "./.cursor/rules/style.mdc", ".cursorrules", "./docs/GEMINI.md", ".gitignore",
+        "./.claude/skills/release/SKILL.md", "CLAUDE.md", "./src/toy/core/CLAUDE.md",
+        "./src/toy/core/CLAUDE.md", "AGENTS.md", "./.cursor/rules/style.mdc",
+        ".cursorrules", "./docs/GEMINI.md", ".gitignore",
     ]  # fmt: skip
     assert (
         "NEVER" in problems[0]

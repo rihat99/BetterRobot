@@ -1,5 +1,9 @@
-"""Every joint kind, built in or written outside the package, enters ``ModelBuilder.add_joint`` and builds a model that
-runs FK; a kind that is not a ``JointModel`` instance fails at the call."""
+"""Every joint kind enters `ModelBuilder.add_joint` and builds a model.
+
+The model runs FK. This holds for a kind built in and for one written outside the
+package. A kind that is
+not a `JointModel` instance fails at the call.
+"""
 
 from __future__ import annotations
 
@@ -30,9 +34,11 @@ from better_robot.model.manifolds import EUCLIDEAN, JointManifold
 
 
 def _assert_fk_runs(model) -> None:
+    """Assert that FK gives finite poses and that the limits have their sizes."""
     state = forward_kinematics(model, model.q_neutral)
     assert state.joint_poses.shape == (model.njoints, 7)
     assert torch.isfinite(state.joint_poses).all()
+
     assert model.lower_position_limit.shape == (model.nq,)
     assert model.upper_position_limit.shape == (model.nq,)
     assert model.velocity_limit.shape == (model.nv,)
@@ -42,7 +48,10 @@ def _assert_fk_runs(model) -> None:
 @final
 @dataclass(frozen=True)
 class _Slider(JointModel):
-    """An out-of-tree kind: a translation along ``-z`` (a kind subclasses ``JointModel``)."""
+    """An out-of-tree kind: a translation along -z.
+
+    A kind subclasses `JointModel`.
+    """
 
     nq: ClassVar[int] = 1
     nv: ClassVar[int] = 1
@@ -50,16 +59,12 @@ class _Slider(JointModel):
     axis: ClassVar[None] = None
 
     def placement(self, q: torch.Tensor) -> torch.Tensor:
-        return se3.from_translation(
-            torch.cat((q.new_zeros(*q.shape[:-1], 2), -q), dim=-1)
-        )
+        translation = torch.cat((q.new_zeros(*q.shape[:-1], 2), -q), dim=-1)
+        return se3.from_translation(translation)
 
     def motion_subspace(self, q: torch.Tensor) -> torch.Tensor:
-        return (
-            q.new_tensor([0.0, 0.0, -1.0, 0.0, 0.0, 0.0])
-            .expand(*q.shape[:-1], 6)
-            .unsqueeze(-1)
-        )
+        subspace = q.new_tensor([0.0, 0.0, -1.0, 0.0, 0.0, 0.0])
+        return subspace.expand(*q.shape[:-1], 6).unsqueeze(-1)
 
     def neutral(self) -> torch.Tensor:
         return torch.zeros(1)
@@ -94,6 +99,7 @@ class _Slider(JointModel):
     ],
 )
 def test_joint_model_instances_round_trip_and_run_fk(factory: Callable[[], JointModel]):
+    """The model holds the kind instance itself, and FK runs on it."""
     joint_model = factory()
     builder = ModelBuilder(type(joint_model).__name__)
     base = builder.add_body("base")
@@ -107,13 +113,16 @@ def test_joint_model_instances_round_trip_and_run_fk(factory: Callable[[], Joint
 
 
 def test_add_joint_takes_a_kind_instance_only():
+    """A kind given as a string raises `ArgumentError` that names `JointModel`."""
     builder = ModelBuilder("string_kind")
-    base, tip = builder.add_body("base"), builder.add_body("tip")
+    base = builder.add_body("base")
+    tip = builder.add_body("tip")
     with pytest.raises(ArgumentError, match="JointModel"):
         builder.add_joint("joint", kind="revolute", parent=base, child=tip)
 
 
 def test_custom_kind_runs_through_fk():
+    """The out-of-tree slider moves its tip along -z by its coordinate."""
     builder = ModelBuilder("slider")
     base = builder.add_body("base")
     tip = builder.add_body("tip")

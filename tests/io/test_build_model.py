@@ -1,4 +1,4 @@
-"""Tests for ``build_model``: an IR becomes a frozen ``Model``."""
+"""Tests for `build_model`: an IR becomes a frozen `Model`."""
 
 from __future__ import annotations
 
@@ -38,6 +38,7 @@ _INF = math.inf
     "dtype", [torch.int64, torch.float16, torch.complex64, "float32"], ids=str
 )
 def test_a_dtype_other_than_float32_or_float64_is_refused(dtype):
+    """Any dtype but float32 or float64 raises `DtypeMismatchError`."""
     with pytest.raises(
         DtypeMismatchError,
         match="is not float32 or float64; pass torch.float32 or torch.float64",
@@ -46,6 +47,7 @@ def test_a_dtype_other_than_float32_or_float64_is_refused(dtype):
 
 
 def _limits(model) -> list[list[float]]:
+    """Return the lower, upper, velocity and effort limits as lists."""
     return [
         t.tolist()
         for t in (
@@ -88,11 +90,16 @@ def _limits(model) -> list[list[float]]:
 def test_a_synthetic_root_moves_unlimited_inside_its_manifold_bounds(
     root_joint, lower, upper
 ):
-    """A root no description wrote has no velocity or effort limit (zero would pin it); the arm keeps its own."""
+    """A synthetic root has no velocity or effort limit.
+
+    A root no description wrote has no velocity or effort limit, because zero would pin
+    it. The arm keeps its own limits.
+    """
     model = build_model(
         one_revolute_arm_ir(), root_joint=root_joint, dtype=torch.float64
     )
     nv = root_joint.nv
+
     assert _limits(model) == [
         lower + [-math.pi],
         upper + [math.pi],
@@ -102,6 +109,7 @@ def test_a_synthetic_root_moves_unlimited_inside_its_manifold_bounds(
 
 
 def test_a_root_joint_that_replaces_the_world_joint_keeps_only_its_placement():
+    """The root joint takes the world joint's placement but not its limits."""
     builder = ModelBuilder("mounted")
     builder.add_body("base")
     mount = torch.tensor([0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 1.0])
@@ -124,7 +132,10 @@ def test_a_root_joint_that_replaces_the_world_joint_keeps_only_its_placement():
 @final
 @dataclass(frozen=True)
 class _Ball(JointModel):
-    """An out-of-tree ball joint: a kind on the ROTATION manifold that ``io`` does not know."""
+    """An out-of-tree ball joint: a kind on the ROTATION manifold.
+
+    The package `io` does not know this kind.
+    """
 
     nq: ClassVar[int] = 4
     nv: ClassVar[int] = 3
@@ -151,7 +162,11 @@ class _Ball(JointModel):
     [pytest.param(JointSpherical(), id="built_in"), pytest.param(_Ball(), id="custom")],
 )
 def test_the_position_bounds_follow_the_joint_manifold(kind):
-    """A quaternion lies in [-1, 1] whatever the kind; the IR joint's angle bounds do not apply to it."""
+    """The position bounds of a quaternion joint are [-1, 1] whatever its kind.
+
+    A quaternion lies in [-1, 1] whatever the kind. The IR joint's angle bounds do not
+    apply to it.
+    """
     builder = ModelBuilder("ball")
     builder.add_body("base")
     builder.add_body("tip")
@@ -171,14 +186,14 @@ def test_the_position_bounds_follow_the_joint_manifold(kind):
 
 
 def _branching_tree_ir():
-    """Y-shape with two-level depth on each arm.
+    """Build a Y-shaped tree, two levels deep on each arm.
 
     Tree (joints declared left-branch first, both levels):
         root → left_j1 → left_j2
         root → right_j1 → right_j2
 
-    The joints are declared in a topological order (the left arm, then the right), which the
-    build keeps: joint 3 is ``left_j2``, not the breadth-first ``right_j1``.
+    The joints are declared in a topological order (the left arm, then the right), which
+    the build keeps: joint 3 is `left_j2`, not the breadth-first `right_j1`.
     """
     b = ModelBuilder("y_tree")
     b.add_body("root")
@@ -186,6 +201,7 @@ def _branching_tree_ir():
     b.add_body("left_link2")
     b.add_body("right_link1")
     b.add_body("right_link2")
+
     b.add_joint(
         "left_j1",
         kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
@@ -195,6 +211,7 @@ def _branching_tree_ir():
         lower=-1.0,
         upper=1.0,
     )
+
     b.add_joint(
         "left_j2",
         kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
@@ -204,6 +221,7 @@ def _branching_tree_ir():
         lower=-1.0,
         upper=1.0,
     )
+
     b.add_joint(
         "right_j1",
         kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
@@ -213,6 +231,7 @@ def _branching_tree_ir():
         lower=-1.0,
         upper=1.0,
     )
+
     b.add_joint(
         "right_j2",
         kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
@@ -226,9 +245,11 @@ def _branching_tree_ir():
 
 
 def test_idx_qs_follow_the_declared_order_on_a_branching_tree():
-    """``joint_names``/``idx_qs`` on a Y-shape keep the declared (topological) order:
-    ``(universe, root, left_j1, left_j2, right_j1, right_j2)``, not the breadth-first
-    ``(..., left_j1, right_j1, left_j2, right_j2)``.
+    """On a Y-shape, `joint_names` and `idx_qs` keep the declared order.
+
+    The declared (topological) order is
+    `(universe, root, left_j1, left_j2, right_j1, right_j2)`, not the breadth-first
+    `(..., left_j1, right_j1, left_j2, right_j2)`.
     """
     model = build_model(_branching_tree_ir())
     assert model.joint_names == (
@@ -239,18 +260,23 @@ def test_idx_qs_follow_the_declared_order_on_a_branching_tree():
         "right_j1",
         "right_j2",
     )
-    # Four revolute joints → idx_qs increments 1 per joint after the fixed root
+
+    # Four revolute joints, so idx_qs increments by 1 per joint after the fixed root.
     assert model.idx_qs == (0, 0, 0, 1, 2, 3)
     assert model.idx_vs == (0, 0, 0, 1, 2, 3)
-    # each subtree is a contiguous range of joint ids
-    assert subtree(model, joint=2) == (2, 3)  # left_j1 subtree = {left_j1, left_j2}
-    assert subtree(model, joint=4) == (4, 5)  # right_j1 subtree = {right_j1, right_j2}
+
+    # Each subtree is a contiguous range of joint ids: left_j1's subtree is left_j1 and
+    # left_j2, right_j1's is right_j1 and right_j2.
+    assert subtree(model, joint=2) == (2, 3)
+    assert subtree(model, joint=4) == (4, 5)
 
 
 def test_mimic_bad_source_raises():
+    """A mimic source that names no joint raises `ModelError` at the build."""
     b = ModelBuilder("m")
     b.add_body("root")
     b.add_body("child")
+
     b.add_joint(
         "j1",
         kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
@@ -262,6 +288,7 @@ def test_mimic_bad_source_raises():
         mimic_source="nonexistent_joint",
     )
     ir = b.finalize()
+
     with pytest.raises(ModelError, match="Mimic source"):
         build_model(ir)
 
@@ -269,8 +296,15 @@ def test_mimic_bad_source_raises():
 def _named_ir(
     joints: list[tuple[str, str, str]], bodies: list[str], frames: tuple[str, ...] = ()
 ) -> IRModel:
-    """An IR of revolute joints ``(name, parent, child)`` between ``bodies``, plus frames on the first body."""
+    """Build an IR of revolute joints, with frames on the first body.
+
+    Args:
+        joints: `(name, parent, child)` of each revolute joint.
+        bodies: The body names.
+        frames: The names of the frames on the first body.
+    """
     axis = (0.0, 0.0, 1.0)
+
     return IRModel(
         name="names",
         bodies=[IRBody(name=body) for body in bodies],
@@ -326,16 +360,22 @@ def _named_ir(
     ],
 )
 def test_a_name_used_twice_raises_and_says_which(ir, message):
-    """Names address joints, bodies and frames, so a description that repeats one cannot be built."""
+    """A name used twice raises `ModelError` that says which.
+
+    Names address joints, bodies and frames, so a description that repeats one cannot be
+    built.
+    """
     with pytest.raises(ModelError, match=re.escape(message)):
         build_model(ir)
 
 
 @pytest.mark.parametrize(("parent", "child"), [("base", "nowhere"), ("nowhere", "tip")])
 def test_a_builder_joint_names_bodies_added_before(parent, child):
+    """A builder joint to a body not yet added raises `UnknownNameError`."""
     builder = ModelBuilder("r")
     builder.add_body("base")
     builder.add_body("tip")
+
     with pytest.raises(UnknownNameError, match=re.escape("unknown body 'nowhere'")):
         builder.add_joint(
             "j", kind=JointRevolute(axis=(0.0, 0.0, 1.0)), parent=parent, child=child
@@ -343,7 +383,9 @@ def test_a_builder_joint_names_bodies_added_before(parent, child):
 
 
 def test_an_ir_joint_to_a_missing_body_says_what_to_add():
+    """An IR joint to a missing body raises `ModelError` that says to add it."""
     ir = _named_ir([("j", "b0", "b1")], ["b0"])
+
     with pytest.raises(
         ModelError,
         match=re.escape(
@@ -358,7 +400,8 @@ def test_an_ir_joint_to_a_missing_body_says_what_to_add():
     [
         pytest.param(
             _named_ir([("j", "b0", "b1")], ["b0", "b1", "stray"]),
-            "expected exactly one root body (a body no joint moves), found 2: ['b0', 'stray']; connect or remove",
+            "expected exactly one root body (a body no joint moves), found 2: "
+            "['b0', 'stray']; connect or remove",
             id="two_roots",
         ),
         pytest.param(
@@ -370,20 +413,28 @@ def test_an_ir_joint_to_a_missing_body_says_what_to_add():
             _named_ir(
                 [("mount", "world", "b0"), ("j", "b0", "b1")], ["b0", "b1", "stray"]
             ),
-            "bodies ['stray'] are moved by no joint, and the joint 'mount' from 'world' holds the root 'b0'",
+            "bodies ['stray'] are moved by no joint, and the joint 'mount' from "
+            "'world' holds the root 'b0'",
             id="stray_beside_a_world_joint",
         ),
     ],
 )
 def test_a_body_outside_the_one_tree_raises(ir, message):
-    """Every body but the root is moved by a joint. A stray body beside a joint from ``"world"`` was once dropped
-    from the model without a word."""
+    """A body outside the one tree raises `ModelError` with its message.
+
+    Every body but the root is moved by a joint. A stray body beside a joint from
+    `"world"` was once dropped from the model without a word.
+    """
     with pytest.raises(ModelError, match=re.escape(message)):
         build_model(ir)
 
 
 def test_a_world_link_of_the_description_is_the_universe():
-    """A URDF may name the universe as a link ``world``: it is no body of the model and no second root."""
+    """A `world` link is the universe, not a body of the model.
+
+    A URDF may name the universe as a link `world`: it is no body of the model and no
+    second root.
+    """
     model = build_model(
         _named_ir(
             [("mount", "world", "base"), ("j", "base", "tip")], ["world", "base", "tip"]
@@ -393,12 +444,16 @@ def test_a_world_link_of_the_description_is_the_universe():
 
 
 def test_an_ir_neutral_is_the_start_clamped_into_the_limits_and_must_fit_the_joint():
+    """An IR neutral is clamped into the limits, and a wrong shape raises."""
     ir = _named_ir([("j", "b0", "b1")], ["b0", "b1"])
     ir.joints[0].lower, ir.joints[0].upper = -1.0, 1.0
+
     ir.joints[0].neutral = torch.tensor([0.5])
     assert build_model(ir).q_neutral.tolist() == [0.5]
+
     ir.joints[0].neutral = torch.tensor([3.0])
     assert build_model(ir).q_neutral.tolist() == [1.0]
+
     ir.joints[0].neutral = torch.zeros(2)
     with pytest.raises(
         ModelError, match=re.escape("joint 'j': neutral has shape (2,), expected (1,)")
@@ -430,22 +485,31 @@ def test_an_ir_neutral_is_the_start_clamped_into_the_limits_and_must_fit_the_joi
         (
             "joint",
             [0, 0, 0, 0, 0, 1],
-            "joint 'j': origin has shape (6,), expected (7,) [tx, ty, tz, qx, qy, qz, qw]",
+            "joint 'j': origin has shape (6,), expected (7,) "
+            "[tx, ty, tz, qx, qy, qz, qw]",
         ),
     ],
 )
 def test_a_pose_off_unit_norm_is_the_callers_error(
     monkeypatch, enabled, where, pose, message
 ):
-    """A joint ``origin`` or frame ``placement`` that is not a ``(7,)`` pose with a unit quaternion raises
-    ``ModelError`` naming it, whatever the internal-checks switch says (it once raised a "library bug" with the
-    switch on and built a non-unit placement with it off)."""
-    # Private on purpose: the internal-checks switch has no public name, and this error must not depend on it.
+    """A pose that is not a (7,) unit pose raises `ModelError`.
+
+    A joint `origin` or frame `placement` that is not a (7,) pose with a unit quaternion
+    raises `ModelError` naming it, whatever the internal-checks switch says. It once
+    raised a "library bug" with the switch on and built a non-unit placement with it
+    off.
+    """
+    # Private on purpose: the internal-checks switch has no public name, and this error
+    # must not depend on it.
     monkeypatch.setattr("better_robot._internal_checks.ENABLED", enabled)
     given = torch.tensor(pose, dtype=torch.float32)
+
     builder = ModelBuilder("arm")
     builder.add_body("base")
     builder.add_body("link")
+
+    # The pose goes to the root joint, the arm joint or the frame.
     if where == "root":
         builder.add_joint(
             "root", kind=JointFreeFlyer(), parent="world", child="base", origin=given
@@ -459,12 +523,17 @@ def test_a_pose_off_unit_norm_is_the_callers_error(
     )
     if where == "frame":
         builder.add_frame("tool", parent="link", placement=given)
+
     with pytest.raises(ModelError, match=re.escape(message)):
         build_model(builder.finalize(), dtype=torch.float64)
 
 
 def test_a_quaternion_normalised_in_float32_builds_in_float64():
-    """The unit tolerance is float32's: a quaternion rounded to float32 is a unit quaternion in a float64 model."""
+    """A quaternion normalised in float32 builds in a float64 model as given.
+
+    The unit tolerance is float32's: a quaternion rounded to float32 is a unit
+    quaternion in a float64 model.
+    """
     builder = ModelBuilder("arm")
     builder.add_body("base")
     builder.add_body("link")
@@ -477,5 +546,6 @@ def test_a_quaternion_normalised_in_float32_builds_in_float64():
         child="link",
         origin=origin,
     )
+
     model = build_model(builder.finalize(), dtype=torch.float64)
     assert model.joint_placements[2].tolist() == origin.double().tolist()

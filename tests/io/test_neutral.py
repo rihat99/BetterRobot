@@ -19,6 +19,7 @@ ROBOTS = {
 
 @pytest.mark.parametrize("name", list(ROBOTS))
 def test_q_neutral_lies_inside_the_limits(name):
+    """The neutral configuration has nq entries, each inside its limits."""
     model = ROBOTS[name]()
     assert model.q_neutral.shape == (model.nq,)
     assert bool((model.q_neutral >= model.lower_position_limit).all()), name
@@ -26,7 +27,11 @@ def test_q_neutral_lies_inside_the_limits(name):
 
 
 def test_panda_joint4_neutral_sits_at_the_upper_limit():
-    """Panda's joint 4 excludes zero; the clamp puts the neutral entry at its upper limit."""
+    """The neutral entry of the Panda's joint 4 is its negative upper limit.
+
+    Panda's joint 4 excludes zero, so the clamp puts the neutral entry at its upper
+    limit.
+    """
     model = br.load(panda_urdf())
     index = model.idx_qs[model.joint_id("panda_joint4")]
     assert model.upper_position_limit[index] < 0.0
