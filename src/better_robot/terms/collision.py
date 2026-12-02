@@ -114,8 +114,9 @@ def sphere_clearance(
             gradient = pull(torch.ones_like(distance))[0].unsqueeze(-2)
         else:
             seeds = torch.eye(count, dtype=distance.dtype, device=distance.device)
-            aligned = seeds.reshape(count, *(1,) * (distance.dim() - 1), count)
-            seeds = aligned.expand(count, *distance.shape)
+            seeds = seeds.reshape(count, *(1,) * (distance.dim() - 1), count).expand(
+                count, *distance.shape
+            )
             gradient = torch.func.vmap(pull)(seeds)[0].movedim(0, -2)
 
         points = point_jacobian_of_ids(
@@ -254,9 +255,12 @@ def self_clearance(
         rows = (
             normal.unsqueeze(-2) @ (gather(points, first) - gather(points, second))
         ).squeeze(-2)
+        # One statement, so the slope dies inside it.
         if hinge:
-            slope = smooth_hinge_slope(gap(distance, index), banded(index))
-            rows = slope[..., None] * rows
+            rows = (
+                smooth_hinge_slope(gap(distance, index), banded(index))[..., None]
+                * rows
+            )
         return {q: -rows}
 
     return TermFn(fn=residual, reads=(state,), jacobian=jacobian)

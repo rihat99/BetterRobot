@@ -672,14 +672,18 @@ def _mimic_limits(
         public_v = public.idx_vs[index]
         lower[public_q : public_q + nq_joint] = limits.lower[full_q : full_q + nq_joint]
         upper[public_q : public_q + nq_joint] = limits.upper[full_q : full_q + nq_joint]
-        own_velocity = limits.velocity[full_v : full_v + nv_joint]
-        velocity[public_v : public_v + nv_joint] = own_velocity
-        own_effort = limits.effort[full_v : full_v + nv_joint]
-        effort[public_v : public_v + nv_joint] = own_effort
-        own_armature = limits.armature[full_v : full_v + nv_joint]
-        armature[public_v : public_v + nv_joint] = own_armature
-        own_damping = limits.damping[full_v : full_v + nv_joint]
-        damping[public_v : public_v + nv_joint] = own_damping
+        velocity[public_v : public_v + nv_joint] = limits.velocity[
+            full_v : full_v + nv_joint
+        ]
+        effort[public_v : public_v + nv_joint] = limits.effort[
+            full_v : full_v + nv_joint
+        ]
+        armature[public_v : public_v + nv_joint] = limits.armature[
+            full_v : full_v + nv_joint
+        ]
+        damping[public_v : public_v + nv_joint] = limits.damping[
+            full_v : full_v + nv_joint
+        ]
 
     # Each target narrows or adds to the limits of its public root.
     for target in targets:

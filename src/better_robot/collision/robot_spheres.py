@@ -172,6 +172,7 @@ class RobotSpheres:
             (B..., S, 3) sphere centres in `WORLD`.
 
         Raises:
+            TypeError: A `state` that is not a `KinematicState`.
             DtypeMismatchError: Spheres that are not in the state's dtype. Move them
                 with `to`.
             DeviceMismatchError: Spheres that are not on the state's device.
@@ -363,6 +364,8 @@ def self_distances(
         (B..., P) signed distances.
 
     Raises:
+        TypeError: `pairs` that is not a tensor, or a `state` that is not a
+            `KinematicState`.
         ShapeError: `pairs` that is not (P, 2).
         DtypeMismatchError: `pairs` that is not long, or spheres that are not in the
             state's dtype.

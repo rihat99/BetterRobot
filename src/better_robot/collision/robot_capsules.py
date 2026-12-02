@@ -120,15 +120,14 @@ class RobotCapsules:
                 ends.append(list(end))
                 radii.append(radius)
 
-        frame_id_table = torch.tensor(frame_ids, dtype=torch.long, device=model.device)
-        start_table = torch.tensor(starts, dtype=model.dtype, device=model.device)
-        start_table = start_table.reshape(-1, 3)
-        end_table = torch.tensor(ends, dtype=model.dtype, device=model.device)
-        end_table = end_table.reshape(-1, 3)
         return cls(
-            frame_ids=frame_id_table,
-            starts=start_table,
-            ends=end_table,
+            frame_ids=torch.tensor(frame_ids, dtype=torch.long, device=model.device),
+            starts=torch.tensor(starts, dtype=model.dtype, device=model.device).reshape(
+                -1, 3
+            ),
+            ends=torch.tensor(ends, dtype=model.dtype, device=model.device).reshape(
+                -1, 3
+            ),
             radii=torch.tensor(radii, dtype=model.dtype, device=model.device),
         )
 
@@ -165,6 +164,7 @@ class RobotCapsules:
             (B..., C, 3) start and (B..., C, 3) end of each segment, in `WORLD`.
 
         Raises:
+            TypeError: A `state` that is not a `KinematicState`.
             DtypeMismatchError: Capsules that are not in the state's dtype. Move them
                 with `to`.
             DeviceMismatchError: Capsules that are not on the state's device.
@@ -194,11 +194,16 @@ def self_capsule_distances(
         (B..., P) signed distances.
 
     Raises:
+        TypeError: `pairs` that is not a tensor, or a `state` that is not a
+            `KinematicState`.
         ShapeError: `pairs` that is not (P, 2).
         DtypeMismatchError: `pairs` that is not long, or capsules that are not in the
             state's dtype.
         DeviceMismatchError: `pairs` that is not on the capsules' device, or capsules
             that are not on the state's device.
+        IndexError: A frame id outside the state's model, or a capsule index outside
+            the capsules, on the CPU. It is torch's own error, not translated to
+            `ArgumentError` as in `self_distances`.
     """
     check_index_tensor(
         "pairs",

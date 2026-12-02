@@ -22,9 +22,9 @@ from ..lie.checks import check_tensor, check_tensors
 def _norm(vector: torch.Tensor) -> torch.Tensor:
     # The smallest normal number keeps the gradient at a zero vector zero and adds at
     # most 1e-19 (float32), 1e-154 (float64) to the norm. A floor of 1e-24 added 1e-12
-    # to every distance between touching shapes.
-    squared_norm = vector.square().sum(-1)
-    return squared_norm.clamp_min(torch.finfo(vector.dtype).tiny).sqrt()
+    # to every distance between touching shapes. One statement, so the squared norm
+    # dies inside it.
+    return vector.square().sum(-1).clamp_min(torch.finfo(vector.dtype).tiny).sqrt()
 
 
 def sphere_sphere(
@@ -142,11 +142,12 @@ def _closest_parameters(
 
     # |a x b|² and (a x b).(b x offset), not their equals |a|²|b|² - (a.b)² and
     # (a.b)(b.offset) - (a.offset)|b|², which cancel to rounding noise for
-    # near-parallel axes (float32 put crossing segments 1e-4 apart).
+    # near-parallel axes (float32 put crossing segments 1e-4 apart). One statement, so
+    # the two products die inside it.
     normal = torch.linalg.cross(axis_a, axis_b)
-    numerator = (normal * torch.linalg.cross(axis_b, offset)).sum(-1)
-    normal_length = normal.square().sum(-1)
-    s = _divide(numerator, normal_length).clamp(0.0, 1.0)
+    s = _divide(
+        (normal * torch.linalg.cross(axis_b, offset)).sum(-1), normal.square().sum(-1)
+    ).clamp(0.0, 1.0)
     t = _divide(cross * s + along_b, length_b).clamp(0.0, 1.0)
     s = _divide(cross * t - along_a, length_a).clamp(0.0, 1.0)
     return s, t
@@ -295,7 +296,9 @@ def sphere_box(
         center: (..., 3) sphere center.
         radius: (...) sphere radius.
         box_center: (..., 3) box center.
-        box_rotation: (..., 3, 3) rotation matrix of the box.
+        box_rotation: (..., 3, 3) rotation of the box. Its columns are the box axes in
+            the common frame, so the center in the box frame is
+            Rᵀ (center - box_center).
         half_extents: (..., 3) half of the box size along each box axis.
 
     Returns:
@@ -354,11 +357,11 @@ def sphere_sdf(
         )
 
     # The grid index of each center, clamped to the grid, and the lower corner of its
-    # cell. The corner stays below the last sample, so the upper corner exists.
+    # cell. The corner stays below the last sample, so the upper corner exists. One
+    # statement, so the floored index dies inside it.
     size = torch.tensor(grid.shape, dtype=center.dtype, device=center.device)
     index = torch.minimum(((center - origin) / voxel_size).clamp_min(0.0), size - 1)
-    floor_index = index.detach().floor()
-    lower = torch.minimum(floor_index, size - 2)
+    lower = torch.minimum(index.detach().floor(), size - 2)
     weight = index - lower
     lower = lower.long()
 
