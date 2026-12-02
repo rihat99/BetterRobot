@@ -1,7 +1,8 @@
-"""Fit a floating-base humanoid to noisy marker tracks over a clip, in phases.
+"""Fit a floating-base humanoid to a clip of noisy markers, in phases.
 
-This is the shape of a human-motion fit: a root-only warm-up with Adam, a first-order
-polish with batched L-BFGS, then Levenberg-Marquardt on the block-tridiagonal system.
+This is the shape of a human-motion fit: a root-only warm-up with Levenberg-Marquardt,
+a first-order polish with batched L-BFGS, then Levenberg-Marquardt on the
+block-tridiagonal system.
 The terms are the same in every phase; a phase only changes weights, the free
 coordinates and the solver.
 
@@ -25,6 +26,8 @@ def main() -> None:
     model = br.load(
         g1_description.URDF_PATH, root_joint=br.JointFreeFlyer(), dtype=torch.float64
     )
+
+    # The first six frames on the pelvis, ankles, wrists or head serve as markers.
     markers = [
         n
         for n in model.frame_names
@@ -32,7 +35,8 @@ def main() -> None:
     ][:6]
     marker_ids = [model.frame_id(n) for n in markers]
 
-    # Synthetic clip: a walking-like reference, markers with noise and a few gross outliers.
+    # Synthetic clip: a walking-like reference, markers with noise and a few gross
+    # outliers.
     generator = torch.Generator().manual_seed(0)
     phase = torch.linspace(0, 6.28, KNOTS, dtype=torch.float64)[:, None]
     q_true = model.q_neutral.repeat(KNOTS, 1)
@@ -40,9 +44,9 @@ def main() -> None:
         phase + torch.arange(model.nq - 7, dtype=torch.float64)
     )
     q_true[:, 0] += 0.5 * phase[:, 0] / 6.28
-    true_positions = forward_kinematics(model, q_true[None]).frame_poses[
-        :, :, marker_ids, :3
-    ]  # (1, T, M, 3)
+
+    true_poses = forward_kinematics(model, q_true[None]).frame_poses
+    true_positions = true_poses[:, :, marker_ids, :3]  # (1, T, M, 3)
     observed = true_positions + 0.005 * torch.randn(
         true_positions.shape, generator=generator, dtype=torch.float64
     )
@@ -56,7 +60,9 @@ def main() -> None:
         time=("q",),
     )
     problem.cached(terms.kinematic_state(model), name="state")
-    # One custom term for all markers; the last axis (xyz of one marker) is one robust group.
+
+    # One custom term for all markers. The last axis (xyz of one marker) is one robust
+    # group.
     problem.residual(
         "markers",
         lambda state, observed: state.frame_poses[:, :, marker_ids, :3] - observed,
@@ -70,6 +76,7 @@ def main() -> None:
         "rest", lambda q: q[..., 7:] - model.q_neutral[7:], weight=1e-3, window=1
     )
 
+    # A root-only warm-up without smoothing, then L-BFGS and LM on every coordinate.
     root_only = torch.zeros(KNOTS, model.nv, dtype=torch.bool)
     root_only[:, :6] = True
     phases = [
@@ -83,6 +90,7 @@ def main() -> None:
         optim.Phase(optim.LBFGS(), 30, name="lbfgs"),
         optim.Phase(optim.LevenbergMarquardt(), 15, name="lm"),
     ]
+
     start = time.perf_counter()
     result = optim.run(problem, phases)
     seconds = time.perf_counter() - start
@@ -90,13 +98,16 @@ def main() -> None:
     fitted = forward_kinematics(model, result.x["q"]).frame_poses[:, :, marker_ids, :3]
     error = (fitted - true_positions).norm(dim=-1)
     for name, losses in result.history.items():
-        print(
-            f"phase {name:6s}: loss {float(losses[0].mean()):.4f} -> {float(losses[-1].mean()):.4f} in {len(losses)} steps"
-        )
+        first = float(losses[0].mean())
+        last = float(losses[-1].mean())
+        print(f"phase {name:6s}: loss {first:.4f} -> {last:.4f} in {len(losses)} steps")
     print(f"{KNOTS} frames, {KNOTS * model.nv} unknowns, {seconds:.1f} s")
+
+    mean_mm = float(error.mean()) * 1e3
+    max_mm = float(error.max()) * 1e3
     print(
-        f"marker error against the clean reference: mean {float(error.mean()) * 1e3:.1f} mm, "
-        f"max {float(error.max()) * 1e3:.1f} mm (noise 5 mm, 2% outliers of 0.5 m)"
+        f"marker error against the clean reference: mean {mean_mm:.1f} mm, "
+        f"max {max_mm:.1f} mm (noise 5 mm, 2% outliers of 0.5 m)"
     )
 
 
