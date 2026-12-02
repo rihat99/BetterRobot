@@ -21,18 +21,18 @@ from tests.support.value_batch import assert_value_batched_matches_loop
 
 
 def _pose(x: float = 0.0) -> torch.Tensor:
+    """Return a pose moved by `x` along the x axis, with no rotation."""
     return torch.tensor([x, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0])
 
 
 def _model(dtype: torch.dtype = torch.float64):
+    """Build a base and a link joined by a revolute joint about y."""
     builder = ModelBuilder("batched_values_dynamics")
     builder.add_body("base", mass=1.0, inertia=torch.eye(3) * 0.15)
-    builder.add_body(
-        "link",
-        mass=2.0,
-        com=torch.tensor([0.2, 0.0, 0.0]),
-        inertia=torch.diag(torch.tensor([0.2, 0.3, 0.4])),
-    )
+    com = torch.tensor([0.2, 0.0, 0.0])
+    inertia = torch.diag(torch.tensor([0.2, 0.3, 0.4]))
+    builder.add_body("link", mass=2.0, com=com, inertia=inertia)
+
     builder.add_joint(
         "joint",
         kind=JointRevolute(axis=(0.0, 1.0, 0.0)),
@@ -42,19 +42,23 @@ def _model(dtype: torch.dtype = torch.float64):
         lower=-2.0,
         upper=2.0,
     )
+
     return build_model(builder.finalize(), dtype=dtype)
 
 
 def _inertia_batch(model, batch_shape: tuple[int, ...]) -> torch.Tensor:
+    """Return (*batch_shape, nbodies, 10) inertias, body 2 scaled per element."""
     inertias = model.body_inertias.expand(
         *batch_shape,
         model.nbodies,
         10,
     ).clone()
+
     count = 1
     for size in batch_shape:
         count *= size
     scales = torch.linspace(0.8, 1.3, count, dtype=inertias.dtype).reshape(*batch_shape)
+
     inertias[..., 2, 0] *= scales
     inertias[..., 2, 4:10] *= scales[..., None]
     return inertias
@@ -64,6 +68,7 @@ def _inertia_batch(model, batch_shape: tuple[int, ...]) -> torch.Tensor:
 def test_batched_inertias_match_scalar_dynamics_loop(
     batch_shape: tuple[int, ...],
 ) -> None:
+    """Dynamics of value-batched inertias match a loop over single models."""
     model = _model()
     inertias = _inertia_batch(model, batch_shape)
     rebound = model.with_values(body_inertias=inertias)
@@ -72,10 +77,12 @@ def test_batched_inertias_match_scalar_dynamics_loop(
     a = torch.tensor([-0.4], dtype=inertias.dtype)
 
     def evaluate(current_model):
+        """Evaluate every dynamics function of `current_model` at q, v and a."""
         state = forward_kinematics(current_model, q)
         tau = inverse_dynamics(current_model, state, v=v, a=a)
         mass = mass_matrix(current_model, state)
         ddq = forward_dynamics(current_model, state, v=v, tau=tau)
+
         return (
             tau,
             mass,
@@ -94,6 +101,7 @@ def test_batched_inertias_match_scalar_dynamics_loop(
 
 
 def test_batched_inertia_autograd_reaches_leaf() -> None:
+    """Gradients through value-batched inertias reach the leaf offset."""
     model = _model()
     delta = torch.zeros(
         2,
@@ -104,11 +112,13 @@ def test_batched_inertia_autograd_reaches_leaf() -> None:
     )
     inertias = model.body_inertias + delta
     rebound = model.with_values(body_inertias=inertias)
+
     q = torch.tensor([0.35], dtype=inertias.dtype)
     v = torch.tensor([0.1], dtype=inertias.dtype)
     a = torch.tensor([0.2], dtype=inertias.dtype)
     tau = inverse_dynamics(rebound, forward_kinematics(rebound, q), v=v, a=a)
-    tau.square().sum().backward()
+    loss = tau.square().sum()
+    loss.backward()
 
     assert delta.grad is not None
     assert torch.isfinite(delta.grad).all()
@@ -116,11 +126,13 @@ def test_batched_inertia_autograd_reaches_leaf() -> None:
 
 
 def test_dynamics_value_batch_mismatch_is_an_honest_shape_error() -> None:
+    """A q batch that does not broadcast with the inertias raises ShapeError."""
     model = _model()
     inertias = _inertia_batch(model, (2,))
     rebound = model.with_values(body_inertias=inertias)
     q = model.q_neutral.expand(2, 3, -1)
     v = torch.zeros(2, 3, model.nv, dtype=q.dtype)
+
     with pytest.raises(
         ShapeError,
         match=r"cannot broadcast q batch \(2, 3\) with body_inertias batch \(2,\)",
