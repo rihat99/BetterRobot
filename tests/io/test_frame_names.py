@@ -1,4 +1,4 @@
-"""A body's frame carries the body's name, and IR frames follow with theirs.
+"""A body's frame carries its name, and IR frames follow with their own.
 
 A clash of names is an error.
 """
