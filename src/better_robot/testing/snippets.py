@@ -254,8 +254,8 @@ def check_page(
         if f.output and not f.runs
     ]
 
-    # One interpreter runs every fence in order, and its last line on stderr holds
-    # what each fence printed.
+    # One interpreter runs every fence in order. Its stderr ends with a marker and what
+    # each fence printed, as JSON.
     running = [fence for fence in fences if fence.runs]
     compared = 0
     if running:
@@ -298,6 +298,7 @@ def check_page(
                         f"{name}:{fence.line} prints but has no output fence:\n{actual}"
                     )
                 continue
+
             compared += 1
             if not outputs_match(fence.output, actual):
                 problems.append(
