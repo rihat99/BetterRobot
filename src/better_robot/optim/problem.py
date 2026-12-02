@@ -275,7 +275,9 @@ class Problem:
         group and the loss is ``Σ kernel.rho(weight · ‖r‖²)`` over the other axes.
         A tensor ``weight`` has the shape of the output, with or without the batch axis; a negative number is
         refused (``ArgumentError``), a negative entry of a tensor is not checked. ``reads`` defaults to the
-        parameter names of ``fn``. ``jacobian`` is optional: without it the Jacobian comes from autodiff. A
+        parameter names of ``fn``, which gets them by position: a keyword-only parameter keeps its default (a keyword
+        that ``functools.partial`` binds) and one without a default is refused (``ArgumentError``). ``jacobian`` is
+        optional: without it the Jacobian comes from autodiff. A
         ``TermFn`` brings its own ``reads``, ``jacobian`` and ``window``; a keyword given here replaces the bundle's.
 
         ``window=k`` declares a time-local term: the output is ``(B, T - k + 1, m)`` and row
@@ -532,7 +534,19 @@ class Problem:
 
     def _resolve_reads(self, name: str, fn: Callable[..., Any], reads: tuple[str, ...] | None) -> tuple[str, ...]:
         if reads is None:
-            reads = tuple(inspect.signature(fn).parameters)
+            # A term is called with its reads by position, so a keyword-only parameter is no read: one with a default
+            # keeps it (a keyword that functools.partial binds), and one without could never be filled.
+            parameters = inspect.signature(fn).parameters.values()
+            keyword_only = [parameter for parameter in parameters if parameter.kind is inspect.Parameter.KEYWORD_ONLY]
+            unfilled = [parameter.name for parameter in keyword_only if parameter.default is inspect.Parameter.empty]
+            if unfilled:
+                raise ArgumentError(
+                    f"{name!r} has the keyword-only parameters {unfilled}, and a term's reads are passed by position; "
+                    "make them positional (a functools.partial binds keywords after the parameters the term reads)"
+                )
+            reads = tuple(
+                parameter.name for parameter in parameters if parameter.kind is not inspect.Parameter.KEYWORD_ONLY
+            )
         known = [*self._variables, *self._data, *self._cached]
         for read in reads:
             if read not in known:
