@@ -11,12 +11,15 @@ Wall time across functions, robots, compile modes and batch sizes, with Pinocchi
 
 Counter rows (principle 5.8) are fixed functions on the tracked Panda and G1 (``tests/fixtures/robots``):
 ``fk_joints/{panda,g1}/B{1,1024}`` (``forward_kinematics(model, q).joint_transforms``), ``ik/panda/B64``
-(``solve_ik`` to 64 ``panda_hand`` poses, 5 seeds, fixed generators; it also records ``success_fraction`` and
-``worst_position_error_m``), ``ik_constrained/panda/B64`` (20 steps of ``SequentialQP`` to the same poses with an
-obstacle sphere and the arm's own sphere pairs as clearance rows; it also records ``success_fraction`` and
-``worst_violation_m``, over every pair), ``track/panda/B64`` (20 calls of ``optim.track`` with the same rows and
-steps of at most 5 mrad, each warm started from the last; its ``worst_violation_m`` is what is left of the start:
-``q_neutral`` is up to 2 cm inside the margin between the fingers and link 5, which 20 such steps do not clear), ``{jacobian,rnea,crba,aba}/{panda,g1}/B1`` and ``qp/n7m30/B1``, ``qp/n35m150/B1024``
+(``solve_ik`` to 64 ``panda_hand`` poses, 5 seeds, fixed generators; it also records ``success_fraction``, the
+share of targets reached within 1 mm, and ``worst_position_error_m``), ``ik_constrained/panda/B64`` (20 steps of
+``SequentialQP`` to the same poses with an obstacle sphere and the arm's own sphere pairs as clearance rows; it also
+records ``success_fraction`` and ``worst_violation_m``, over every pair), ``track/panda/B64`` (20 calls of
+``optim.track`` with the same rows and steps of at most 5 mrad, each warm started from the last; 20 such steps move a
+joint 0.1 rad at most and each target lies at least 0.78 rad from ``q_neutral`` in some joint, so it records
+``mean_loss``, the pose terms' loss after the calls averaged over the targets, in place of a success; its
+``worst_violation_m`` is what is left of the start: ``q_neutral`` is up to 2 cm inside the margin between the fingers
+and link 5, which 20 such steps do not clear), ``{jacobian,rnea,crba,aba}/{panda,g1}/B1`` and ``qp/n7m30/B1``, ``qp/n35m150/B1024``
 (one cold ``optim.solve_qp`` of seeded random programs with that many variables and rows). Each has four counters, deterministic for
 one torch version and device: ``graph_breaks`` (``torch._dynamo.explain``), ``recompiles`` (frames compiled when
 ``torch.compile(fn, backend="eager")``, first called at the row's batch, is called at each batch of ``SWEEP``),
@@ -230,13 +233,14 @@ def constrained_ik_case(device: torch.device, *, track: bool = False) -> Case:
 
     def accuracy(q: torch.Tensor) -> dict[str, float]:
         state = br.forward_kinematics(model, q)
-        error = (state.frame_poses[:, frame, :3] - targets[:, :3]).norm(dim=-1)
         distances = [to_obstacle(spheres.centers(state), spheres.radii)]
         distances.append(br.collision.self_distances(spheres, state, pairs=pairs))
-        return {
-            "success_fraction": (error < IK_SUCCESS_M).double().mean().item(),
-            "worst_violation_m": (0.02 - torch.cat(distances, dim=-1)).amax().clamp_min(0.0).item(),
-        }
+        violation = (0.02 - torch.cat(distances, dim=-1)).amax().clamp_min(0.0).item()
+        if track:  # 20 steps of 5 mrad reach no target, so the row records the loss the steps lower
+            loss = br.terms.ik_problem(model, {IK_FRAME: targets}, q0=q).loss()
+            return {"mean_loss": loss.mean().item(), "worst_violation_m": violation}
+        error = (state.frame_poses[:, frame, :3] - targets[:, :3]).norm(dim=-1)
+        return {"success_fraction": (error < IK_SUCCESS_M).double().mean().item(), "worst_violation_m": violation}
 
     sweep = tuple((q0[:size], targets[:size]) for size in SWEEP)
     row = "track/panda/B64" if track else "ik_constrained/panda/B64"
