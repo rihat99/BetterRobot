@@ -128,6 +128,8 @@ def _names(body: list[ast.stmt]) -> dict[str, list[ast.stmt]]:
         # The blocks of if, try and with add their names to this block.
         elif isinstance(node, ast.If):
             names |= _names(node.body) | _names(node.orelse)
+
+        # A try adds its body, its handlers, its else and its finally block.
         elif isinstance(node, ast.Try):
             for block in (
                 node.body,
