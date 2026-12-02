@@ -215,9 +215,7 @@ def solve_constrained(
             if name in inequalities:
                 multipliers[name] = multipliers[name].clamp_min(0.0)
                 broken = broken.clamp_min(0.0)
-
-            largest = broken.abs().flatten(1).amax(-1)
-            violation = torch.maximum(violation, largest)
+            violation = torch.maximum(violation, broken.abs().flatten(1).amax(-1))
         violations.append(violation)
 
         # Stop, or grow the penalty where the violation did not fall to a quarter.

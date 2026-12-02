@@ -58,7 +58,8 @@ class Phase:
         iterations: Step budget, at least 0.
         name: Key of the phase in `Result.history` and `Result.diagnostics`.
         weights: Term weight overrides by name. A weight of 0 switches a term off.
-        free: Freezes tangent coordinates (see `Problem.with_`).
+        free: Bool masks of the free tangent coordinates by variable, false freezes
+            (see `Problem.with_`).
         on_start: Hook run before the first step, or None.
         on_step: Hook run after every step, or None.
         stop_every: Iterations between early-stop checks, or 0 for none.

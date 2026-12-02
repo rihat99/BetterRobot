@@ -115,7 +115,8 @@ def run(
 def record(viewer: Viewer, path: Path) -> None:
     """Record the scripted path, with the camera aimed at every tenth step.
 
-    `record`'s own fit of the camera reads every vertex.
+    It aims at every tenth step because `record`'s own fit of the camera reads every
+    vertex.
 
     Args:
         path: The video file, .mp4, .webm or .png.

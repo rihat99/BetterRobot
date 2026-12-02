@@ -61,7 +61,8 @@ def cross_motion_raw(twist: torch.Tensor, other: torch.Tensor) -> torch.Tensor:
     linear, angular = twist[..., :3], twist[..., 3:]
     other_linear, other_angular = other[..., :3], other[..., 3:]
 
-    # One statement, so the cross products die inside it.
+    # Kept as one statement, so the (..., 3) cross products are freed once
+    # concatenated.
     return torch.cat(
         (
             torch.linalg.cross(angular, other_linear)
@@ -109,7 +110,8 @@ def cross_force_raw(twist: torch.Tensor, wrench: torch.Tensor) -> torch.Tensor:
     linear, angular = twist[..., :3], twist[..., 3:]
     force, torque = wrench[..., :3], wrench[..., 3:]
 
-    # One statement, so the cross products die inside it.
+    # Kept as one statement, so the (..., 3) cross products are freed once
+    # concatenated.
     return torch.cat(
         (
             torch.linalg.cross(angular, force),
@@ -144,7 +146,8 @@ def transform_motion(pose: torch.Tensor, twist: torch.Tensor) -> torch.Tensor:
 
     rotation = pose[..., 3:7]
     angular = so3.act_raw(rotation, twist[..., 3:])
-    # One statement, so the rotated linear part dies inside it.
+    # Kept as one statement, so the (..., 3) rotated linear part is freed before the
+    # concatenation allocates.
     linear = so3.act_raw(rotation, twist[..., :3]) + torch.linalg.cross(
         pose[..., :3], angular
     )
@@ -177,7 +180,8 @@ def transform_force(pose: torch.Tensor, wrench: torch.Tensor) -> torch.Tensor:
 
     rotation = pose[..., 3:7]
     linear = so3.act_raw(rotation, wrench[..., :3])
-    # One statement, so the rotated angular part dies inside it.
+    # Kept as one statement, so the (..., 3) rotated angular part is freed before the
+    # concatenation allocates.
     angular = so3.act_raw(rotation, wrench[..., 3:]) + torch.linalg.cross(
         pose[..., :3], linear
     )

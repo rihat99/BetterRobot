@@ -123,8 +123,7 @@ def _placed(
     Returns:
         (M, 3) low and (M, 3) high corners of the world boxes.
     """
-    matrix = so3.to_matrix(torch.from_numpy(pose[3:]))
-    rotation = matrix.numpy()
+    rotation = so3.to_matrix(torch.from_numpy(pose[3:])).numpy()
     centre = ((low + high) / 2.0) @ rotation.T + pose[:3]
     half = ((high - low) / 2.0) @ np.abs(rotation).T
     return centre - half, centre + half
@@ -212,6 +211,8 @@ class Viewer:
 
     Raises:
         ArgumentError: A `server` passed with `host` or `port`.
+        OptionalDependencyError: No viser (the `viewer` extra) when no `server` is
+            passed.
     """
 
     def __init__(
@@ -775,7 +776,12 @@ class Viewer:
             ArgumentError: Another suffix, `steps` that are not integers in
                 [0, nsteps) or not one step for a still, a `size` below 2 or odd for
                 a video, an `fps`, `bitrate` or `fov` out of range, or a `camera`
-                that is not a pair of (3,) or (len(steps), 3) points.
+                that is not a pair of (3,) or (len(steps), 3) points. In Chromium, a
+                `gpu` that is not reachable, a page that does not load, or a `size`
+                above the renderer's limit.
+            OptionalDependencyError: No Chromium, no ffmpeg for an .mp4, an ffmpeg
+                that fails (the video is kept), or a viser without the client
+                internals.
         """
         # The browser path is opt-in.
         from .record import _ffmpeg, _record  # noqa: PLC0415

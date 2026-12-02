@@ -109,7 +109,8 @@ def from_matrix_raw(R: torch.Tensor) -> torch.Tensor:
     # The (..., 9) skew part, whose entries (2, 1), (0, 2), (1, 0) are 7, 2, 3.
     skew = (R - transpose).flatten(-2)
     axial = torch.stack([skew[..., 7], skew[..., 2], skew[..., 3]], dim=-1)
-    # The (..., 4, 4) rows 4 q qᵀ, in one statement so the partial rows die inside it.
+    # The (..., 4, 4) rows 4 q qᵀ. Kept as one statement, so the (..., 3, 4) and
+    # (..., 1, 4) partial rows are freed once concatenated.
     rows = torch.cat(
         [
             torch.cat([block, axial.unsqueeze(-1)], dim=-1),
@@ -119,8 +120,8 @@ def from_matrix_raw(R: torch.Tensor) -> torch.Tensor:
     )
 
     # argmax returns the first of equal entries; flipped, the last, which the sign rule
-    # above asks for. The (..., 1) index takes one statement, so the trace test and
-    # the argmax die inside it.
+    # above asks for. The (..., 1) index is one statement, so the trace test and the
+    # argmax are freed once it is built.
     index = torch.where(trace > 0, 3, 2 - diagonal.flip(-1).argmax(-1, keepdim=True))
     row_index = index.unsqueeze(-1).expand(*index.shape, 4)
     row = rows.gather(-2, row_index).squeeze(-2)
@@ -414,7 +415,7 @@ def to_euler(q: torch.Tensor) -> torch.Tensor:
         2.0 * lock_qx * lock_qw, lock_qw.square() - lock_qx.square()
     )
     roll = torch.where(lock, lock_roll, roll)
-    # One statement, so the locked pitch dies inside it.
+    # Kept as one statement, so the (...,) locked pitch is freed once selected.
     pitch = torch.where(
         lock, torch.copysign(torch.full_like(pitch, math.pi / 2), sin_pitch), pitch
     )

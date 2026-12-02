@@ -363,8 +363,8 @@ def _rows(
         )
 
         # The violation is in the term's own units. An entry of weight 0 switches its
-        # row off: a zero row in the step, and no violation rather than 0 / 0. One
-        # statement, so the masked (B, m) excess dies inside it.
+        # row off: a zero row in the step, and no violation rather than 0 / 0. The
+        # masked (B, m) excess is not named, so it is freed once reduced.
         excess = torch.maximum(flat - upper, lower - flat).clamp_min(0.0) / scale
         violations.append(
             (
@@ -573,7 +573,8 @@ def _analytic_pieces(
     weight = weight_of(problem, term)
 
     # The square root of the weight and the robust kernel's reweighting scale the
-    # rows. One statement, so the square root of a (B, m) weight dies inside it.
+    # rows. Kept as one statement, so the square root of a (B, m) weight is freed
+    # once multiplied.
     scale = (weight.sqrt() if isinstance(weight, torch.Tensor) else weight**0.5) * irls(
         term, weighted_value
     )
@@ -644,8 +645,8 @@ def _windowed_pieces(
 
     # seeds[c, j, :, t, k] = 1 where row t has colour c and k == j: one backward pass
     # per (colour, output) pair.
-    colours = torch.arange(window, device=delta.device)[:, None]
-    of_colour = (color == colours).to(rows_by_knot.dtype)  # (window, T_out)
+    all_colours = torch.arange(window, device=delta.device)[:, None]
+    of_colour = (color == all_colours).to(rows_by_knot.dtype)  # (window, T_out)
     eye = torch.eye(width, dtype=rows_by_knot.dtype, device=delta.device)
     seeds = of_colour[:, None, None, :, None] * eye[None, :, None, None, :]
     seeds = seeds.expand(window, width, batch, rows, width).contiguous()

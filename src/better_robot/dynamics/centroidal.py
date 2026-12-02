@@ -30,7 +30,8 @@ def _center_of_mass(model: Model, state: KinematicState) -> torch.Tensor:
     inertias = model.body_inertias
     masses, com_local = inertias[..., 0], inertias[..., 1:4]
 
-    # One statement, so the rotated centres die inside it.
+    # Kept as one statement, so the (B..., njoints, 3) rotated centres are freed once
+    # added.
     com_world = (state.joint_rotations @ com_local.unsqueeze(-1)).squeeze(
         -1
     ) + state.joint_translations

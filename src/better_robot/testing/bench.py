@@ -106,7 +106,8 @@ def wall_time(
 ) -> dict[str, float]:
     """Time up to `repeats` calls of `call`.
 
-    At least 3 calls run, and fewer than `repeats` once the row has run 2 s.
+    The calls stop before `repeats` once the row has run 2 s: after at least 3
+    calls, or after 1 when that first call alone took over 2 s.
 
     Args:
         call: The call to time.
@@ -223,8 +224,7 @@ def load_average() -> str:
         The 1, 5 and 15 minute load averages, running/total tasks and the last pid.
     """
     _require_linux("load_average")
-    loadavg = Path("/proc/loadavg").read_text()
-    return loadavg.strip()
+    return Path("/proc/loadavg").read_text().strip()
 
 
 def device_name(device: torch.device) -> str:

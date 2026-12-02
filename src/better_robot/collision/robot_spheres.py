@@ -131,12 +131,11 @@ class RobotSpheres:
                 offsets.append(list(offset))
                 radii.append(radius)
 
-        frame_id_table = torch.tensor(frame_ids, dtype=torch.long, device=model.device)
-        offset_table = torch.tensor(offsets, dtype=model.dtype, device=model.device)
-        offset_table = offset_table.reshape(-1, 3)
         return cls(
-            frame_ids=frame_id_table,
-            offsets=offset_table,
+            frame_ids=torch.tensor(frame_ids, dtype=torch.long, device=model.device),
+            offsets=torch.tensor(
+                offsets, dtype=model.dtype, device=model.device
+            ).reshape(-1, 3),
             radii=torch.tensor(radii, dtype=model.dtype, device=model.device),
         )
 

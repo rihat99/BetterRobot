@@ -53,8 +53,8 @@ _CHROME_NAMES = ("chromium", "google-chrome", "chrome-headless-shell")
 _MARKER = "/__record_marker"
 # WebCodecs codec -> WebM codec id, in order of preference.
 _CODECS = {"vp09.00.51.08": "V_VP9", "vp8": "V_VP8"}
-# High profile, level 5.2: up to 3840 x 2160 at 60 fps. An .mp4 takes its stream as it
-# is.
+# High profile, level 5.2: up to 3840 x 2160 at 60 fps. An .mp4 takes its stream
+# as it is.
 _H264 = "avc1.640034"
 
 # The client internals the recorder drives. The guarded test runs this probe against
@@ -199,8 +199,11 @@ def _record(
     The arguments are the ones `Viewer.record` checked.
 
     Raises:
-        OptionalDependencyError: No ffmpeg for an .mp4, or an ffmpeg that fails. The
-            encoded video is then kept beside `path`.
+        OptionalDependencyError: No Chromium, a viser without the client internals,
+            no ffmpeg for an .mp4, or an ffmpeg that fails. A failed ffmpeg keeps the
+            encoded video beside `path`.
+        ArgumentError: What `_Page` refuses: a `gpu` that is not reachable, a page
+            that does not load, or a `size` above the renderer's limit.
     """
     suffix = path.suffix.lower()
     ffmpeg = _ffmpeg(required=True) if suffix == ".mp4" else None
@@ -647,6 +650,8 @@ class _Page:
 
         Raises:
             ArgumentError: A page error or a DevTools refusal, when `check` is on.
+            OptionalDependencyError: A Chromium that exited (from `_send`), whatever
+                `check`.
         """
         try:
             result = self._send(

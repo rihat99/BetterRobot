@@ -124,7 +124,7 @@ def frame_pose(
         """
         transform = kinematics.frame_transforms[..., frame_id, :, :]
         inverse = so3.to_matrix_raw(goal[..., 3:]).mT
-        # One statement, so the offset dies inside it.
+        # Kept as one statement, so the (B, 3) offset is freed once rotated.
         translation = (
             inverse @ (transform[..., 3] - goal[..., :3]).unsqueeze(-1)
         ).squeeze(-1)
@@ -389,7 +389,8 @@ def _yoshikawa(rows: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     # floor of tiny overflows to inf for an upstream of 8, and inf times the exact 0 of
     # the square is NaN. So below sqrt(tiny) the divisor is inf, which gives 0 for any
     # finite upstream. Above it, an upstream up to max * sqrt(tiny) (3.7e19 in
-    # float32) is finite. One statement, so the square and the divisor die inside it.
+    # float32) is finite. Kept as one statement, so the square and the divisor are
+    # freed once divided.
     scale = det.detach().abs()
     curvature = (cofactors.detach().mT @ outside).square().sum((-2, -1)) / torch.where(
         scale > torch.finfo(det.dtype).tiny ** 0.5, scale, torch.inf
@@ -464,7 +465,8 @@ def manipulability(
     select = torch.cat((moving_rows, padding))
 
     def residual(kinematics: KinematicState) -> torch.Tensor:
-        # One statement, so the frame Jacobian dies inside it.
+        # Kept as one statement, so the (B, 6, nv) frame Jacobian is freed once its
+        # rows are selected.
         size, _ = _yoshikawa(
             frame_jacobian(model, kinematics, frame=frame_id)[..., :3, :] @ select.mT
         )
@@ -500,8 +502,8 @@ def manipulability(
         weights = weights @ select
 
         # dJ_k/dq_i = above[i, k] [J_i, J_k] (world columns) plus the moving origin.
-        # Triple products fold the sum over k. One statement for `first`, so its two
-        # inner cross products die inside it.
+        # Triple products fold the sum over k. `first` is one statement, so its two
+        # inner cross products are freed once summed.
         first = torch.linalg.cross(linear, weights, dim=-2) + torch.linalg.cross(
             angular, torch.linalg.cross(origin, weights, dim=-2), dim=-2
         )
@@ -592,7 +594,7 @@ def finite_difference(
 
     def derivative(value: torch.Tensor) -> torch.Tensor:
         out = difference(model, value[:, :-1], value[:, 1:])
-        # One statement, so the position step dies inside it.
+        # Kept as one statement, so the position step is freed once copied in.
         if world_translation:
             out = out.index_copy(
                 -1, position_v, value[:, 1:, position_q] - value[:, :-1, position_q]

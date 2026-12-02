@@ -137,7 +137,8 @@ def _pad(
         out = np.zeros((len(arrays), len(columns), 3), dtype=np.float32)
         for step, array in enumerate(arrays):
             if len(array):
-                # One statement, so that a step's float32 copy dies with it.
+                # Kept as one statement, so a step's float32 copy is freed once
+                # written.
                 out[step] = np.asarray(array, dtype=np.float32).reshape(-1, 3)[
                     rows[step]
                 ]

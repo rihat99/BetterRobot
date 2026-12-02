@@ -320,7 +320,8 @@ def inverse_dynamics_full(
     weighted = kin.columns * a_full.unsqueeze(-2) + column_rates * v_full.unsqueeze(-2)
 
     # Gravity is given about the world origin. Move its linear part to the reference
-    # origin, in one statement so the moved part dies inside it.
+    # origin. Kept as one statement, so the (N, 3) moved part is freed once
+    # concatenated.
     gravity = torch.cat(
         (
             gravity[:, :3] + torch.linalg.cross(gravity[:, 3:], kin.origin),
@@ -331,8 +332,8 @@ def inverse_dynamics_full(
     accelerations = (weighted @ plan.column_support.mT).mT - gravity.unsqueeze(-2)
 
     # Body wrenches in the joint frames (the inertia lives there), then back to the
-    # world frame. One statement for the inertial wrenches, so the local accelerations
-    # die inside it.
+    # world frame. The inertial wrenches are one statement, so the local
+    # accelerations of every joint are freed once applied.
     local_velocities = kin.to_joint_frames(velocities)
     momenta = apply_inertias(kin.inertias, local_velocities)
     local_wrenches = apply_inertias(kin.inertias, kin.to_joint_frames(accelerations))

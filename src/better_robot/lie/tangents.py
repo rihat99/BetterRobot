@@ -129,7 +129,8 @@ def hat_se3(xi: torch.Tensor) -> torch.Tensor:
 
     # Build 4×4: [[W, v.unsqueeze(-1)], [0, 0]]
     top = torch.cat([W, v.unsqueeze(-1)], dim=-1)  # (..., 3, 4)
-    # The (..., 1, 4) bottom row, in one statement so the zero corner dies inside it.
+    # The (..., 1, 4) bottom row. Kept as one statement, so the (..., 1, 1) zero
+    # corner is freed once concatenated.
     bot = torch.cat(
         [zero_row, torch.zeros(*batch, 1, 1, dtype=xi.dtype, device=xi.device)], dim=-1
     )

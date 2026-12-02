@@ -63,11 +63,11 @@ class State:
 
     `SequentialQP` steps an iterate that `x` follows only while it is within the
     solver's tolerance of the constraints. Its `accepted` and `step_norm` are the
-    iterate's, and it keeps four more entries.
+    iterate's, and it keeps five entries.
 
     - `iterate`: the iterate's variables and its loss.
-    - `normal` and `rows` at the iterate. `rows` holds the constraint terms
-      linearized, None without one.
+    - `normal`: the normal equations at the iterate.
+    - `rows`: the constraint terms linearized at the iterate, None without one.
     - `radius`: the bound on the largest entry of its next step, infinite until a
       refused step sets it.
     - `qp`: the `QPSolution` of its last quadratic program, which starts the next one.

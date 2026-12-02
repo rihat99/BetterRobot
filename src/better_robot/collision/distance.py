@@ -22,8 +22,8 @@ from ..lie.checks import check_tensor, check_tensors
 def _norm(vector: torch.Tensor) -> torch.Tensor:
     # The smallest normal number keeps the gradient at a zero vector zero and adds at
     # most 1e-19 (float32), 1e-154 (float64) to the norm. A floor of 1e-24 added 1e-12
-    # to every distance between touching shapes. One statement, so the squared norm
-    # dies inside it.
+    # to every distance between touching shapes. Kept as one statement, so the squared
+    # norm is freed once its root is taken.
     return vector.square().sum(-1).clamp_min(torch.finfo(vector.dtype).tiny).sqrt()
 
 
@@ -142,8 +142,8 @@ def _closest_parameters(
 
     # |a x b|² and (a x b).(b x offset), not their equals |a|²|b|² - (a.b)² and
     # (a.b)(b.offset) - (a.offset)|b|², which cancel to rounding noise for
-    # near-parallel axes (float32 put crossing segments 1e-4 apart). One statement, so
-    # the two products die inside it.
+    # near-parallel axes (float32 put crossing segments 1e-4 apart). The first `s` is
+    # one statement, so its two products are freed once summed.
     normal = torch.linalg.cross(axis_a, axis_b)
     s = _divide(
         (normal * torch.linalg.cross(axis_b, offset)).sum(-1), normal.square().sum(-1)
@@ -357,8 +357,8 @@ def sphere_sdf(
         )
 
     # The grid index of each center, clamped to the grid, and the lower corner of its
-    # cell. The corner stays below the last sample, so the upper corner exists. One
-    # statement, so the floored index dies inside it.
+    # cell. The corner stays below the last sample, so the upper corner exists.
+    # `lower` is one statement, so the floored index is freed once clamped.
     size = torch.tensor(grid.shape, dtype=center.dtype, device=center.device)
     index = torch.minimum(((center - origin) / voxel_size).clamp_min(0.0), size - 1)
     lower = torch.minimum(index.detach().floor(), size - 2)

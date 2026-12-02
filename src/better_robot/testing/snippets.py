@@ -182,7 +182,7 @@ def outputs_match(expected: str, actual: str) -> bool:
     want = [line.rstrip() for line in expected.rstrip("\n").splitlines()]
     have = [line.rstrip() for line in actual.rstrip("\n").splitlines()]
 
-    # Lines i on of the fence match lines j on of the printed output.
+    # True when the fence's lines from i on match the printed lines from j on.
     def match(i: int, j: int) -> bool:
         if i == len(want):
             return j == len(have)

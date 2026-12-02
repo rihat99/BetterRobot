@@ -72,7 +72,8 @@ def check_robust_kernel(
             f"rho decreases by {decrease:.3e} between two growing squared norms"
         )
 
-    # weight is twice the slope of rho, relative to values above 1.
+    # weight is twice the slope of rho. The error is relative where the expected
+    # value is above 1, and absolute below.
     expected = 2.0 * slope
     relative = (weight - expected).abs() / expected.abs().clamp(min=1.0)
     error = relative.max().item()

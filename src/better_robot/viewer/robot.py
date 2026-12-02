@@ -330,9 +330,11 @@ class RobotVisual(Layer):
             `values_as="size"` they size the glyphs instead.
 
     Raises:
-        ShapeError: A `hue` that is not three numbers, or a `q` that is not (nq,) or
-            (T, nq).
-        ArgumentError: A `hue` outside [0, 1], or a `style` the robot cannot show.
+        ShapeError: A `hue` that is not three numbers, a `q` that is not (nq,) or
+            (T, nq), or `joint_values` that `set_joint_values` refuses.
+        ArgumentError: A `hue` outside [0, 1], a `style` the robot cannot show, or a
+            `joint_values`, `collision` or `frames` that its setter refuses.
+        UnknownNameError: A name in `frames` that the model lacks.
     """
 
     def __init__(
@@ -459,8 +461,7 @@ class RobotVisual(Layer):
         q = (q[None] if q.ndim == 1 else q).detach().clone()
         with torch.no_grad():
             poses = forward_kinematics(model, q).joint_poses
-        host_poses = poses.cpu().numpy()
-        return q, np.ascontiguousarray(host_poses, dtype=np.float32)
+        return q, np.ascontiguousarray(poses.cpu().numpy(), dtype=np.float32)
 
     def update(self, q: torch.Tensor | np.ndarray) -> None:
         """Show the configurations `q`.
@@ -649,11 +650,12 @@ class RobotVisual(Layer):
         return self._skeletons[part]
 
     def _vertices(self, body: int, mesh: Mesh) -> np.ndarray | None:
-        """Read the (V, 3) vertices of the collision mesh file of `mesh` on `body`.
+        """Read the (V, 3) vertices of the mesh file of `mesh`, before its scale.
 
-        A skeleton sizes the body by them. A file that `_mesh` cannot read gives `None`
-        and a warning, and the skeleton sizes the body without it. A skeleton does not
-        need the file, while the collision overlay, which draws it, raises.
+        `mesh` is a collision mesh on `body`, and a skeleton sizes the body by them. A
+        file that `_mesh` cannot read gives `None` and a warning, and the skeleton sizes
+        the body without it. A skeleton does not need the file, while the collision
+        overlay, which draws it, raises.
         """
         try:
             return np.asarray(self._mesh(body, mesh).vertices)
@@ -896,7 +898,8 @@ class RobotVisual(Layer):
                 or `False` for none.
 
         Raises:
-            ArgumentError: A string for `frames`.
+            ArgumentError: A string for `frames`, or a frame id out of range.
+            UnknownNameError: A frame name the model lacks (from `Model.frame_id`).
         """
         # A string is a sequence of one-letter names.
         if isinstance(frames, str):
@@ -1014,7 +1017,8 @@ class RobotVisual(Layer):
             free = [k for k in range(len(theme.hues)) if theme.hue(k) not in taken]
             self._index = free[0] if free else len(taken)
 
-        # The skeletons recolour in place.
+        # Keep the old theme's mesh and overlay colours for the check below, then take
+        # the new theme. The skeletons recolour in place.
         body = self._theme.shade(self.hue, "body")
         overlay = (self._theme.collision, self._theme.collision_opacity)
         self._theme = theme
@@ -1064,8 +1068,9 @@ class RobotVisual(Layer):
         # shape's own axes, a round side's half length along its z and its radius
         # across it, and the radius of a ball swept round it.
         if fit.bodies:
-            placed = se3.compose(poses[fit.bodies], fit.placements.to(poses.dtype))
-            world = placed.numpy()
+            world = se3.compose(
+                poses[fit.bodies], fit.placements.to(poses.dtype)
+            ).numpy()
             axes = _axes(world)
             axis = axes[:, 2]  # each shape's own z
             sizes = fit.sizes.astype(world.dtype)
@@ -1080,8 +1085,9 @@ class RobotVisual(Layer):
 
         # The extreme vertices of the collision meshes, each a point.
         if len(fit.points):
-            world_points = se3.act(poses[fit.point_bodies], fit.points.to(poses.dtype))
-            points = world_points.numpy()
+            points = se3.act(
+                poses[fit.point_bodies], fit.points.to(poses.dtype)
+            ).numpy()
             lows.append(points)
             highs.append(points)
 

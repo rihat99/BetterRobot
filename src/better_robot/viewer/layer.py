@@ -110,8 +110,7 @@ def from_z(direction: np.ndarray) -> np.ndarray:
     axis = torch.where(
         sine > 1e-9, turn / sine.clamp_min(1e-9), unit.new_tensor([1.0, 0.0, 0.0])
     )
-    rotations = so3.exp(axis * torch.atan2(sine, unit[..., 2:]))
-    return rotations.numpy()
+    return so3.exp(axis * torch.atan2(sine, unit[..., 2:])).numpy()
 
 
 def as_triangles(faces: np.ndarray, *, vertices: int) -> np.ndarray:
@@ -276,8 +275,8 @@ class Layer(ABC):
     def redraw(self) -> None:
         """Push the layer's current step to the scene again, after an array edit.
 
-        This is a live update. It does nothing before the layer is added to a viewer or
-        while it is hidden.
+        This is a live update. It does nothing before the layer is added to a viewer.
+        While hidden it pushes nothing, but the automatic aim reads its boxes again.
         """
         if self.viewer is not None:
             self.viewer.redraw(self)

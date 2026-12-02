@@ -168,6 +168,8 @@ class RobotCapsules:
             DtypeMismatchError: Capsules that are not in the state's dtype. Move them
                 with `to`.
             DeviceMismatchError: Capsules that are not on the state's device.
+            IndexError: A frame id outside the state's model, on the CPU. It is
+                torch's own error, raised by the indexing.
         """
         _check_attached("capsules", self.starts, state)
 

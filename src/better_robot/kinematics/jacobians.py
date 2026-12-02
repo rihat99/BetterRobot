@@ -158,8 +158,8 @@ def point_jacobian_of_ids(
     Returns:
         (B..., K, 3, nv) Jacobian of each point.
     """
-    # The column table masked by the support of each frame's parent joint. One
-    # statement, so the full-width masked table dies inside it.
+    # The column table masked by the support of each frame's parent joint. Kept as one
+    # statement: the (B..., K, 6, nv_full) masked table is freed once it is reduced.
     forward_plan = fk_plan(model, dtype=state.q.dtype, device=state.q.device)
     joints = forward_plan.frame_parents[frame_ids]
     plan = jacobian_plan(model, dtype=state.q.dtype, device=state.q.device)
@@ -167,8 +167,8 @@ def point_jacobian_of_ids(
         model, state.jacobian_columns.unsqueeze(-3) * plan.support_mask[joints]
     )  # (B..., K, 6, nv)
 
-    # The world linear rows, moved from the world origin to each point. One statement,
-    # so the rotated offsets die inside it.
+    # The world linear rows, moved from the world origin to each point. `position` is
+    # one statement, so the (B..., K, 3) rotated offsets are freed once added.
     transform = state.frame_transforms[..., frame_ids, :, :]  # (B..., K, 3, 4)
     position = (transform[..., :3] @ points.unsqueeze(-1)).squeeze(-1) + transform[
         ..., 3
@@ -306,14 +306,16 @@ def _world_time_variation(
 
     # The world spatial velocity of each column's owner, J_owner v, sums the columns
     # that support it, weighted by v: one (6, nv_full) product, not a Jacobian per
-    # joint. One statement, so the weighted table dies inside it.
+    # joint. Kept as one statement: the (B..., 6, nv_full) weighted table is freed
+    # before the drift allocates.
     owner = (
         (columns * full_tangent(model, v).unsqueeze(-2)) @ plan.owner_support
     ).transpose(-1, -2)
 
     # Each full-width column [a; b] drifts with its owner's twist [u; w]:
     # ad([u; w]) = [[ŵ, û], [0, ŵ]], one cross per block, so the drift is
-    # [w × a + u × b; w × b]. One statement, so w × a and u × b die inside it.
+    # [w × a + u × b; w × b]. `linear` is one statement, so the (B..., nv_full, 3)
+    # products w × a and u × b are freed once summed.
     column = columns.transpose(-1, -2)  # (B..., nv_full, 6), as owner
     linear = _cross(owner[..., 3:], column[..., :3]) + _cross(
         owner[..., :3], column[..., 3:]
@@ -348,8 +350,8 @@ def _express(
     if reference == "world":
         return world
 
-    # Move the linear rows from the world origin to the point, in one statement so the
-    # moved rows die inside it.
+    # Move the linear rows from the world origin to the point. Kept as one statement:
+    # the (B..., 3, nv) moved rows are freed once concatenated.
     angular = world[..., 3:, :]
     aligned = torch.cat(
         (

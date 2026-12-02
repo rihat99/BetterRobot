@@ -126,15 +126,16 @@ class SequentialQP(Solver):
             )
 
         # The first program is solved here, cold: a first state then has every key of
-        # a stepped one. The (B, N, N) damped matrix stays inline to die with the call.
+        # a stepped one. The (B, N, N) damped matrix is an argument, not a name, so it
+        # is freed when `solve_qp` returns.
         damping = torch.full_like(loss, self.damping)
         matrix, lower, upper = _program(problem, x, rows, self.gain, 1.0)
         solution = solve_qp(
             _damped(normal, damping), normal.g, rows=matrix, lower=lower, upper=upper
         )
 
-        # `grad_norm` is the gradient of the loss plus the rows' multipliers, in one
-        # expression so that its (B, N) terms die inside it.
+        # `grad_norm` is the gradient of the loss plus the rows' multipliers. It is kept
+        # as one expression, so that its (B, N) terms are freed once reduced.
         extra: dict[str, Any] = {
             "damping": damping,
             "growth": torch.full_like(loss, 2.0),
@@ -168,7 +169,8 @@ class SequentialQP(Solver):
         point, point_loss = state.extra["iterate"]
 
         # The program at the iterate, warm-started from the last one. The (B, N, N)
-        # damped matrix stays inline to die with the call.
+        # damped matrix is an argument, not a name, so it is freed when `solve_qp`
+        # returns.
         matrix, lower, upper = _program(problem, point, rows, self.gain, 1.0)
         solution = solve_qp(
             _damped(normal, damping),
@@ -204,9 +206,10 @@ class SequentialQP(Solver):
             repair = excess - _excess(rows, linear)
 
             # Two prices of a unit of violation that multipliers drifting apart on
-            # redundant rows do not raise: the share of the multipliers' pull along a
-            # row, and what the step's repair costs the loss model. Each is one
-            # expression, so that its batch-sized temporaries die inside it.
+            # redundant rows do not raise: `along`, the share of the multipliers' pull
+            # along a row, and `steering`, what the step's repair costs the loss model.
+            # Each price is one statement after `pull`, so its temporaries, such as
+            # the (B, M, N) squared Jacobian, are freed inside it.
             pull = (
                 (rows.jacobian @ (dual.unsqueeze(-2) @ rows.jacobian).transpose(-1, -2))
                 .squeeze(-1)
@@ -249,8 +252,8 @@ class SequentialQP(Solver):
         new_radius = torch.where(state.done, radius, new_radius.clamp_min(1e-12))
 
         # Done once the iterate is within `tolerance` and the gradient of the loss plus
-        # the rows' multipliers, or a taken step, is small. The gradient is one
-        # expression, so that its (B, N) terms die inside it.
+        # the rows' multipliers, or a taken step, is small. The gradient is kept as one
+        # expression, so that its (B, N) terms are freed once reduced.
         gradient_tolerance, _, step_tolerance = tolerances(
             state.loss.dtype, self.gradient_tolerance, None, self.step_tolerance
         )
@@ -360,7 +363,8 @@ def track(
 
     Args:
         x: (B, *event) tensor of each variable, by name.
-        step: (N,) bound on each entry of `delta`, or one positive number for all.
+        step: () or (N,) bound on each entry of `delta`, or one positive number for
+            all.
         warm: The program's solution of the last call, or None on a first call.
         gain: Share of a row's distance to its bound that a call may use, in (0, 1].
         damping: Multiple of the identity added to `H`, at least 0.
@@ -405,7 +409,8 @@ def track(
     reserve = torch.minimum(_RESERVE * reach, (upper[:, :count] - lower[:, :count]) / 2)
 
     # The program, with the damping on its diagonal and the reserve on its rows. Its
-    # (B, N, N) and (B, M) arguments stay inline to die with the call.
+    # (B, N, N) and (B, M) arguments are not names, so they are freed when
+    # `solve_qp` returns.
     diagonal = torch.full_like(normal.g, damping)
     solution = solve_qp(
         normal.H + torch.diag_embed(diagonal),

@@ -159,7 +159,7 @@ def umeyama(
     )
     rotation = (u * correction.unsqueeze(-2)) @ vh
 
-    # One statement, so the squared norms die inside it.
+    # Kept as one statement, so the (..., N) squared norms are freed once summed.
     source_variance = (normalized_weights * source_centered.square().sum(dim=-1)).sum(
         dim=-1
     )

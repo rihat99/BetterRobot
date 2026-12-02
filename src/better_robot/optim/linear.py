@@ -169,7 +169,7 @@ class Normal:
             keep: (B or 1, N) mask, 0 for a column to freeze.
         """
         keep = keep.expand(self.g.shape[0], -1).to(self.g.dtype)
-        # One statement, so the (B, N, N) product dies inside it.
+        # Kept as one statement, so the (B, N, N) products are freed once summed.
         H = self.H * keep.unsqueeze(-1) * keep.unsqueeze(-2) + torch.diag_embed(
             1.0 - keep
         )
@@ -202,7 +202,8 @@ class Normal:
         scale, scaled = unit_diagonal(self.H.double(), damping, floor)
         factor, info = torch.linalg.cholesky_ex(scaled)
         g = _cut(g, info)
-        # One statement, so the (B, N, 1) right-hand side dies inside it.
+        # Kept as one statement, so the (B, N, 1) right-hand side is freed once
+        # solved.
         delta = factored_solve(factor, -(g * scale).unsqueeze(-1)).squeeze(-1) * scale
         return _usable_step(delta, info == 0, self.g.dtype, self.lower, self.upper)
 
@@ -309,7 +310,7 @@ class BandedNormal:
         """
         keep = keep.expand(self.g.shape[0], -1).to(self.g.dtype)
         k = self._to_band(keep, fill=1.0)
-        # One statement, so the (B, K, S, S) product dies inside it.
+        # Kept as one statement, so the (B, K, S, S) products are freed once summed.
         diagonal = self.diagonal * k.unsqueeze(-1) * k.unsqueeze(-2) + torch.diag_embed(
             1.0 - k
         )
@@ -367,7 +368,7 @@ class BandedNormal:
         scale, factorization, failed = self._factor(damping, floor)
         g = _cut(g, failed)
         rhs = -self._to_band(g.double()) * scale
-        # One statement, so the (B, K, S, 1) solution dies inside it.
+        # Kept as one statement, so the (B, K, S, 1) solution is freed once scaled.
         delta = self._from_band(
             self._substitute(factorization, rhs.unsqueeze(-1)).squeeze(-1) * scale
         )
@@ -536,7 +537,7 @@ class ArrowNormal:
             * self.band._to_band(keep_time, fill=1.0).unsqueeze(-1)
             * keep_shared[:, None, None]
         )
-        # One statement, so the (B, Ns, Ns) product dies inside it.
+        # Kept as one statement, so the (B, Ns, Ns) products are freed once summed.
         corner = self.corner * keep_shared.unsqueeze(-1) * keep_shared.unsqueeze(
             -2
         ) + torch.diag_embed(1.0 - keep_shared)
@@ -598,8 +599,8 @@ class ArrowNormal:
         rhs_shared = -g[:, layout.shared_columns] * scale_shared
 
         # The band eliminates the time part: one substitution solves for the border
-        # columns and the time right-hand side together. One statement, so their
-        # (B, K, S, Ns + 1) stack dies inside it.
+        # columns and the time right-hand side together. Kept as one statement, so
+        # their (B, K, S, Ns + 1) stack is freed once solved.
         solved = self.band._substitute(
             factorization, torch.cat([border, rhs_time.unsqueeze(-1)], dim=-1)
         )
@@ -637,7 +638,7 @@ class ArrowNormal:
         layout = self.band.layout
         time, shared = delta[:, layout.time_columns], delta[:, layout.shared_columns]
 
-        # One statement, so the two (B, K, S) factors die inside it.
+        # Kept as one statement, so the two (B, K, S) factors are freed once summed.
         cross = (
             self.band._to_band(time)
             * (self.border @ shared[:, None, :, None]).squeeze(-1)

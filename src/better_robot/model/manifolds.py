@@ -81,7 +81,7 @@ def _so2_compose(
     """
     cos_d = torch.cos(angle)
     sin_d = torch.sin(angle)
-    # One statement, so the summed cosine and sine die inside it.
+    # Kept as one statement, so the summed cosine and sine are freed once stacked.
     pair = torch.stack(
         (cos_t * cos_d - sin_t * sin_d, sin_t * cos_d + cos_t * sin_d), dim=-1
     )
@@ -107,12 +107,14 @@ def _circle_difference(q0: torch.Tensor, q1: torch.Tensor) -> torch.Tensor:
 
 
 def _rotation_integrate(q: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
-    # One statement, so the step and the product die inside it.
+    # Kept as one statement, so the (..., 4) step is freed before the product is
+    # normalised.
     return so3.normalize_raw(so3.compose_raw(q, so3.exp_raw(v)))
 
 
 def _rotation_difference(q0: torch.Tensor, q1: torch.Tensor) -> torch.Tensor:
-    # One statement, so the inverse and the relative rotation die inside it.
+    # Kept as one statement, so the (..., 4) inverse and relative rotation are freed
+    # as soon as they are used.
     return so3.log_raw(so3.normalize_raw(so3.compose_raw(so3.inverse_raw(q0), q1)))
 
 
@@ -173,12 +175,13 @@ def _plane_difference(q0: torch.Tensor, q1: torch.Tensor) -> torch.Tensor:
 
 
 def _rigid_integrate(q: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
-    # One statement, so the step and the product die inside it.
+    # Kept as one statement, so the (..., 7) step is freed before the product is
+    # normalised.
     return se3.normalize_raw(se3.compose_raw(q, se3.exp_raw(v)))
 
 
 def _rigid_difference(q0: torch.Tensor, q1: torch.Tensor) -> torch.Tensor:
-    # One statement, so the inverse dies inside it.
+    # Kept as one statement, so the (..., 7) inverse is freed as soon as it is used.
     return se3.log_raw(se3.compose_raw(se3.inverse_raw(q0), q1))
 
 

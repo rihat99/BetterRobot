@@ -195,7 +195,8 @@ def forward_dynamics(
 
     # cholesky_ex and two triangular solves leave the check to us (torch.cholesky_solve
     # reads its own back to the host): no host sync, so the call can be captured in a
-    # CUDA graph. One statement for the first solve, so the net torque dies inside it.
+    # CUDA graph. The first solve is one statement, so the (..., nv, 1) net torque is
+    # freed once solved.
     factor, info = torch.linalg.cholesky_ex(_mass_matrix(model, kin))
     half = torch.linalg.solve_triangular(
         factor, (tau - bias).unsqueeze(-1), upper=False

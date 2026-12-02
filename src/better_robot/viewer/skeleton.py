@@ -76,8 +76,8 @@ _MARKER = 0.6
 # A trunk's box pads its sphere centres by this share of their median radius.
 _TRUNK_PAD = 0.7
 
-# A second frame of a body is a ball of at most this share of the body's smallest
-# half extent, and of at least _HEAD_MIN of it: a smaller frame (a sensor) is no head.
+# A second frame of a body is a ball of at most _HEAD_CAP of the body's smallest half
+# extent, and of at least _HEAD_MIN of it: a smaller frame (a sensor) is no head.
 _HEAD_CAP = 0.64
 _HEAD_MIN = 0.3
 
@@ -121,7 +121,8 @@ _KINDS = {
 }  # fmt: skip
 
 # Per joint kind, its blocks: (unit mesh, part, rigid in the parent group or in the
-# child, scale over the radius). The planar plate is thin in the joint's xy plane.
+# child, scale over the radius). The planar plate lies in the joint's xy plane, thin
+# along z.
 _GLYPHS = {
     "revolute": (
         ("cylinders", "drum", True, (1.0, 1.0, 2 * _HALF)),
@@ -169,10 +170,11 @@ class SkeletonRecipe:
 
     Attributes:
         glyphs: "kind" draws one glyph per joint kind, joined by rods. "ball" draws
-            one ball per cluster of close joints, joined by sticks. The sticks of the
-            figure run on from the last joint of a chain to the end of its body: to a
-            small ball there with "ball", else to a round cap of the rod's width. Its
-            trunks draw only their heads, as balls.
+            one ball per cluster of close joints, joined by sticks: a stick figure.
+            With `bodies=True` the sticks of the figure run on from the last joint
+            of a chain to the end of its body (to a small ball there with "ball",
+            else to a round cap of the rod's width), and its trunks draw only their
+            heads, as balls.
         bones: Radius of a rod or stick over the reference glyph radius; 0 draws
             none.
         limits: If True, draw the limit arc of each bounded revolute joint, with a
@@ -865,8 +867,8 @@ def _leaf_caps(tree: _Tree, clouds: Mapping[int, list[_Cloud]], *, kind: bool) -
 
     A leaf glyph is at most 1.25 times the median radius of the spheres it carries.
     Without spheres, a glyph of its kind (`kind=True`) is at most 1.25 times the
-    middle half extent of its collision points in its own frame. It is never under
-    0.2 reference radii (Tiago's actuated finger joints carry 2 mm placeholder
+    middle half extent of its collision points in its own frame. The cap is never
+    under 0.2 reference radii (Tiago's actuated finger joints carry 2 mm placeholder
     boxes).
     """
     radius = dict(tree.radius)
@@ -884,8 +886,9 @@ def _leaf_caps(tree: _Tree, clouds: Mapping[int, list[_Cloud]], *, kind: bool) -
             points = np.concatenate(
                 [cloud.origin + cloud.points @ cloud.rotation.T for cloud in clouds[j]]
             )
-            local = (points - tree.origin[j]) @ tree.rotation[j]
-            extents = np.sort(np.ptp(local, axis=0))
+            extents = np.sort(
+                np.ptp((points - tree.origin[j]) @ tree.rotation[j], axis=0)
+            )
             size = float(extents[1]) / 2
 
         radius[j] = min(radius[j], max(_LEAF_CAP * size, _LEAF_FLOOR * tree.reference))
@@ -935,8 +938,9 @@ def _solve(
 
     One deterministic pass places the glyphs. Joints with a child joint come first,
     those that cannot slide sideways (`across`) before the others, each in index
-    order. The leaf joints come last. So a proximal glyph keeps its place and a
-    distal one gives way, and a leaf gives way last because its drum ends its chain.
+    order. Leaf joints come last, in the same order. A glyph gives way to those
+    placed before it, so a proximal glyph keeps its place and a leaf gives way to
+    every joint with a child.
 
     A glyph is tested against every placed glyph closer to it than the sum of their
     sizes (each with room to slide). These are the glyphs of its rigid groups
@@ -1335,10 +1339,12 @@ def _crowns(
                 continue
 
             # The leaf's geometry, in the leaf's frame, must be round.
-            world = np.concatenate(
-                [c.origin + c.points @ c.rotation.T for c in clouds[leaf]]
+            points = (
+                np.concatenate(
+                    [c.origin + c.points @ c.rotation.T for c in clouds[leaf]]
+                )
+                @ tree.rotation[leaf]
             )
-            points = world @ tree.rotation[leaf]
             long, wide = np.sort(np.ptp(points, axis=0))[:0:-1]
             if long <= 2.0 * wide:
                 crowned[leaf] = first
@@ -1426,8 +1432,10 @@ def _head(
             continue
 
         radius = min(float(np.median(half)), _HEAD_CAP * float(body[2].min()))
+        # A frame inside the body's box, padded by half its radius, sits round a
+        # joint and is no head.
         distance = np.abs(body[1].T @ (center - body[0]))
-        inside = np.all(distance <= body[2] + 0.5 * radius)  # round a joint
+        inside = np.all(distance <= body[2] + 0.5 * radius)
         long, wide = np.sort(half)[:0:-1]
         small = radius < _HEAD_MIN * float(body[2].min()) or long > 2.0 * wide
         if not (inside or small or not rises(center, radius, body)):

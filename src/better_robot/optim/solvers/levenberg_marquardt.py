@@ -97,8 +97,9 @@ class LevenbergMarquardt(Solver):
         normal_new, loss_new, terms_new, _ = linearize(problem, candidate)
         decrease = state.loss - loss_new
         accept = (decrease > 0) & torch.isfinite(loss_new) & ~state.done
-        predicted = normal.predicted_decrease(delta)
-        new_damping, new_growth = nielsen(state, decrease, predicted, accept, most=1.0)
+        new_damping, new_growth = nielsen(
+            state, decrease, normal.predicted_decrease(delta), accept, most=1.0
+        )
 
         # Done on a small gradient, on a small change by an accepted step, or at the
         # largest damping.

@@ -37,7 +37,7 @@ def _sent(value: Any) -> Any:
 def _differs(old: Any, new: Any) -> bool:
     """Tell whether writing `new` over `old` is a change.
 
-    viser decides it so before it runs a control's callbacks.
+    viser makes the same test before it runs a control's callbacks.
     """
     try:
         return bool(old != new)

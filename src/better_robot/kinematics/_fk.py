@@ -114,15 +114,15 @@ def world_transforms(
         quaternion = q_full[:, plan.quaternion_columns]  # (N, n, 4)
         outer = quaternion.unsqueeze(-1) * quaternion.unsqueeze(-2)
         # The trace is |q|², so the quotient holds the products of the unit quaternion.
-        # One statement, so the trace dies inside it.
+        # Kept as one statement, so the (N, n) trace is freed once used.
         outer = outer / outer.diagonal(dim1=-2, dim2=-1).sum(-1)[..., None, None]
         features.append(outer.flatten(-3))
 
     if plan.linear_columns.numel():
         features.append(q_full.index_select(-1, plan.linear_columns))
 
-    # Each joint's own features, in level order. One statement, so the concatenated
-    # features die inside it.
+    # Each joint's own features, in level order. Kept as one statement, so the
+    # concatenation of every joint's features is freed once gathered.
     if features:
         gathered = (
             torch.cat(features, dim=-1)
@@ -149,8 +149,8 @@ def world_transforms(
         )
         joint = plan.bias + torch.einsum("njf,jfab->njab", gathered, plan.weight)
 
-        # A rare joint kind writes the matrix of its own `placement` into its slot, in
-        # one statement so the matrix dies inside it.
+        # A rare joint kind writes the matrix of its own `placement` into its slot.
+        # Kept as one statement, so the (N, 1, 4, 4) matrix is freed once copied.
         for slot, joint_id, start, width in plan.fallbacks:
             pose = model.joints[joint_id].placement(q_full[:, start : start + width])
             joint = joint.index_copy(1, slot, se3.to_matrix_raw(pose).unsqueeze(1))

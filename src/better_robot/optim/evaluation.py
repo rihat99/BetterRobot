@@ -74,7 +74,8 @@ class Evaluation:
     A cached value is computed at most once.
 
     Args:
-        x: (B, *event) tensor of each variable, by name, checked by `checked_values`.
+        x: (B, *event) tensor of each variable, by name, already checked: the output
+            of `checked_values` or a step taken from it.
 
     Attributes:
         batch: Batch size B of the problem.
@@ -250,9 +251,13 @@ def residual_loss(term: Term, weighted_value: torch.Tensor) -> torch.Tensor:
     if term.kernel is None:
         return 0.5 * weighted_value.square().flatten(1).sum(-1)
 
-    squared_norm = weighted_value.square().sum(-1)
-    group_loss = term.kernel.rho(squared_norm)
-    return group_loss.reshape(weighted_value.shape[0], -1).sum(-1)
+    # Kept as one statement, as in `irls`: no name holds the (B, ...) squared norms
+    # and their kernel values past it.
+    return (
+        term.kernel.rho(weighted_value.square().sum(-1))
+        .reshape(weighted_value.shape[0], -1)
+        .sum(-1)
+    )
 
 
 def irls(term: Term, weighted_value: torch.Tensor) -> torch.Tensor | float:
@@ -268,7 +273,7 @@ def irls(term: Term, weighted_value: torch.Tensor) -> torch.Tensor | float:
     if term.kernel is None:
         return 1.0
 
-    # One expression, so that the batch-sized squared norms die inside it.
+    # Kept as one statement: no name holds the (B, ...) squared norms past it.
     return (
         term.kernel.weight(weighted_value.detach().square().sum(-1))
         .sqrt()

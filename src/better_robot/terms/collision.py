@@ -255,7 +255,7 @@ def self_clearance(
         rows = (
             normal.unsqueeze(-2) @ (gather(points, first) - gather(points, second))
         ).squeeze(-2)
-        # One statement, so the slope dies inside it.
+        # Kept as one statement, so the hinge slope is freed once multiplied.
         if hinge:
             rows = (
                 smooth_hinge_slope(gap(distance, index), banded(index))[..., None]

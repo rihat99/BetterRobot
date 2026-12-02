@@ -58,8 +58,7 @@ class CameraFrustum:
 
     @override
     def __repr__(self) -> str:
-        pose_array = np.asarray(self.pose, dtype=np.float64)
-        pose = np.round(pose_array, 3).tolist()
+        pose = np.round(np.asarray(self.pose, dtype=np.float64), 3).tolist()
         return (
             f"CameraFrustum(pose={pose}, fov={self.fov:.3f}, aspect={self.aspect:.3f})"
         )
@@ -215,8 +214,9 @@ def vertices_in_sphere(
     Returns:
         (K,) indices of the vertices within `radius` of `center`.
     """
-    world = np.asarray(_world(vertices, pose))
-    distance_squared = ((world - np.asarray(center)) ** 2).sum(-1)
+    distance_squared = (
+        (np.asarray(_world(vertices, pose)) - np.asarray(center)) ** 2
+    ).sum(-1)
     return np.nonzero(distance_squared <= radius * radius)[0]
 
 
@@ -265,8 +265,9 @@ def project(
     # Rotate the points into the camera frame.
     view = np.asarray(camera.pose, dtype=np.float64)
     xyzw = view[3:] / max(float(np.linalg.norm(view[3:])), 1e-8)
-    points = np.asarray(_world(vertices, pose), dtype=np.float64)
-    world = torch.from_numpy(points - view[:3])
+    world = torch.from_numpy(
+        np.asarray(_world(vertices, pose), dtype=np.float64) - view[:3]
+    )
     world_to_camera = so3.inverse(torch.from_numpy(xyzw))
     camera_space = so3.act(world_to_camera, world).numpy()
 

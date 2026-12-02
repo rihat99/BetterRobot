@@ -142,7 +142,8 @@ class _Scaled:
             (B, 1, N) gradient and its (B,) relative size.
         """
         inside = torch.clamp(value, self.lower, self.upper)
-        # One statement, so the (B, M) value each row is held at dies inside it.
+        # Kept as one statement, so the (B, M) value each row is held at is freed once
+        # subtracted.
         gap = value - torch.where(
             dual > 0, self.upper, torch.where(dual < 0, self.lower, inside)
         )
@@ -199,7 +200,8 @@ def _active_set_step(
     weighted = (problem.A * stiff.unsqueeze(-1)).mT
     factor, info = torch.linalg.cholesky_ex(problem.H + torch.bmm(weighted, problem.A))
     pull, force = stiff * bound, dual
-    # Each solve is one statement, so its (B, N, 1) right-hand side dies inside it.
+    # Each solve is kept as one statement, so its (B, N, 1) right-hand side is freed
+    # once solved.
     y = factored_solve(
         factor, (torch.bmm((pull - force).unsqueeze(-2), problem.A) - problem.c).mT
     ).mT
@@ -225,8 +227,8 @@ def _active_set_step(
     strict = torch.where(yields & (gap * dual > 0), nothing, gap)
 
     # A row value is as precise as the products it sums: rows held at 0 have values of
-    # rounding size. reach is the largest Σⱼ |A_ij y_j|, in one statement so that the
-    # (B, 1, M) sums die inside it.
+    # rounding size. reach is the largest Σⱼ |A_ij y_j|. Kept as one statement, so the
+    # (B, M, N) absolute rows and the (B, 1, M) sums are freed once reduced.
     reach = torch.bmm(y.abs(), problem.A.abs().mT).amax((-2, -1))
 
     # Exact where no held row asked for a multiplier the clamp cut and both residuals
@@ -403,9 +405,11 @@ def solve_qp(
     gram = torch.bmm(problem.A.mT, problem.A)
 
     # The rows weigh as much as the objective:
-    # trace(cold · gram) = trace(unit-diagonal H) = N.
-    trace = gram.diagonal(dim1=-2, dim2=-1).sum(-1)
-    cold = (size / trace.clamp_min(1e-300)).clamp(*_PENALTIES)
+    # trace(cold · gram) = trace(unit-diagonal H) = N. Kept as one statement: the
+    # (B,) trace is freed at once instead of living through the solve.
+    cold = (size / gram.diagonal(dim1=-2, dim2=-1).sum(-1).clamp_min(1e-300)).clamp(
+        *_PENALTIES
+    )
 
     # A cold call starts from zero, a warm call from the last solution.
     if warm is None:
@@ -453,12 +457,17 @@ def solve_qp(
     # vanish at its minimiser even when the rows cannot all hold, so a long stretch of
     # such problems leaves a penalty the next problem can use. Both sides are floored
     # at `_SETTLED`: a pair that has converged keeps its penalty instead of following
-    # rounding.
-    lag = (value - z).abs().amax(-1)
-    largest = torch.maximum(value.abs().amax(-1), z.abs().amax(-1))
-    behind = lag / largest.clamp_min(1e-300)
-    ratio = behind.clamp_min(_SETTLED) / ahead.clamp_min(_SETTLED)
-    change = ratio.sqrt().clamp(1.0 / _RETUNE, _RETUNE)
+    # rounding. `behind` is the largest gap between the rows' values and z, relative
+    # to the largest entry of either. It and `change` are one statement each, so
+    # their (B,) parts are freed before `_active_set_step` allocates.
+    behind = (value - z).abs().amax(-1) / torch.maximum(
+        value.abs().amax(-1), z.abs().amax(-1)
+    ).clamp_min(1e-300)
+    change = (
+        (behind.clamp_min(_SETTLED) / ahead.clamp_min(_SETTLED))
+        .sqrt()
+        .clamp(1.0 / _RETUNE, _RETUNE)
+    )
     penalty = torch.clamp(penalty * change, cold / _RANGE, cold * _RANGE)
 
     # The active-set step replaces the last step where it is exact.

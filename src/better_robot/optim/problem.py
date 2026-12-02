@@ -427,11 +427,11 @@ class Problem:
         problem's variables and raises `ArgumentError` when a custom
         `autograd.Function` on their path has a backward that autograd cannot
         differentiate (it runs under `torch.no_grad`, detaches its result or is
-        `once_differentiable`). It also raises when such a backward returns zeros
-        built without the incoming gradient, such as a rounding op's: give such a
-        term an analytic `jacobian`. A `torch.compile`d function in a time-local term
-        without `jacobian` raises torch's `RuntimeError` at the first linearization,
-        whose batched backward passes it cannot run.
+        `once_differentiable`). It also raises when a custom backward on that path
+        returns zeros built without the incoming gradient, such as a rounding op's:
+        give such a term an analytic `jacobian`. A `torch.compile`d function in a
+        time-local term without `jacobian` raises torch's `RuntimeError` at the first
+        linearization, whose batched backward passes it cannot run.
 
         Args:
             name: The name of the term.
@@ -529,7 +529,8 @@ class Problem:
             lower: A number or a tensor of the output's shape (with or without the
                 batch axis), in the output's unit. None leaves that side open.
             upper: Like `lower`. At least one side is given.
-            weight: (B, ..., k) or (..., k), as for `equality`.
+            weight: A positive number, or a (B, ..., k) or (..., k) tensor, as for
+                `equality`.
             reads: The names `fn` reads, as for `equality`.
             jacobian: Optional analytic Jacobian, as for `equality`.
 
@@ -672,7 +673,8 @@ class Problem:
                 variables.
 
         Returns:
-            The normal equations (a `Normal`) and the (B,) loss.
+            The normal equations (a `Normal`, `BandedNormal` or `ArrowNormal`) and
+            the (B,) loss.
         """
         return linearize(self, x)[:2]
 

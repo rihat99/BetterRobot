@@ -93,8 +93,8 @@ class SkinnedMeshLayer(Layer):
         # For bounds without skinning: per bone, the box in its bind frame of the
         # vertices it carries at least a quarter of (each vertex's main bone always
         # does), turned with the bone at each step. A vertex is a blend of points in
-        # these boxes, plus what its bones under a quarter add. `local` stays one
-        # statement so that its per-vertex temporaries die with it.
+        # these boxes, plus what its bones under a quarter add. `local` is one
+        # statement, so its per-vertex temporaries are freed once it is built.
         main = np.minimum(0.25, self.weights.max(axis=1, keepdims=True))
         rows, bones = np.nonzero((self.weights > 0.0) & (self.weights >= main))
         local = so3.act(
@@ -169,8 +169,7 @@ class SkinnedMeshLayer(Layer):
             `(lo, hi)`, each (B, 3).
         """
         poses = self.bone_poses[step, self._carriers]
-        matrices = so3.to_matrix(torch.from_numpy(poses[:, 3:]))
-        turn = matrices.numpy()  # (B, 3, 3)
+        turn = so3.to_matrix(torch.from_numpy(poses[:, 3:])).numpy()  # (B, 3, 3)
         centre, half = self._boxes
         middle = poses[:, :3] + np.einsum("bij,bj->bi", turn, centre)
         # The half extent of the turned box along the world axes.
