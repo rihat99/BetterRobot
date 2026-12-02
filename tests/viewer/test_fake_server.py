@@ -1,6 +1,9 @@
-"""The stand-in server against viser: every method of ``FakeServer`` binds like viser's, every attribute and method
-the viewer (or an app on it, BetterHuman's studio) uses on a stand-in handle exists on the viser class it stands for,
-and a control reads back the value it was given."""
+"""The stand-in server against viser.
+
+Every method of `FakeServer` binds like viser's. Every attribute and method that the
+viewer, or an app on it such as BetterHuman's studio, uses on a stand-in handle exists
+on the viser class it stands for. A control reads back the value it was given.
+"""
 
 from __future__ import annotations
 
@@ -39,7 +42,8 @@ from better_robot.viewer.tools import PoseGizmo
 from tests.support.ports import free_port
 from tests.support.robots import panda_urdf
 
-#: Methods that play the test or the browser, not viser: ``control`` finds a control, ``fire`` sends an event.
+# Methods that play the test or the browser, not viser: `control` finds a control, and
+# `fire` sends an event.
 STAND_IN_ONLY = {"control", "fire"}
 
 
@@ -56,18 +60,23 @@ def test_a_stand_in_handle_refuses_writes_after_remove() -> None:
 
 
 def test_a_stand_in_keeps_a_copy_of_each_array_it_is_sent_as_viser_does() -> None:
-    """The stand-in kept the arrays it was sent by reference, so the array-rule test of test_core passed its
-    points half with the push removed. viser serialises an array when it is sent."""
+    """Editing a sent array changes the stand-in's node only at the next show.
+
+    The stand-in kept the arrays it was sent by reference, so the array-rule test of
+    test_core passed its points half with the push removed. viser serialises an array
+    when it is sent.
+    """
     server = FakeServer()
     viewer = Viewer(server=server, ground=False)
     cloud = viewer.add(PointsLayer("cloud", np.zeros((1, 4, 3), np.float32)))
     node = server.scene.nodes["/cloud/cloud/points"]
-    cloud.points[0, :, 2] = (
-        0.5  # the layer's attribute: the array the add sent a slice of
-    )
+
+    # The layer's attribute: the array the add sent a slice of.
+    cloud.points[0, :, 2] = 0.5
     assert (node.points[:, 2] == 0.0).all() and (
         node.props["points"][:, 2] == 0.0
     ).all()
+
     viewer.show()
     np.testing.assert_allclose(node.points[:, 2], 0.5)
 
@@ -85,8 +94,12 @@ def test_removing_a_pointer_callback_that_is_not_held_does_nothing_as_on_viser()
 
 
 def test_a_value_set_from_code_runs_the_callbacks_as_on_viser() -> None:
-    """viser runs a control's callbacks at once when code sets a new value, with no client, and none for the value it
-    holds; the stand-in ran none, which hid a ``set_visible`` that showed layers it was not asked to."""
+    """Code setting a new value runs the callbacks with no client, as on viser.
+
+    viser runs a control's callbacks at once when code sets a new value, with no
+    client, and none for the value it holds. The stand-in ran none, which hid a
+    `set_visible` that showed layers it was not asked to.
+    """
     real = viser.ViserServer(host="127.0.0.1", port=free_port(), verbose=False)
     try:
         for gui in (real.gui, FakeServer().gui):
@@ -95,12 +108,16 @@ def test_a_value_set_from_code_runs_the_callbacks_as_on_viser() -> None:
             style = gui.add_dropdown(
                 "Style", options=("meshes", "medium"), initial_value="meshes"
             )
+
+            # Each callback records the value and the client it sees.
             for handle in (box, style):
                 handle.on_update(
                     lambda event, handle=handle: calls.append(
                         (handle.value, event.client)
                     )
                 )
+
+            # The value a control holds runs no callback, and a new value runs them.
             box.value, style.value = True, "meshes"
             box.value, style.value = False, "medium"
             assert calls == [(False, None), ("medium", None)], type(gui).__name__
@@ -125,6 +142,7 @@ def test_every_stand_in_method_binds_like_viser(fake: type, real: type) -> None:
         if callable(member) and not name.startswith("_")
     ]
     assert methods
+
     for name in methods:
         if name in STAND_IN_ONLY:
             continue
@@ -137,14 +155,20 @@ def test_every_stand_in_method_binds_like_viser(fake: type, real: type) -> None:
 
 
 def test_the_stand_in_theme_takes_no_parameter_viser_deprecates() -> None:
-    """``configure_theme(control_layout=)``, which viser 1.1 deprecates for the main panel's placement, stayed
-    on the stand-in although the viewer never passes it."""
+    """The stand-in's configure_theme takes no control_layout parameter.
+
+    `configure_theme(control_layout=)`, which viser 1.1 deprecates for the main panel's
+    placement, stayed on the stand-in although the viewer never passes it.
+    """
     assert "control_layout" not in inspect.signature(FakeGui.configure_theme).parameters
 
 
 def _drive_the_sidebar(viewer: Viewer) -> None:
-    """Each kind of sidebar control, and a refused change that turns into a notification: for every browser when code
-    set the value, for the one browser that made the choice otherwise."""
+    """Drive each kind of sidebar control, and a refused change.
+
+    A refused change turns into a notification: for every browser when code set the
+    value, and for the one browser that made the choice otherwise.
+    """
 
     def refuse(value: object) -> None:
         raise ArgumentError(f"cannot show {value}")
@@ -158,22 +182,24 @@ def _drive_the_sidebar(viewer: Viewer) -> None:
     )
     sidebar.checkbox("Robot", "Frames", value=False, on_change=print).value = True
     sidebar.button("Robot", "Reset", on_click=print).fire()
+
+    # With a second browser, a value that code sets is refused: it goes back to
+    # "meshes", and every browser shows a notification (the event has no client).
     style = server.gui.control("Style")
     server.clients[1] = FakeClient()
-    style.value = "medium"  # refused: back to "meshes", a notification shown in every browser (the event has no client)
+    style.value = "medium"
     assert (
         style.value == "meshes" and server.clients[0].notifications[0]["color"] == "red"
     )
-    style.fire(
-        SimpleNamespace(client_id=1, client=server.clients[1], target=style)
-    )  # browser 1's choice, refused
+
+    # Browser 1's choice, refused.
+    style.fire(SimpleNamespace(client_id=1, client=server.clients[1], target=style))
     assert [len(client.notifications) for client in server.clients.values()] == [1, 2]
-    robot = RobotVisual(
-        br.load(panda_urdf()), medium=SkeletonRecipe(limits=True), frames=True
-    )
-    viewer.add(robot).set_style(
-        "minimal"
-    )  # a robot joins the Robot section made above; both its skeletons are built
+
+    # A robot joins the Robot section made above, and both its skeletons are built.
+    model = br.load(panda_urdf())
+    robot = RobotVisual(model, medium=SkeletonRecipe(limits=True), frames=True)
+    viewer.add(robot).set_style("minimal")
     sidebar.remove("Robot")
     viewer.layers[1].redraw()
     viewer.set_theme(DARK)
@@ -182,10 +208,17 @@ def _drive_the_sidebar(viewer: Viewer) -> None:
 def _assert_binds_like(
     fake: Callable[..., Any], real: Callable[..., Any], where: str
 ) -> None:
-    """Every parameter of ``fake`` is one of ``real``'s with its default, at its position when it can be positional."""
-    ours = list(inspect.signature(fake).parameters.values())[1:]
-    theirs = list(inspect.signature(real).parameters.values())[1:]
+    """Assert each parameter of `fake` is one of `real`'s, with its default.
+
+    A parameter that can be positional also sits at the same position.
+    """
+    # The parameters after self.
+    fake_signature = inspect.signature(fake)
+    ours = list(fake_signature.parameters.values())[1:]
+    real_signature = inspect.signature(real)
+    theirs = list(real_signature.parameters.values())[1:]
     by_name = {parameter.name: parameter for parameter in theirs}
+
     for index, parameter in enumerate(ours):
         twin = by_name.get(parameter.name)
         assert twin is not None, (
@@ -194,18 +227,22 @@ def _assert_binds_like(
         assert parameter.default == twin.default, (
             f"{where}({parameter.name}=) default differs"
         )
-        if (
-            parameter.kind is parameter.POSITIONAL_OR_KEYWORD
-        ):  # a positional call must bind the same way
+
+        # A positional call must bind the same way.
+        if parameter.kind is parameter.POSITIONAL_OR_KEYWORD:
             assert theirs[index] == twin, (
                 f"{where}: {parameter.name} sits at another position"
             )
 
 
 def test_the_controls_an_app_adds_read_back_their_initial_values() -> None:
-    """BetterHuman's studio builds its panel on these calls; a dropdown starts at its first option unless told
-    otherwise, as on viser."""
+    """Each control an app adds reads back its initial value.
+
+    BetterHuman's studio builds its panel on these calls. A dropdown starts at its first
+    option unless told otherwise, as on viser.
+    """
     gui = FakeServer().gui
+
     assert gui.add_dropdown("Family", ("smpl", "mhr")).value == "smpl"
     assert (
         gui.add_dropdown(
@@ -213,6 +250,7 @@ def test_the_controls_an_app_adds_read_back_their_initial_values() -> None:
         ).value
         == "male"
     )
+
     assert (
         gui.add_slider(
             "LOD", min=0, max=2, step=1, initial_value=1, disabled=True
@@ -228,7 +266,10 @@ def test_the_controls_an_app_adds_read_back_their_initial_values() -> None:
 def test_every_handle_attribute_and_method_the_viewer_uses_exists_on_viser() -> None:
     server = FakeServer()
     server.clients[0] = FakeClient()
-    viewer = Viewer(server=server)  # its ground and the theme's backdrop included
+    # The viewer's ground and the theme's backdrop are checked too.
+    viewer = Viewer(server=server)
+
+    # One layer of each kind over three steps.
     rng = np.random.default_rng(0)
     points = rng.normal(size=(3, 8, 3)).astype(np.float32)
     faces = np.array([[0, 1, 2], [2, 3, 4]])
@@ -270,6 +311,8 @@ def test_every_handle_attribute_and_method_the_viewer_uses_exists_on_viser() -> 
         tags="v",
         valid=np.ones((3, 3), bool),
     )
+
+    # Play the layers: steps, opacity, visibility and a replacement.
     for step in range(3):
         viewer.show(step)
     for layer in (layers[1], layers[2], layers[6], layers[7]):
@@ -292,7 +335,8 @@ def test_every_handle_attribute_and_method_the_viewer_uses_exists_on_viser() -> 
     viewer.set_fps(10.0)
     viewer.remove("v")
     viewer.serve()
-    # the GUI calls of an app built on the viewer (BetterHuman's studio)
+
+    # The GUI calls of an app built on the viewer (BetterHuman's studio).
     server.gui.add_dropdown(
         "Family", options=("smpl", "mhr"), initial_value="smpl"
     ).value = "mhr"
@@ -318,6 +362,8 @@ def test_every_handle_attribute_and_method_the_viewer_uses_exists_on_viser() -> 
         for bone in handle.__dict__.get("bones", ())
     ]
     handles.append(server.gui.main_panel)
+
+    # Each attribute written and each method called exists on viser's class.
     used = set()
     for handle in handles:
         real = getattr(viser, handle.kind)
@@ -328,13 +374,15 @@ def test_every_handle_attribute_and_method_the_viewer_uses_exists_on_viser() -> 
                 or attribute in getattr(cls, "__annotations__", {})
                 for cls in real.__mro__
             ), (
-                f"the viewer writes {attribute!r} on a {handle.kind}, which viser's class lacks"
+                f"the viewer writes {attribute!r} on a {handle.kind}, "
+                "which viser's class lacks"
             )
         for method in handle.calls:
             used.add(f"{handle.kind}.{method}()")
             assert callable(getattr(real, method, None)), (
                 f"the viewer calls {method}() on a {handle.kind}"
             )
+
     assert {
         "MeshSkinnedBoneHandle.wxyz",
         "GuiFolderHandle.__enter__()",
