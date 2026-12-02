@@ -1,32 +1,42 @@
-"""Opt-in compilation of library calls: `compiled`, the one place the library calls ``torch.compile`` (C-PERF-5).
+"""Opt-in compilation of library calls.
 
-Eager stays the default; a caller who repeats a call asks for a compiled one. The wrapper handles what
-measurement found to go wrong when a library call is handed to ``torch.compile`` directly:
+`compiled` is the one place the library calls `torch.compile` (C-PERF-5). Eager stays
+the default; a caller who repeats a call asks for a compiled one. The wrapper handles
+what measurement found to go wrong when a library call is handed to `torch.compile`
+directly:
 
-- Plans and memoised model values built inside the trace. A model's first call builds its plans; traced, that
-  call compiles a graph that rebuilds them in every call (386 operators for the Panda's FK instead of 33), as a
-  traced call stores no plan (`Model._plan`), until an eager call stores them and a recompile reads them. A
-  memoised value, such as the placements folded into the FK map, was derived again in every compiled call. The
-  first call of each key (below), and of each model argument new to it, runs eagerly, and a compiled call reads the
-  model memo (`Model._value`), so both enter the graph as inputs.
-- Batched products of small matrices (``3x4 @ 4x4``, ``3x3 @ 3x1``, ``6x6 @ 6x1``) left by inductor as extern
-  batched matrix products, about half of a compiled batch-4096 call on CPU. While `compiled` traces
-  (`fused_forms`), `small_matmul` writes them as a multiply and a sum, which inductor fuses with their neighbours;
-  otherwise as ``@``: eagerly the multiply and sum is slower, and a caller's own ``torch.compile`` with a backend
-  that does not fuse (``backend="eager"``) would materialise it (G1 mass matrix at batch 4096: 298 ms against 97).
-- CUDA graphs (``mode="reduce-overhead"``) replay into one memory pool, so the next call overwrites the tensors the
-  previous call returned, without an error. The wrapper clones every CUDA tensor of the result (`_owned`).
-- Torch keeps at most 8 graphs per compiled function, and ``fullgraph=True`` makes a ninth an error. Grad modes,
-  dtypes, frame names and models each need a graph of their own, so each key (the grad and inference mode and the
-  `_signature` of the arguments) gets its own ``torch.compile`` with its own 8 (``isolate_recompiles``), and only
-  batch sizes count against them. The first call of a key and of a shape holds a lock: threads compiling one key at
-  once compiled a graph each.
-- Batch sizes. ``torch.compile``'s own policy applies: the first batch size compiles a graph specialised to it, a
-  second size one graph for every size, and batch 1 one graph of its own. A graph for every size is up to a fifth
-  slower on CPU, so this is cheaper than compiling for every size from the start.
-- Errors. A library error raised while a call traces reaches the caller as a torch error; that call then runs
-  eagerly, which raises the library's own class. A graph that already ran for the call's shapes raises its own error
-  as it is: an eager run after it would repeat an in-place change of an input.
+- Plans and memoised model values built inside the trace. A model's first call builds
+  its plans; traced, that call compiles a graph that rebuilds them in every call (386
+  operators for the Panda's FK instead of 33), as a traced call stores no plan
+  (`Model._plan`), until an eager call stores them and a recompile reads them. A
+  memoised value, such as the placements folded into the FK map, was derived again in
+  every compiled call. The first call of each key (below), and of each model argument
+  new to it, runs eagerly, and a compiled call reads the model memo (`Model._value`), so
+  both enter the graph as inputs.
+- Batched products of small matrices (`3x4 @ 4x4`, `3x3 @ 3x1`, `6x6 @ 6x1`) left by
+  inductor as extern batched matrix products, about half of a compiled batch-4096 call
+  on CPU. While `compiled` traces (`fused_forms`), `small_matmul` writes them as a
+  multiply and a sum, which inductor fuses with their neighbours; otherwise as `@`.
+  Eagerly the multiply and sum is slower, and a caller's own `torch.compile` with a
+  backend that does not fuse (`backend="eager"`) would materialise it (G1 mass matrix at
+  batch 4096: 298 ms against 97).
+- CUDA graphs (`mode="reduce-overhead"`) replay into one memory pool, so the next call
+  overwrites the tensors the previous call returned, without an error. The wrapper
+  clones every CUDA tensor of the result (`_owned`).
+- Torch keeps at most 8 graphs per compiled function, and `fullgraph=True` makes a ninth
+  an error. Grad modes, dtypes, frame names and models each need a graph of their own,
+  so each key (the grad and inference mode and the `_signature` of the arguments) gets
+  its own `torch.compile` with its own 8 (`isolate_recompiles`), and only batch sizes
+  count against them. The first call of a key and of a shape holds a lock: threads
+  compiling one key at once compiled a graph each.
+- Batch sizes. `torch.compile`'s own policy applies: the first batch size compiles a
+  graph specialised to it, a second size one graph for every size, and batch 1 one graph
+  of its own. A graph for every size is up to a fifth slower on CPU, so this is cheaper
+  than compiling for every size from the start.
+- Errors. A library error raised while a call traces reaches the caller as a torch
+  error; that call then runs eagerly, which raises the library's own class. A graph that
+  already ran for the call's shapes raises its own error as it is: an eager run after it
+  would repeat an in-place change of an input.
 """
 
 from __future__ import annotations
@@ -48,7 +58,8 @@ from ..model.model import Model
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
 _MODES = ("default", "reduce-overhead")
-# Values a key holds as they are; an object of another type adds only its type (`_signature`).
+# Values a key holds as they are; an object of another type adds only its type
+# (`_signature`).
 _VALUES = (
     str,
     int,
@@ -64,27 +75,40 @@ _VALUES = (
 
 @final
 class _Tracing(threading.local):
-    active = False  # true while `compiled` runs a graph in this thread
+    # True while `compiled` runs a graph in this thread.
+    active = False
 
 
 _TRACING = _Tracing()
 
 
-@torch.compiler.assume_constant_result  # read once while tracing, then a constant of the graph, without a guard
+# Read once while tracing, then a constant of the graph, without a guard.
+@torch.compiler.assume_constant_result
 def _entry_point_active() -> bool:
     return _TRACING.active
 
 
 def fused_forms() -> bool:
-    """Whether `compiled` is tracing the calling kernel, which then takes the forms inductor fuses."""
+    """Return whether `compiled` is tracing the calling kernel.
+
+    The kernel then takes the forms inductor fuses.
+    """
     return torch.compiler.is_compiling() and _entry_point_active()
 
 
 def small_matmul(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
-    """``a @ b`` for batches of small matrices, ``(..., m, k) @ (..., k, n) -> (..., m, n)``.
+    """Multiply batches of small matrices, `a @ b`.
 
-    While `compiled` traces, a multiply and a sum over ``k``, which inductor fuses into the neighbouring kernels;
-    otherwise ``@``, as the multiply and sum would materialise a ``(..., m, k, n)`` product.
+    While `compiled` traces, the product is a multiply and a sum over `k`, which
+    inductor fuses into the neighbouring kernels. Otherwise it is `@`, as the multiply
+    and sum would materialise a `(..., m, k, n)` product.
+
+    Args:
+        a: (..., m, k) left matrices.
+        b: (..., k, n) right matrices.
+
+    Returns:
+        (..., m, n) products.
     """
     if fused_forms():
         return (a.unsqueeze(-1) * b.unsqueeze(-3)).sum(-2)
@@ -94,46 +118,71 @@ def small_matmul(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
 def compiled(
     fn: Callable[_P, _R], *, mode: Literal["default", "reduce-overhead"] = "default"
 ) -> Callable[_P, _R]:
-    """``fn`` compiled by ``torch.compile`` into one graph; same arguments and results.
+    """Compile `fn` into one graph with the same arguments and results.
 
-    ``fn`` is a function of tensors that calls the library, such as
-    ``lambda q: forward_kinematics(model, q).joint_transforms``; a graph break in it raises. Calls are grouped by
-    key: the grad mode and inference mode, and for each argument, also inside tuples, lists, dicts and dataclasses,
-    a tensor's dtype, device, ``requires_grad`` and number of axes; a model's structure (`Model.structure_key`, so two
-    robots that share a name do not share graphs) and its tensors'; a string,
-    number, dtype, device or enum itself (a number in a dataclass, such as a solver state's iteration, only its
-    type); of another object only its type, so a new problem or function of the same kind shares the key and torch's
-    guards tell them apart. The first call of a key runs ``fn`` eagerly and returns its result, which builds the
-    plans and memoised values; the second compiles (seconds); later calls run the graph. A model argument new to a
-    key runs eagerly once too, so a graph never builds plans: a model made anew for every call runs eagerly every
-    time. A side effect of ``fn`` runs once per call. The returned function keeps its own graphs: build it once, not
-    once per call.
+    `fn` is a function of tensors that calls the library, such as
+    `lambda q: forward_kinematics(model, q).joint_transforms`. A graph break in it
+    raises.
 
-    Each key compiles at most 8 graphs, torch's limit, and a ninth raises. Batch sizes take three (the first size,
-    one graph for every later size, and batch 1). A value ``fn`` reads from outside its arguments (a closure or
-    global variable, such as a frame name) takes a graph of its key each time it changes: pass it as an argument. A
-    Python number argument that changes on every call (an iteration count) compiles once per value, up to torch's
-    256 graphs per function: pass it as a tensor. Calls that may compile (a new key or shape) run one at a time.
-    ``fn`` must not call another compiled function: that call runs in the eager first call and raises torch's
-    ``Unsupported`` in every later one, so call the inner function uncompiled.
+    Calls are grouped by key. The key holds the grad mode and inference mode, and for
+    each argument, also inside tuples, lists, dicts and dataclasses:
 
-    ``mode="reduce-overhead"`` replays CUDA graphs on CUDA, which removes the launch cost of small batches; every
-    CUDA tensor of the result, at any depth of tuples, lists, dicts and dataclasses, is a clone, valid after the next
-    call (a replay overwrites its own outputs without an error); a model in the result is the caller's object. A
-    library error raised while a call traces (a new key or shape) is raised again by an eager run of the call, as the
-    library's own class; an error of a graph that already ran for those shapes is raised as it is, so an in-place
-    change of an input the graph made before failing is not repeated. Raises `ArgumentError` for another ``mode``.
+    - a tensor's dtype, device, `requires_grad` and number of axes;
+    - a model's structure (`Model.structure_key`, so two robots that share a name do not
+      share graphs) and its tensors';
+    - a string, number, dtype, device or enum itself (a number in a dataclass, such as a
+      solver state's iteration, only its type);
+    - of another object only its type, so a new problem or function of the same kind
+      shares the key and torch's guards tell them apart.
+
+    The first call of a key runs `fn` eagerly and returns its result, which builds the
+    plans and memoised values. The second compiles (seconds), and later calls run the
+    graph. A model argument new to a key runs eagerly once too, so a graph never builds
+    plans: a model made anew for every call runs eagerly every time. A side effect of
+    `fn` runs once per call. The returned function keeps its own graphs: build it once,
+    not once per call.
+
+    Each key compiles at most 8 graphs, torch's limit, and a ninth raises. Batch sizes
+    take three (the first size, one graph for every later size, and batch 1). A value
+    `fn` reads from outside its arguments (a closure or global variable, such as a frame
+    name) takes a graph of its key each time it changes: pass it as an argument. A
+    Python number argument that changes on every call (an iteration count) compiles once
+    per value, up to torch's 256 graphs per function: pass it as a tensor. Calls that
+    may compile (a new key or shape) run one at a time. `fn` must not call another
+    compiled function: that call runs in the eager first call and raises torch's
+    `Unsupported` in every later one, so call the inner function uncompiled.
+
+    `mode="reduce-overhead"` replays CUDA graphs on CUDA, which removes the launch cost
+    of small batches. Every CUDA tensor of the result, at any depth of tuples, lists,
+    dicts and dataclasses, is then a clone, valid after the next call (a replay
+    overwrites its own outputs without an error). A model in the result is the caller's
+    object.
+
+    A library error raised while a call traces (a new key or shape) is raised again by
+    an eager run of the call, as the library's own class. An error of a graph that
+    already ran for those shapes is raised as it is, so an in-place change of an input
+    the graph made before failing is not repeated.
+
+    Args:
+        fn: Function of tensors that calls the library.
+        mode: "default", or "reduce-overhead" to replay CUDA graphs.
+
+    Returns:
+        The compiled function, with the arguments and results of `fn`.
+
+    Raises:
+        ArgumentError: Another `mode`.
     """
     if mode not in _MODES:
         raise ArgumentError(f"mode must be one of {_MODES}, got {mode!r}")
-    graphs: dict[
-        Hashable, Callable[_P, _R]
-    ] = {}  # each key's own torch.compile, made by its eager first call
-    warmed: dict[
-        Hashable, weakref.WeakSet[Model]
-    ] = {}  # the model arguments each key's eager calls warmed
-    # (key, shapes) that ran its graph once, no compile ahead, to the graph and the key's warmed models: a warm call
-    # hashes its key once, and a big robot's structure takes microseconds to hash.
+
+    # Each key's own torch.compile, made by its eager first call.
+    graphs: dict[Hashable, Callable[_P, _R]] = {}
+    # The model arguments each key's eager calls warmed.
+    warmed: dict[Hashable, weakref.WeakSet[Model]] = {}
+    # (key, shapes) that ran its graph once, no compile ahead, to the graph and the
+    # key's warmed models: a warm call hashes its key once, and a big robot's structure
+    # takes microseconds to hash.
     ready: dict[Hashable, tuple[Callable[_P, _R], weakref.WeakSet[Model]]] = {}
     lock = threading.Lock()
 
@@ -156,21 +205,27 @@ def compiled(
         )
         if kwargs:
             key += (_signature(kwargs, shapes, models),)
+
+        # A warm call: its graph ran once for these shapes, and knows its models.
         seen = (key, *shapes)
         hit = ready.get(seen)
         if hit is not None and (not models or hit[1].issuperset(models)):
             return run(hit[0], *args, **kwargs)
+
         with lock:
+            # A new key, or a model new to the key, runs eagerly. A new key also gets
+            # its own torch.compile.
             if key not in graphs or not warmed[key].issuperset(models):
-                if (
-                    torch.is_inference_mode_enabled()
-                ):  # memoise under the no-grad key, the one a compiled call reads
+                # Memoise under the no-grad key, the one a compiled call reads.
+                if torch.is_inference_mode_enabled():
                     with torch.inference_mode(False), torch.no_grad():
                         result = fn(*args, **kwargs)
                 else:
                     result = fn(*args, **kwargs)
+
                 if key not in graphs:
-                    # torch 2.13's overloads of torch.compile omit isolate_recompiles, which the function takes
+                    # torch 2.13's overloads of torch.compile omit isolate_recompiles,
+                    # which the function takes.
                     graphs[key] = cast("Any", torch.compile)(
                         fn,
                         fullgraph=True,
@@ -180,13 +235,17 @@ def compiled(
                     warmed[key] = weakref.WeakSet()
                 warmed[key].update(models)
                 return result
+
+            # The first run of the graph for these shapes, which may compile.
             try:
                 result = run(graphs[key], *args, **kwargs)
             except Exception:
-                # This call traces its shapes, where a library error arrives as a torch error: eagerly, it raises as
-                # its own class. Not after the graph ran once: a run-time failure there would repeat fn's side effects.
+                # This call traces its shapes, where a library error arrives as a torch
+                # error: eagerly, it raises as its own class. Not after the graph ran
+                # once: a run-time failure there would repeat fn's side effects.
                 fn(*args, **kwargs)
                 raise
+
             ready[seen] = graphs[key], warmed[key]
             return result
 
@@ -200,15 +259,17 @@ def _signature(
     *,
     in_dataclass: bool = False,
 ) -> Hashable:
-    """What of ``value`` selects the graphs of `compiled`'s key; appends the shape of every tensor to ``shapes`` and
-    every model to ``models``.
+    """Return what of `value` selects the graphs of `compiled`'s key.
 
-    A number in a dataclass field, such as a solver state's iteration, adds only its type: torch makes a number that
-    changes dynamic after one recompile, while a key per value would compile at every step.
+    It appends the shape of every tensor to `shapes` and every model to `models`. A
+    number in a dataclass field, such as a solver state's iteration, adds only its
+    type: torch makes a number that changes dynamic after one recompile, while a key
+    per value would compile at every step.
     """
     if isinstance(value, torch.Tensor):
         shapes.append(value.shape)
         return (value.dtype, value.device, value.requires_grad, value.ndim)
+
     if isinstance(value, (tuple, list)):
         return (
             type(value),
@@ -217,6 +278,7 @@ def _signature(
                 for item in value
             ],
         )
+
     if isinstance(value, dict):
         return (
             type(value),
@@ -225,6 +287,7 @@ def _signature(
                 for name, item in value.items()
             ],
         )
+
     if isinstance(value, Model):
         models.append(value)
         return (
@@ -235,6 +298,7 @@ def _signature(
                 for tensor in _pytree.tree_leaves(value)
             ],
         )
+
     if _is_instance(value):
         fields = dataclasses.fields(value)
         return (
@@ -247,6 +311,7 @@ def _signature(
                 if field.init
             ],
         )
+
     number = isinstance(value, (int, float, complex)) and not isinstance(value, bool)
     return (
         (type(value), value)
@@ -256,14 +321,18 @@ def _signature(
 
 
 def _map_tensors(apply: Callable[[torch.Tensor], torch.Tensor], value: Any) -> Any:
-    """``value`` with ``apply`` applied to every tensor at any depth of tuples, lists, dicts and dataclasses; a
-    `Model` is kept as it is, and a dataclass is rebuilt from its init fields."""
+    """Return `value` with `apply` applied to every tensor at any depth.
+
+    The depth runs through tuples, lists, dicts and dataclasses. A `Model` is kept as
+    it is, and a dataclass is rebuilt from its init fields.
+    """
 
     def visit(leaf: Any) -> Any:
         if isinstance(leaf, torch.Tensor):
             return apply(leaf)
         if isinstance(leaf, Model) or not _is_instance(leaf):
             return leaf
+
         fields = dataclasses.fields(leaf)
         return dataclasses.replace(
             leaf,
@@ -280,7 +349,10 @@ def _map_tensors(apply: Callable[[torch.Tensor], torch.Tensor], value: Any) -> A
 
 
 def _owned(result: Any) -> Any:
-    """``result`` with its CUDA tensors cloned out of the CUDA-graph pool (`_map_tensors`)."""
+    """Return `result` with its CUDA tensors cloned out of the CUDA-graph pool.
+
+    The tensors are mapped with `_map_tensors`.
+    """
     return _map_tensors(
         lambda tensor: tensor.clone() if tensor.is_cuda else tensor, result
     )
