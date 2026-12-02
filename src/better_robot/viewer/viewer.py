@@ -532,11 +532,26 @@ class Viewer:
             self._sync_layers_section()
 
     def set_pose(self, tag: str, pose: np.ndarray | Sequence[float]) -> None:
-        """Place the layers whose first tag is ``tag`` at ``pose``, as ``add(..., pose=)`` does, e.g. from a
-        side-by-side slider: the pose ``(7,)`` ``[tx, ty, tz, qx, qy, qz, qw]`` of the tag's frame in the world, or a
-        translation ``(3,)``, finite, with a quaternion whose norm is within ``1e-3`` of 1 (it is normalised). The
-        layers' arrays stay in the tag's frame; ``aim``, ``record`` and ``save`` show them placed."""
+        """Place the layers whose first tag is `tag` at `pose`.
+
+        It works as `add(..., pose=)` does, for example from a side-by-side slider. The
+        layers' arrays stay in the tag's frame. `aim`, `record` and `save` show them
+        placed.
+
+        Args:
+            tag: The first tag of the layers to place.
+            pose: (7,) pose [tx, ty, tz, qx, qy, qz, qw] of the tag's frame in the
+                world, or a (3,) translation. It is finite, with a quaternion whose
+                norm is within 1e-3 of 1 (it is normalised).
+
+        Raises:
+            ArgumentError: A pose that is not finite numbers, or a quaternion whose
+                norm is further off 1.
+            ShapeError: A pose that is not (7,) or (3,).
+            UnknownNameError: A tag that is no layer's first tag.
+        """
         pose = _as_pose(pose)
+
         with self.lock:
             if tag not in self._tags:
                 raise UnknownNameError("tag", tag, valid=list(self._tags))
@@ -546,9 +561,17 @@ class Viewer:
             state.pose = pose
 
     def pose(self, tag: str) -> np.ndarray:
-        """The pose ``(7,)`` ``[tx, ty, tz, qx, qy, qz, qw]`` in the world of the frame of the layers whose first tag
-        is ``tag``, as ``set_pose`` placed it (the identity until then). The tools take it as ``pose=`` to pick on
-        those layers' arrays, which stay in the tag's frame."""
+        """Return the world pose of the frame of the layers first tagged `tag`.
+
+        The pose is as `set_pose` placed it, the identity until then. The tools take it
+        as `pose=` to pick on those layers' arrays, which stay in the tag's frame.
+
+        Returns:
+            (7,) pose [tx, ty, tz, qx, qy, qz, qw], a new array.
+
+        Raises:
+            UnknownNameError: A tag that is no layer's first tag.
+        """
         with self.lock:
             if tag not in self._tags:
                 raise UnknownNameError("tag", tag, valid=list(self._tags))
@@ -560,14 +583,19 @@ class Viewer:
             )
 
     def set_fps(self, fps: float) -> None:
-        """Play the timeline at ``fps`` steps per second, such as the frame rate of the clip on screen.
+        """Play the timeline at `fps` steps per second.
 
-        The current step is kept and playback continues. Layers added with ``times`` are mapped onto the new
-        step length and the timeline is fitted to them; a `PlotPanel` keeps the time axis it was built with. A sidebar
-        callback may call it.
+        `fps` is, for example, the frame rate of the clip on screen. The current step
+        is kept and playback continues. Layers added with `times` are mapped onto the
+        new step length and the timeline is fitted to them. A `PlotPanel` keeps the
+        time axis it was built with. A sidebar callback may call it.
+
+        Raises:
+            ArgumentError: An `fps` that is not positive.
         """
         if not fps > 0.0:
             raise ArgumentError(f"fps must be positive, got {fps}")
+
         playing = self.timeline.playing
         self.timeline.pause()
         with self.lock:
@@ -577,9 +605,17 @@ class Viewer:
         if playing:
             self.timeline.play()
 
-    def set_visible(self, target: Layer | str, visible: bool) -> None:  # noqa: FBT001 - the switch is the main operand
-        """Hide a layer, or every layer carrying the tag ``target`` (skipped by ``show``), or show it again, caught up
-        to the current step; the Layers checkboxes follow."""
+    # The switch is the main operand, so it is positional.
+    def set_visible(self, target: Layer | str, visible: bool) -> None:  # noqa: FBT001
+        """Hide or show a layer, or every layer carrying the tag `target`.
+
+        A hidden layer is skipped by `show`. A layer shown again is caught up to the
+        current step. The Layers checkboxes follow.
+
+        Raises:
+            ArgumentError: A layer that is not in the viewer.
+            UnknownNameError: A tag that no layer carries.
+        """
         with self.lock:
             for layer in self._targets(target):
                 entry = self._entry(layer)
@@ -587,9 +623,11 @@ class Viewer:
                 if visible:
                     entry.framed.clear()
                     self._push(entry, self.timeline.step)
+
+            # Through the sidebar: viser runs a checkbox's callback for a value set from
+            # code, which would show or hide every layer of the tag, not only those this
+            # call targets.
             for tag in self._boxes:
-                # Through the sidebar: viser runs a checkbox's callback for a value set from code, which would show
-                # or hide every layer of the tag, not only those this call targets.
                 self.sidebar.set_value(
                     "Layers",
                     _label(tag),
@@ -597,7 +635,10 @@ class Viewer:
                 )
 
     def set_theme(self, theme: Theme) -> None:
-        """Apply ``theme`` to the page and to every layer (``Layer.apply_theme``), as at construction."""
+        """Apply `theme` to the page and to every layer, as at construction.
+
+        Each layer takes it through `Layer.apply_theme`.
+        """
         with self.lock:
             self.theme = theme
             theme.apply(self.server)
@@ -605,15 +646,20 @@ class Viewer:
                 entry.layer.apply_theme(theme)
 
     def show(self, step: int | None = None) -> None:
-        """Move the timeline to ``step`` and push it to every visible layer.
+        """Move the timeline to `step` and push it to every visible layer.
 
-        With no argument, re-push the current step to every visible layer even if it already shows it; call this
-        after editing the arrays of several layers in place (``Layer.redraw`` does it for one).
+        With no argument, re-push the current step to every visible layer even if it
+        already shows it. Call this after editing the arrays of several layers in place
+        (`Layer.redraw` does it for one).
+
+        Raises:
+            ArgumentError: A `step` that is not an int.
         """
         if step is not None and (
             not isinstance(step, int | np.integer) or isinstance(step, bool)
         ):
             raise ArgumentError(f"step must be an int, got {step!r}")
+
         if step is None or step == self.timeline.step:
             with self.lock:
                 for entry in self._entries:
@@ -623,22 +669,35 @@ class Viewer:
             self.timeline.step = step
 
     def redraw(self, target: Layer | str) -> None:
-        """Push the current step again to a visible layer, or to every visible layer carrying the tag ``target``, after
-        its arrays changed; ``Layer.redraw`` calls this. A hidden layer is pushed when ``set_visible`` shows it, and
-        its boxes for the automatic aim are read again either way."""
+        """Push the current step again to a visible layer whose arrays changed.
+
+        With a tag for `target`, every visible layer carrying it gets the push.
+        `Layer.redraw` calls this. A hidden layer is pushed when `set_visible` shows it,
+        and its boxes for the automatic aim are read again either way.
+        """
         with self.lock, self.server.atomic():
             for layer in self._targets(target):
                 entry = self._entry(layer)
-                entry.framed.clear()  # also while hidden: the layer's own switch may show it without a push
+                # Also while hidden: the layer's own switch may show it without a push.
+                entry.framed.clear()
                 if layer.visible:
                     self._push(entry, self.timeline.step)
 
     def save(self, path: str | Path, *, fps: float | None = None) -> Path:
-        """Record every step into a ``.viser`` file that plays in viser's static client, no Python needed; return the
-        path written.
+        """Record every step into a `.viser` file for viser's static client.
 
-        ``fps`` defaults to the timeline's. Playback pauses while saving and the step shown before comes back, as for
-        ``record``; a sidebar callback may call it.
+        The file plays without Python. Playback pauses while saving and the step shown
+        before comes back, as for `record`. A sidebar callback may call it.
+
+        Args:
+            path: The file to write.
+            fps: The playback rate, by default the timeline's.
+
+        Returns:
+            The path written.
+
+        Raises:
+            ArgumentError: An `fps` that is not positive.
         """
         if fps is not None and not fps > 0.0:
             raise ArgumentError(
@@ -646,8 +705,10 @@ class Viewer:
             )
         path = Path(path)
         fps = self.timeline.fps if fps is None else float(fps)
+
+        # Pause, else the playback thread pushes its steps between the saved ones.
         playing = self.timeline.playing
-        self.timeline.pause()  # else the playback thread pushes its steps between the saved ones
+        self.timeline.pause()
         try:
             with self.lock:
                 serializer = self.server.get_scene_serializer()
@@ -675,23 +736,45 @@ class Viewer:
         gpu: int | None = None,
         bitrate: float | None = None,
     ) -> Path:
-        """Render ``steps`` of the live scene in a headless Chromium into a video or a still; return the path written.
+        """Render `steps` of the live scene in a headless Chromium.
 
-        The suffix of ``path`` picks the output: ``.mp4`` (H.264, needs ``ffmpeg``: ``$BETTER_ROBOT_FFMPEG`` or on
-        ``PATH``), ``.webm`` (VP9, needs nothing), ``.png`` (one still); without a suffix ``.mp4`` when ``ffmpeg`` is
-        found, else ``.webm``. Frame ``k`` shows ``steps[k]`` (default: every step; for a still, the current step).
-        ``size`` is the output's ``(width, height)`` in pixels, both even for a video, up to the renderer's limit
-        (3840 x 2160 is fine); ``fps`` defaults to the timeline's. ``camera`` is ``(position, look_at)``, each ``(3,)``
-        or ``(len(steps), 3)`` to move per step; ``None`` is the view ``aim(steps=steps, fov=fov)`` would choose, and
-        the live browsers' cameras stay where they are. ``fov`` is the vertical field of view in radians, in
-        ``(0, pi)``. ``gpu`` is the ``nvidia-smi`` index of the GPU to render on, ``None`` the CPU; an unreachable GPU
-        raises. ``bitrate`` in bits per second defaults to 8 Mbit/s scaled by the pixel count over full HD. When
-        ffmpeg fails, the encoded video is kept beside ``path`` (``.h264``, or ``.webm`` when the browser had no H.264
-        encoder) and the error names it. The frames are what a browser shows of this scene, background included.
-        Playback pauses while recording and the step shown before comes back; a sidebar callback may call it. Needs a
-        Chromium (``$BETTER_ROBOT_CHROME`` or on ``PATH``); see ``better_robot.viewer.record``.
+        The output is a video or a still. The frames are what a browser shows of this
+        scene, background included. Playback pauses while recording and the step shown
+        before comes back. A sidebar callback may call it. It needs a Chromium
+        (`$BETTER_ROBOT_CHROME` or on `PATH`), see `better_robot.viewer.record`. When
+        ffmpeg fails, the encoded video is kept beside `path` (`.h264`, or `.webm` when
+        the browser had no H.264 encoder) and the error names it.
+
+        Args:
+            path: The output. Its suffix picks the format: `.mp4` (H.264, needs
+                `ffmpeg`: `$BETTER_ROBOT_FFMPEG` or on `PATH`), `.webm` (VP9, needs
+                nothing) or `.png` (one still). Without a suffix it is `.mp4` when
+                `ffmpeg` is found, else `.webm`.
+            size: The output's (width, height) in pixels, both even for a video, up
+                to the renderer's limit (3840 x 2160 is fine).
+            fps: The frame rate, by default the timeline's.
+            steps: Frame k shows `steps[k]`. By default every step, and for a still
+                the current step.
+            camera: `(position, look_at)`, each (3,) or (len(steps), 3) to move per
+                step. `None` is the view `aim(steps=steps, fov=fov)` would choose, and
+                the live browsers' cameras stay where they are.
+            fov: The vertical field of view in radians, in (0, pi).
+            gpu: The `nvidia-smi` index of the GPU to render on, `None` for the CPU.
+                An unreachable GPU raises.
+            bitrate: Bits per second, by default 8 Mbit/s scaled by the pixel count
+                over full HD.
+
+        Returns:
+            The path written.
+
+        Raises:
+            ArgumentError: Another suffix, `steps` that are not integers in
+                [0, nsteps) or not one step for a still, a `size` below 2 or odd for
+                a video, an `fps`, `bitrate` or `fov` out of range, or a `camera`
+                that is not a pair of (3,) or (len(steps), 3) points.
         """
-        from .record import _ffmpeg, _record  # noqa: PLC0415 - the browser path is opt-in
+        # The browser path is opt-in.
+        from .record import _ffmpeg, _record  # noqa: PLC0415
 
         path = Path(path)
         if path.suffix == "":
@@ -699,10 +782,10 @@ class Viewer:
         suffix = path.suffix.lower()
         if suffix not in (".mp4", ".webm", ".png"):
             raise ArgumentError(f"record writes .mp4, .webm or .png, not {path.name!r}")
+
+        # The whole clip is framed as aim() frames it.
         nsteps = self.timeline.nsteps
-        whole = (
-            steps is None and suffix != ".png"
-        )  # the whole clip: framed as aim() frames it
+        whole = steps is None and suffix != ".png"
         steps = list(
             ([self.timeline.step] if suffix == ".png" else range(nsteps))
             if steps is None
@@ -713,10 +796,13 @@ class Viewer:
         steps = [int(step) for step in steps]
         if (len(steps) != 1) if suffix == ".png" else not steps:
             raise ArgumentError(
-                f"{path.name} takes {'one step' if suffix == '.png' else 'at least one step'}, got {steps}"
+                f"{path.name} takes "
+                f"{'one step' if suffix == '.png' else 'at least one step'}, "
+                f"got {steps}"
             )
         if not all(0 <= step < nsteps for step in steps):
             raise ArgumentError(f"steps must lie in [0, {nsteps}), got {steps}")
+
         width, height = size = (int(size[0]), int(size[1]))
         if width < 2 or height < 2 or suffix != ".png" and (width % 2 or height % 2):
             raise ArgumentError(
@@ -728,7 +814,8 @@ class Viewer:
             )
         if bitrate is not None and not bitrate > 0.0:
             raise ArgumentError(
-                f"bitrate must be positive (None: 8 Mbit/s scaled by the pixels over full HD), got {bitrate}"
+                "bitrate must be positive (None: 8 Mbit/s scaled by the pixels over "
+                f"full HD), got {bitrate}"
             )
         if not 0.0 < fov < math.pi:
             raise ArgumentError(f"fov must lie in (0, pi) radians, got {fov}")
@@ -736,25 +823,26 @@ class Viewer:
             raise ArgumentError(
                 f"camera must be a pair (position, look_at), got {len(camera)} items"
             )
-        # The view aim() would choose, without moving the live browsers' cameras or ending the aim after each add.
+
+        # The view aim() would choose, without moving the live browsers' cameras or
+        # ending the aim after each add.
         framing = (
             self._framing(None if whole else steps, _AZIMUTH, _ELEVATION, fov)
             if camera is None
             else camera
         )
         position, look_at = framing
-        position, look_at = (
-            np.asarray(position, dtype=np.float64),
-            np.asarray(look_at, dtype=np.float64),
-        )
+        position = np.asarray(position, dtype=np.float64)
+        look_at = np.asarray(look_at, dtype=np.float64)
         if (
             position.shape not in ((3,), (len(steps), 3))
             or look_at.shape != position.shape
         ):
             raise ArgumentError(
-                f"camera must be (position, look_at), each (3,) or ({len(steps)}, 3) per step, got {position.shape} "
-                f"and {look_at.shape}"
+                f"camera must be (position, look_at), each (3,) or ({len(steps)}, 3) "
+                f"per step, got {position.shape} and {look_at.shape}"
             )
+
         fps = self.timeline.fps if fps is None else float(fps)
         bits = (
             8e6 * width * height / (1920 * 1080) if bitrate is None else float(bitrate)
@@ -780,27 +868,48 @@ class Viewer:
         fov: float = _FOV,
         look_from: np.ndarray | Sequence[float] | None = None,
     ) -> tuple[np.ndarray, np.ndarray]:
-        """Point the connected browsers and every new one (viser's initial camera, also "Reset View") at the visible
-        layers, and stop aiming by itself after each ``add``; return ``(position, look_at)``.
+        """Point the browsers at the visible layers, and stop the automatic aim.
 
-        The view holds the boxes of the visible layers' ``Layer.bounds`` over ``steps`` (default: the whole clip; at
-        most 32 evenly spaced steps, or samples of each layer, are read, and the samples a layer's ``valid`` hides are
-        skipped): the boxes are centred in the view, at the nearest distance where every corner of every box lies
-        inside 80 % of a 16:9 view's height and width, in the vertical field of view ``fov``; the browsers take
-        ``fov``. The view looks from ``azimuth`` and ``elevation`` (radians) about the theme's ``up`` axis. Under ``+z``
-        up, azimuth 0 looks from ``-y`` (the right side of a robot facing ``+x``, the usual convention) and 90 degrees
-        from ``+x``; ``None`` is 60 degrees, a front three-quarter view. ``look_from`` ``(3,)``, a point in the world
-        such as the camera that filmed a clip, takes the place of ``azimuth``: the view looks from that point's side,
-        its azimuth seen from the middle of the boxes, at ``elevation``. ``look_from`` with ``azimuth``, or one that
-        is not finite or lies on the ``up`` axis through that middle (it has no side), raises ``ArgumentError``, one
-        of another shape ``ShapeError``; the cameras then stay where they are.
+        The connected browsers and every new one (viser's initial camera, also "Reset
+        View") are pointed, and the viewer stops aiming by itself after each `add`.
+
+        The view holds the boxes of the visible layers' `Layer.bounds` over `steps`. At
+        most 32 evenly spaced steps, or samples of each layer, are read, and the
+        samples a layer's `valid` hides are skipped. The boxes are centred in the view,
+        at the nearest distance where every corner of every box lies inside 80 % of a
+        16:9 view's height and width, in the vertical field of view `fov`. The browsers
+        take `fov`.
+
+        The view looks from `azimuth` and `elevation` about the theme's `up` axis.
+        Under +z up, azimuth 0 looks from -y (the right side of a robot facing +x, the
+        usual convention) and 90 degrees from +x.
+
+        Args:
+            steps: The steps to frame, by default the whole clip.
+            azimuth: In radians. `None` is 60 degrees, a front three-quarter view.
+            elevation: In radians.
+            fov: The vertical field of view in radians.
+            look_from: (3,) point in the world, such as the camera that filmed a
+                clip, that takes the place of `azimuth`. The view looks from that
+                point's side, its azimuth seen from the middle of the boxes, at
+                `elevation`.
+
+        Returns:
+            `(position, look_at)` of the view, each (3,).
+
+        Raises:
+            ArgumentError: `look_from` with `azimuth`, or a `look_from` that is not
+                finite or lies on the `up` axis through that middle (it has no side).
+                Also an `fov` outside (0, pi). The cameras then stay where they are.
+            ShapeError: A `look_from` of another shape.
         """
         if not 0.0 < fov < math.pi:
             raise ArgumentError(f"fov must lie in (0, pi) radians, got {fov}")
         if look_from is not None:
             if azimuth is not None:
                 raise ArgumentError(
-                    f"pass azimuth or look_from, not both: look_from sets the azimuth, got {azimuth}"
+                    "pass azimuth or look_from, not both: look_from sets the azimuth, "
+                    f"got {azimuth}"
                 )
             look_from = np.asarray(look_from, dtype=np.float64)
             if look_from.shape != (3,):
@@ -811,6 +920,7 @@ class Viewer:
                 raise ArgumentError(
                     f"look_from must be a finite point, got {look_from.tolist()}"
                 )
+
         azimuth = _AZIMUTH if azimuth is None else azimuth
         with self.lock:
             position, look_at = self._framing(
@@ -830,13 +940,18 @@ class Viewer:
         look_from: np.ndarray | None = None,
         remember: bool = False,
     ) -> tuple[np.ndarray, np.ndarray]:
-        """``(position, look_at)`` of ``aim``, without moving a camera; ``look_from`` replaces ``azimuth``, and
-        ``remember`` keeps each layer's boxes for the next call (the automatic aim of ``add``)."""
+        """Compute the `(position, look_at)` of `aim`, without moving a camera.
+
+        `look_from` replaces `azimuth`, and `remember` keeps each layer's boxes for the
+        next call (the automatic aim of `add`).
+        """
         if steps is not None and len(steps := list(steps)) > _AIM_STEPS:
             steps = [
                 steps[int(index)]
                 for index in np.linspace(0, len(steps) - 1, _AIM_STEPS).round()
             ]
+
+        # The boxes of the visible layers, placed by their tags' poses.
         lows, highs = [np.empty((0, 3))], [np.empty((0, 3))]
         for entry in self._entries:
             if entry.layer.visible:
@@ -845,10 +960,13 @@ class Viewer:
                 low, high = (low, high) if pose is None else _placed(low, high, pose)
                 lows.append(low)
                 highs.append(high)
+
         low, high = np.concatenate(lows), np.concatenate(highs)
         if not len(low):  # nothing visible has bounds
             low, high = _EMPTY_SCENE[0][None], _EMPTY_SCENE[1][None]
         middle = (low.min(axis=0) + high.max(axis=0)) / 2.0
+
+        # Two horizontal axes, from the up axis and a world axis off it.
         up = np.asarray(self.theme.up_vector)
         side = np.cross(
             np.array([0.0, 0.0, 1.0])
@@ -858,17 +976,19 @@ class Viewer:
         )
         side /= np.linalg.norm(side)
         forward = np.cross(up, side)
+
         if look_from is not None:
-            across, ahead = (
-                float((look_from - middle) @ side),
-                float((look_from - middle) @ forward),
-            )
+            across = float((look_from - middle) @ side)
+            ahead = float((look_from - middle) @ forward)
             if not math.hypot(across, ahead) > 1e-9:  # also NaN
                 raise ArgumentError(
-                    f"look_from must be a finite point off the up axis through the middle {middle.tolist()} of what "
-                    f"aim frames, got {look_from.tolist()}"
+                    "look_from must be a finite point off the up axis through the "
+                    f"middle {middle.tolist()} of what aim frames, "
+                    f"got {look_from.tolist()}"
                 )
             azimuth = math.atan2(ahead, across)
+
+        # The direction from the look-at point to the camera, and the screen axes.
         direction = math.cos(elevation) * (
             math.cos(azimuth) * side + math.sin(azimuth) * forward
         )
@@ -876,45 +996,54 @@ class Viewer:
         right = np.cross(up, direction)
         right /= np.linalg.norm(right)
         screen_up = np.cross(direction, right)
-        # Every corner of every box counts, not the corners of one box round them all: seen from above, the far and
-        # near corners of that box lie far outside what a thin moving robot covers, and the robot came out half the
-        # size. The corners are never listed: over a box of centre c and half extent h, x . w peaks at
-        # c . w + h . |w|, so each linear bound below is one product per box.
-        centre, half = (
-            (low + high) / 2.0 - middle,
-            (high - low) / 2.0,
-        )  # (M, 3), from the middle: one box stays exact
+
+        # Every corner of every box counts, not the corners of one box round them all:
+        # seen from above, the far and near corners of that box lie far outside what a
+        # thin moving robot covers, and the robot came out half the size. The corners
+        # are never listed: over a box of centre c and half extent h, x . w peaks at
+        # c . w + h . |w|, so each linear bound below is one product per box. The
+        # centres are taken from the middle, so one box stays exact.
+        centre = (low + high) / 2.0 - middle  # (M, 3)
+        half = (high - low) / 2.0  # (M, 3)
         axes = np.stack([right, screen_up, direction])
-        seen, reach = (
-            centre @ axes.T,
-            half @ np.abs(axes).T,
-        )  # (M, 3) along the view's own axes
+        seen = centre @ axes.T  # (M, 3) along the view's own axes
+        reach = half @ np.abs(axes).T
         center = (
             middle
             + ((seen - reach).min(axis=0) + (seen + reach).max(axis=0)) / 2.0 @ axes
         )
-        # The nearest distance at which every corner projects inside the filled part of a 16:9 view: a corner at
-        # offset o from the centre needs o . direction + |o . screen_up| / tan_y, and the same across the width.
+
+        # The nearest distance at which every corner projects inside the filled part of
+        # a 16:9 view: a corner at offset o from the centre needs
+        # o . direction + |o . screen_up| / tan_y, and the same across the width.
         tan_y = _AIM_FILL * math.tan(fov / 2.0)
         tall, wide = screen_up / tan_y, right / (tan_y * _AIM_ASPECT)
         edges = np.stack(
             [direction + tall, direction - tall, direction + wide, direction - wide]
         )
         offsets = centre - (center - middle)
-        distance = max(float((offsets @ edges.T + half @ np.abs(edges).T).max()), 1e-3)
+        farthest = (offsets @ edges.T + half @ np.abs(edges).T).max()
+        distance = max(float(farthest), 1e-3)
         return center + distance * direction, center
 
     def _read_bounds(
         self, entry: _Entry, steps: list[int] | None, *, remember: bool
     ) -> tuple[np.ndarray, np.ndarray]:
-        """``(low (M, 3), high (M, 3))``: ``Layer.bounds`` of ``entry``'s layer (each one box or a stack of boxes) at
-        the samples that timeline ``steps`` show, or at most 32 evenly spaced samples of its own when ``steps`` is
-        ``None``, each sample read once, in its tag's frame; a sample its ``(T,)`` ``valid`` marks invalid is skipped.
-        With ``remember`` each sample's boxes are kept in ``entry.framed`` and served from there."""
+        """Read the `Layer.bounds` of `entry`'s layer over the samples to frame.
+
+        The samples are those that timeline `steps` show, or at most 32 evenly spaced
+        samples of the layer's own when `steps` is `None`. Each sample is read once, in
+        its tag's frame, and a sample its (T,) `valid` marks invalid is skipped. Each
+        bound is one box or a stack of boxes. With `remember`, each sample's boxes are
+        kept in `entry.framed` and served from there.
+
+        Returns:
+            (M, 3) low and (M, 3) high corners of the boxes.
+        """
         layer = entry.layer
-        if (
-            steps is None
-        ):  # a layer's own samples: a timeline that moves or grows asks for the ones already read
+        if steps is None:
+            # A layer's own samples: a timeline that moves or grows asks for the ones
+            # already read.
             spread = (
                 np.linspace(0, layer.nsteps - 1, min(layer.nsteps, _AIM_STEPS))
                 .round()
@@ -923,6 +1052,7 @@ class Viewer:
             samples = dict.fromkeys(spread.tolist())
         else:
             samples = dict.fromkeys(self._index(entry, step) for step in steps)
+
         lows, highs = [np.empty((0, 3))], [np.empty((0, 3))]
         for sample in samples:
             if (
@@ -931,6 +1061,7 @@ class Viewer:
                 and not layer.valid[sample]
             ):
                 continue
+
             if remember and sample in entry.framed:
                 boxes = entry.framed[sample]
             else:
@@ -942,6 +1073,7 @@ class Viewer:
                     )
                 if remember:
                     entry.framed[sample] = boxes
+
             if boxes is not None:
                 lows.append(boxes[0])
                 highs.append(boxes[1])
@@ -950,53 +1082,67 @@ class Viewer:
     def _point_cameras(
         self, position: np.ndarray, look_at: np.ndarray, fov: float
     ) -> None:
+        """Point the initial camera and every client's camera at `look_at`."""
         for camera in [
             self.server.initial_camera,
             *(client.camera for client in self.server.get_clients().values()),
         ]:
             camera.fov = fov
-            camera.position = (
-                position  # before look_at: a client's position drags its look_at along
-            )
+            # The position goes before look_at: a client's position drags its look_at
+            # along.
+            camera.position = position
             camera.look_at = look_at
 
     def replace(self, old: Layer, new: Layer) -> None:
-        """Put ``new`` where ``old`` is: same tags, place in the list and sidebar rows, ``old``'s visibility, the
-        current step pushed, the camera untouched.
+        """Put `new` where `old` is.
 
-        ``old``'s scene nodes and controls go; ``new`` is built under ``/<first tag>/<new.name>`` and the timeline is
-        fitted to the layers now present. ``new`` arrives without ``times`` or ``valid`` (``add``'s per-layer
-        options); a new name must be free under the first tag, and ``new`` must not be in the viewer yet. Use it to swap
-        the clip or body a layer draws. When ``new`` raises while it builds or shows its first step, ``old`` is drawn
-        again and the error propagates.
+        `new` takes the same tags, the place in the list and sidebar rows, and `old`'s
+        visibility. The current step is pushed and the camera is untouched. Use it to
+        swap the clip or body a layer draws.
+
+        `old`'s scene nodes and controls go, `new` is built under
+        `/<first tag>/<new.name>`, and the timeline is fitted to the layers now
+        present. `new` arrives without `times` or `valid` (`add`'s per-layer options).
+        When `new` raises while it builds or shows its first step, `old` is drawn again
+        and the error propagates.
+
+        Raises:
+            ArgumentError: An `old` not in the viewer, a `new` already in it, or a new
+                name taken under the first tag.
         """
         with self.lock:
             entry = self._entry(old)
             if self._holds(new):
                 raise ArgumentError(
-                    f"layer {new.name!r} is already in this viewer; replace takes a new layer object"
+                    f"layer {new.name!r} is already in this viewer; "
+                    "replace takes a new layer object"
                 )
             root = f"/{old.tags[0]}/{new.name}"
             if new.name != old.name and any(
                 other.root == root for other in self._entries
             ):
                 raise ArgumentError(
-                    f"tag {old.tags[0]!r} already has a layer named {new.name!r}; give the new layer another name"
+                    f"tag {old.tags[0]!r} already has a layer named {new.name!r}; "
+                    "give the new layer another name"
                 )
+
+            # viser keys scene nodes by path, so `new` cannot be built beside `old`
+            # under the same name: `old`'s scene goes first. Its sidebar controls go
+            # after `new` asked for its own, so shared rows stay in place.
             index = self._entries.index(entry)
-            # viser keys scene nodes by path, so ``new`` cannot be built beside ``old`` under the same name: ``old``'s
-            # scene goes first; its sidebar controls go after ``new`` asked for its own, so shared rows stay in place.
             self._teardown(entry, controls=False)
             self._entries.remove(entry)
             new.tags = old.tags
             new.valid = None
             new.set_visible(old.visible)
+
             try:
                 self._place(new, None, at=index)
             except BaseException:
                 self.sidebar.remove(old)
                 self._place(old, entry.times, at=index)
                 raise
+
             self.sidebar.remove(old)
             old.viewer = None
             self._fit_timeline()
@@ -1004,18 +1150,28 @@ class Viewer:
             self._sync_layers_section()
 
     def serve(self) -> None:
-        """Play the timeline (a no-op for a single step) and serve the page until Ctrl-C, then pause and return."""
+        """Play the timeline and serve the page until Ctrl-C, then pause.
+
+        Playing is a no-op for a single step. The call returns after the pause.
+        """
         self.timeline.play()
         try:
             self.server.sleep_forever()
         except KeyboardInterrupt:
-            pass  # Ctrl-C is the documented way out, not an error: no traceback, no exit status 130
+            # Ctrl-C is the documented way out, not an error: no traceback, no exit
+            # status 130.
+            pass
         finally:
             # A playback thread still running at interpreter exit dies inside torch and aborts the process.
             self.timeline.pause()
 
     def _targets(self, target: Layer | str) -> list[Layer]:
-        """The layer ``target``, or the layers carrying the tag ``target``; an unknown one raises."""
+        """Return the layer `target`, or the layers carrying the tag `target`.
+
+        Raises:
+            ArgumentError: A layer that is not in the viewer.
+            UnknownNameError: A tag that no layer carries.
+        """
         if not isinstance(target, str):
             self._entry(target)
             return [target]
@@ -1034,7 +1190,10 @@ class Viewer:
             self._tags.pop(tag).node.remove()
 
     def _teardown(self, entry: _Entry, *, controls: bool = True) -> None:
-        """Remove ``entry``'s scene nodes and frame and, with ``controls``, its sidebar controls."""
+        """Remove `entry`'s scene nodes and frame.
+
+        With `controls`, its sidebar controls go too.
+        """
         entry.layer.dispose()
         if controls:
             self.sidebar.remove(entry.layer)
@@ -1048,28 +1207,39 @@ class Viewer:
         raise ArgumentError(f"layer {layer.name!r} is not in this viewer; add it first")
 
     def _holds(self, layer: Layer) -> bool:
-        """Whether ``layer`` (this object, not its name) is in the viewer."""
+        """Whether `layer` (this object, not its name) is in the viewer."""
         return any(entry.layer is layer for entry in self._entries)
 
     def on_pointer(
         self, kind: Literal["click", "rect-select"], callback: PointerCallback
     ) -> None:
-        """Route scene clicks (``kind="click"``) or box selections (``"rect-select"``) to ``callback``.
+        """Route scene clicks or box selections to `callback`.
 
-        A click arrives as viser's ``SceneClickEvent`` (``ray_origin``, ``ray_direction``, ``screen_pos``), a box as
-        its ``SceneRectSelectEvent`` (``screen_min``, ``screen_max``; image coordinates in ``[0, 1]``, top-left
-        origin). The viewer holds one pointer callback so tools never fight over the scene: while one is held, a new
-        registration raises ``ArgumentError``; a tool that takes the pointer over calls ``clear_pointer`` first.
+        A click arrives as viser's `SceneClickEvent` (`ray_origin`, `ray_direction`,
+        `screen_pos`), a box as its `SceneRectSelectEvent` (`screen_min`,
+        `screen_max`, image coordinates in [0, 1] with the origin top left). The viewer
+        holds one pointer callback, so tools never fight over the scene. A tool that
+        takes the pointer over calls `clear_pointer` first.
+
+        Args:
+            kind: "click" for scene clicks, "rect-select" for box selections.
+            callback: Called with each event.
+
+        Raises:
+            ArgumentError: Another `kind`, or a registration while a callback is held.
         """
         if kind not in ("click", "rect-select"):
             raise ArgumentError(f"kind must be 'click' or 'rect-select', got {kind!r}")
         if self._pointer is not None:
             raise ArgumentError(
-                f"the viewer already holds a {self._pointer[0]!r} callback; call clear_pointer() before registering "
-                "another"
+                f"the viewer already holds a {self._pointer[0]!r} callback; "
+                "call clear_pointer() before registering another"
             )
+
+        # viser's on_click and on_rect_select each return a decorator.
         scene = self.server.scene
-        (scene.on_click if kind == "click" else scene.on_rect_select)()(callback)
+        register = scene.on_click if kind == "click" else scene.on_rect_select
+        register()(callback)
         self._pointer = (kind, callback)
 
     def clear_pointer(self) -> None:
@@ -1077,11 +1247,12 @@ class Viewer:
         if self._pointer is not None:
             kind, callback = self._pointer
             scene = self.server.scene
-            (
+            remove = (
                 scene.remove_click_callback
                 if kind == "click"
                 else scene.remove_rect_select_callback
-            )(callback)
+            )
+            remove(callback)
             self._pointer = None
 
     def _fit_timeline(self) -> None:
@@ -1090,24 +1261,26 @@ class Viewer:
         self.timeline.resize(max(spans, default=1))
 
     def _span(self, entry: _Entry) -> int:
-        """Timeline steps ``entry``'s layer needs: its sample count, or enough steps to reach its last time."""
+        """Return the timeline steps `entry`'s layer needs.
+
+        That is its sample count, or enough steps to reach its last time.
+        """
         if entry.times is None:
             return entry.layer.nsteps
         return int(np.floor(entry.times[-1] * self.timeline.fps + 1e-9)) + 1
 
     def _index(self, entry: _Entry, step: int) -> int:
-        """Sample of ``entry``'s layer shown at timeline ``step``: the step itself, or the nearest earlier time."""
+        """Return the sample of `entry`'s layer shown at timeline `step`.
+
+        That is the step itself, or the sample at the nearest earlier time.
+        """
         if entry.times is None:
             return min(step, entry.layer.nsteps - 1)
-        # The tolerance keeps a sample stamped exactly on a step from rounding to the previous one.
-        index = (
-            int(
-                np.searchsorted(
-                    entry.times, step / self.timeline.fps + 1e-9, side="right"
-                )
-            )
-            - 1
-        )
+
+        # The tolerance keeps a sample stamped exactly on a step from rounding to the
+        # previous one.
+        seconds = step / self.timeline.fps + 1e-9
+        index = int(np.searchsorted(entry.times, seconds, side="right")) - 1
         return min(max(index, 0), entry.layer.nsteps - 1)
 
     def _push(self, entry: _Entry, step: int, *, force: bool = True) -> None:
