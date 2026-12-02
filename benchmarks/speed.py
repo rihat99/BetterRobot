@@ -347,6 +347,7 @@ def load_model(robot: str, dtype: torch.dtype, device: torch.device) -> br.Model
             "effort_limit": None,
         }
         fixed |= {"mimic_source": None}
+
         ir.joints = [
             dataclasses.replace(j, **fixed) if j.name in FIXED_FINGERS else j
             for j in ir.joints
@@ -469,9 +470,8 @@ def ik_case(
     # A tracking tick, warm started from the solution of one tick at case
     # construction: a control loop's steady state.
     if function.startswith("track"):
-        problem = br.terms.ik_problem(
-            model, dict(zip(frames, poses, strict=True)), q0=q0
-        )
+        goals = dict(zip(frames, poses, strict=True))
+        problem = br.terms.ik_problem(model, goals, q0=q0)
         add(problem)
 
         def tick(q: torch.Tensor, warm: br.optim.QPSolution) -> tuple:
@@ -486,9 +486,8 @@ def ik_case(
 
     # One solver step from init(start).
     if function in ("ik_step", "ik_step_constrained"):
-        problem = br.terms.ik_problem(
-            model, dict(zip(frames, poses, strict=True)), q0=q0
-        )
+        goals = dict(zip(frames, poses, strict=True))
+        problem = br.terms.ik_problem(model, goals, q0=q0)
         add(problem)
 
         def step(state: State) -> tuple:
@@ -549,6 +548,7 @@ def ik_case(
         generator = (
             torch.Generator(device=q0.device).manual_seed(1) if seeds > 1 else None
         )
+
         result = br.solve_ik(
             model,
             dict(zip(frames, poses, strict=True)),
@@ -697,7 +697,7 @@ def max_rel_diff(outputs: list[torch.Tensor], references: list[torch.Tensor]) ->
 def forward_backward(
     fn: Callable[..., Any], args: tuple[torch.Tensor, ...]
 ) -> Callable[[], tuple]:
-    """Build a call of `fn(q, *rest)` and the gradient of the sum of its outputs.
+    """Build a call of `fn(q, *rest)` and the gradient of its summed outputs.
 
     The gradient is taken with respect to `q = args[0]`.
     """
@@ -721,7 +721,7 @@ def measure(
     grad: bool,
     compiler: str,
 ) -> tuple[dict[str, Any], list[torch.Tensor]]:
-    """Time the call of one row, or its forward and backward (module docstring).
+    """Time one row's call, or its forward and backward (module docstring).
 
     The case gives `fn, args, report = case(mode)`, and the timed call is
     `adapt(fn, mode, compiler)(*args)`.
@@ -737,6 +737,9 @@ def measure(
     fn, args, report = case(mode)
     row: dict[str, Any] = {}
     compiled = mode != "eager"
+
+    # A compiled row runs in an empty compile cache, after a reset of the compiler
+    # and of the dynamo counters. A row without a backward runs under no_grad.
     with (
         fresh_cache() if compiled else contextlib.nullcontext(),
         contextlib.nullcontext() if grad else torch.no_grad(),
@@ -784,6 +787,7 @@ def measure(
         if not grad:
             row |= report(output) if report is not None else {}
 
+    # The compile counters of a compiled row, and the GPU's other processes.
     if compiled:
         row["adapter"] = compiler
         row["graph_breaks"] = sum(dynamo_counters["graph_break"].values())
@@ -823,6 +827,7 @@ def stop_reason(row: dict[str, Any], args: argparse.Namespace) -> str | None:
     """
     if "error" in row:
         return f"batch {row['batch']} failed"
+
     if row["seconds_per_call"] > args.max_call_s:
         return (
             f"batch {row['batch']} took {row['seconds_per_call']:.1f} s per call"
@@ -966,7 +971,7 @@ def make_case(
 
 
 def warm_compiler(device: torch.device, modes: list[str]) -> None:
-    """Compile a throwaway function in each compiled mode, forward and backward.
+    """Compile a throwaway function forward and backward in each compiled mode.
 
     The compiler's one-time start-up is then not part of the first row's
     `compile_seconds`.
@@ -1049,8 +1054,10 @@ def better_robot_rows(
                         ik_q,
                         start,
                     )
-                    eager_output = output = None
 
+                    # An eager row's output is the reference of the compiled rows
+                    # after it.
+                    eager_output = output = None
                     for mode in args.modes:
                         row: dict[str, Any] = {
                             "library": "better_robot",
@@ -1141,6 +1148,7 @@ def pinocchio_rows(args: argparse.Namespace) -> list[dict[str, Any]]:
             "forward_dynamics": lambda: pin.aba(model, data, q, v, a),
             "center_of_mass": lambda: pin.centerOfMass(model, data, q),
         }
+
         for function in (name for name in args.functions if name in calls):
             row = {
                 "library": "pinocchio",
@@ -1444,6 +1452,8 @@ def table(args: argparse.Namespace) -> None:
             if args.before
             else []
         )
+
+        # The columns of each reference library.
         for library in libraries:
             header += [f"{library} us/sample", f"{library} run"]
             header += (
@@ -1456,6 +1466,7 @@ def table(args: argparse.Namespace) -> None:
                 else []
             )
             header += [f"ours/{library}"]
+
         print("| " + " | ".join([*header, "note"]) + " |")
         print("|" + "---|" * (len(header) + 1))
 
@@ -1555,6 +1566,8 @@ def parse_args() -> argparse.Namespace:
         "--repeats", type=int, default=15, help="most samples per row"
     )
     run_parser.add_argument("--threads", type=int, default=1)
+
+    # Limits past which a function's larger batches are skipped.
     run_parser.add_argument(
         "--max-call-s",
         type=float,
@@ -1597,10 +1610,8 @@ def parse_args() -> argparse.Namespace:
     else:
         args.modes = (args.modes or ",".join(MODES)).split(",")
     if set(args.modes) - set(MODES):
-        parser.error(
-            f"unknown modes {sorted(set(args.modes) - set(MODES))}: "
-            f"use {','.join(MODES)}"
-        )
+        unknown_modes = sorted(set(args.modes) - set(MODES))
+        parser.error(f"unknown modes {unknown_modes}: use {','.join(MODES)}")
     return args
 
 
