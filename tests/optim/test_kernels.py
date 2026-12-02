@@ -1,4 +1,7 @@
-"""Every robust kernel honours the ``RobustKernel`` contract, checked by ``check_robust_kernel``."""
+"""Every robust kernel honours the `RobustKernel` contract.
+
+The contract is checked by `check_robust_kernel`.
+"""
 
 from __future__ import annotations
 
@@ -22,14 +25,17 @@ KERNELS = [getattr(kernels, name) for name in kernels.__all__ if name != "Robust
 def test_kernel_honours_the_robust_kernel_contract(
     kernel: type, dtype: torch.dtype, seed: int
 ) -> None:
-    check_robust_kernel(
-        kernel(), dtype=dtype, generator=torch.Generator().manual_seed(seed)
-    )
+    robust_kernel = kernel()
+    generator = torch.Generator().manual_seed(seed)
+    check_robust_kernel(robust_kernel, dtype=dtype, generator=generator)
 
 
 @dataclass(frozen=True)
 class _HalfWeight(optim.RobustKernel):
-    """The plain loss with ``weight = d rho / ds``: beside a plain term, LM would stop at the wrong minimum."""
+    """The plain loss with `weight = d rho / ds`, half the contract's weight.
+
+    Beside a plain term, LM would stop at the wrong minimum.
+    """
 
     def rho(self, squared_norm: torch.Tensor) -> torch.Tensor:
         return 0.5 * squared_norm
@@ -40,8 +46,6 @@ class _HalfWeight(optim.RobustKernel):
 
 def test_checker_rejects_the_single_derivative() -> None:
     with pytest.raises(AssertionError, match="2 d rho / ds"):
-        check_robust_kernel(
-            _HalfWeight(),
-            dtype=torch.float64,
-            generator=torch.Generator().manual_seed(0),
-        )
+        kernel = _HalfWeight()
+        generator = torch.Generator().manual_seed(0)
+        check_robust_kernel(kernel, dtype=torch.float64, generator=generator)
