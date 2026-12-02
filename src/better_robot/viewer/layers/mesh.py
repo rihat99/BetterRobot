@@ -140,8 +140,10 @@ class MeshLayer(Layer):
         material = PBRMaterial(metallicFactor=0.0, roughnessFactor=1.0)
         visual = TextureVisuals(material=material)
         linear = linear_uint8(self.colors / 255.0)
-        alpha = np.full_like(linear[:, :1], 255)
-        visual.vertex_attributes["color"] = np.concatenate([linear, alpha], 1)
+        # The alpha column stays inline: a name would keep a per-vertex array alive.
+        visual.vertex_attributes["color"] = np.concatenate(
+            [linear, np.full_like(linear[:, :1], 255)], 1
+        )
 
         mesh = Trimesh(self.vertices[0], self.faces, visual=visual, process=False)
         glb = mesh.export(file_type="glb", include_normals=not self.flat_shading)
