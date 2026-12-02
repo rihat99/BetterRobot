@@ -80,7 +80,11 @@ class RobotCapsules:
         )
 
     def to(self, *, device: torch.device | str | None = None, dtype: torch.dtype | None = None) -> RobotCapsules:
-        """Copy on ``device`` with floating ``starts``/``ends``/``radii`` in ``dtype``; ``frame_ids`` stay ``long``."""
+        """Return the capsules on ``device``, floating ``starts``/``ends``/``radii`` in ``dtype``.
+
+        ``frame_ids`` stay ``long``. As ``Tensor.to``, a tensor already on that device in that dtype is shared, not
+        copied.
+        """
         return RobotCapsules(
             frame_ids=self.frame_ids.to(device=device),
             starts=self.starts.to(device=device, dtype=dtype),
