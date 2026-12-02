@@ -26,6 +26,7 @@ _AXIS /= np.linalg.norm(_AXIS)
 
 
 def _planar_q() -> torch.Tensor:
+    """Return the (4,) planar configuration `[0.2, -0.1, cos 0.3, sin 0.3]`."""
     theta = torch.tensor(0.3, dtype=torch.float64)
     return torch.stack(
         [
@@ -93,6 +94,7 @@ def missing_joint_pair(request):
     com = torch.tensor([0.1, -0.05, 0.2], dtype=torch.float64)
     inertia = torch.diag(torch.tensor([0.04, 0.05, 0.06], dtype=torch.float64))
 
+    # BetterRobot: a fixed base and one tip body on the joint under test.
     builder = ModelBuilder("missing_joint_parity")
     base = builder.add_body("base", mass=0.0)
     tip = builder.add_body("tip", mass=mass, com=com, inertia=inertia)
@@ -102,8 +104,10 @@ def missing_joint_pair(request):
         parent=base,
         child=tip,
     )
+
     br_model = build_model(builder.finalize(), dtype=torch.float64)
 
+    # Pinocchio: the same joint and body.
     pin_model = pin.Model()
     pin_joint_id = pin_model.addJoint(
         0,
@@ -111,55 +115,51 @@ def missing_joint_pair(request):
         pin.SE3.Identity(),
         "joint",
     )
+
+    pin_inertia = pin.Inertia(mass, com.numpy(), inertia.numpy())
     pin_model.appendBodyToJoint(
         pin_joint_id,
-        pin.Inertia(mass, com.numpy(), inertia.numpy()),
+        pin_inertia,
         pin.SE3.Identity(),
     )
     return br_model, pin_model, pin_model.createData(), pin_joint_id, q, v
 
 
 def test_missing_joint_fk_matches_pinocchio(missing_joint_pair):
+    """The joint's world pose matches Pinocchio's `oMi` for each joint family."""
     br_model, pin_model, pin_data, pin_joint_id, q, _ = missing_joint_pair
     br_state = forward_kinematics(br_model, q)
     pin.forwardKinematics(pin_model, pin_data, q.numpy())
 
     pose_br = br_state.joint_poses[2]
+    t_br = pose_br[:3].numpy()
+    t_pin = np.asarray(pin_data.oMi[pin_joint_id].translation)
     np.testing.assert_allclose(
-        pose_br[:3].numpy(),
-        np.asarray(pin_data.oMi[pin_joint_id].translation),
+        t_br,
+        t_pin,
         atol=1e-12,
         rtol=1e-10,
     )
+
+    R_br = rot_matrix_from_pose(pose_br)
+    R_pin = np.asarray(pin_data.oMi[pin_joint_id].rotation)
     np.testing.assert_allclose(
-        rot_matrix_from_pose(pose_br),
-        np.asarray(pin_data.oMi[pin_joint_id].rotation),
+        R_br,
+        R_pin,
         atol=1e-12,
         rtol=1e-10,
     )
 
 
 def test_missing_joint_rnea_matches_pinocchio(missing_joint_pair):
+    """RNEA matches Pinocchio for each joint family."""
     br_model, pin_model, pin_data, _, q, v = missing_joint_pair
-    acceleration = (
-        torch.arange(
-            1,
-            br_model.nv + 1,
-            dtype=torch.float64,
-        )
-        * 0.05
-    )
+    acceleration = torch.arange(1, br_model.nv + 1, dtype=torch.float64) * 0.05
 
-    tau_br = (
-        inverse_dynamics(
-            br_model,
-            forward_kinematics(br_model, q),
-            v=v,
-            a=acceleration,
-        )
-        .detach()
-        .numpy()
-    )
+    state = forward_kinematics(br_model, q)
+    tau = inverse_dynamics(br_model, state, v=v, a=acceleration)
+    tau_br = tau.detach().numpy()
+
     tau_pin = np.asarray(
         pin.rnea(
             pin_model,
