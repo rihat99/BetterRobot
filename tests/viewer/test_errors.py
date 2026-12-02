@@ -1,5 +1,8 @@
-"""Bad input to the viewer raises the library's error tree, at construction when the layer knows the answer, naming
-the argument and the fix."""
+"""Bad input to the viewer raises an error of the library's tree.
+
+It raises at construction when the layer knows the answer, and the message names the
+argument and the fix.
+"""
 
 from __future__ import annotations
 
@@ -37,6 +40,8 @@ _TRIANGLE = np.array([[0, 1, 2]])
 
 def test_add_and_show_refuse_what_is_not_a_layer_or_a_step() -> None:
     viewer = Viewer(server=FakeServer(), ground=False)
+
+    # Viewer.add refuses a non-layer, alone or inside a list, and adds nothing.
     for bad in ("abc", 5, None):
         with pytest.raises(
             ArgumentError, match=r"add takes a layer or an iterable of layers, got"
@@ -45,12 +50,16 @@ def test_add_and_show_refuse_what_is_not_a_layer_or_a_step() -> None:
     with pytest.raises(
         ArgumentError, match="add takes Layer objects, got int at index 1"
     ):
-        viewer.add([PointsLayer("p", np.zeros((2, 3))), 5])  # type: ignore[list-item]
+        points = PointsLayer("p", np.zeros((2, 3)))
+        viewer.add([points, 5])  # type: ignore[list-item]
     assert viewer.layers == []
+
     with pytest.raises(ArgumentError, match="step must be an int, got 'x'"):
         viewer.show("x")  # type: ignore[arg-type]
     with pytest.raises(ArgumentError, match="step must be an int, got True"):
-        viewer.show(True)  # a bool is an int to Python, never a step
+        # A bool is an int to Python, never a step.
+        viewer.show(True)
+
     for fps in (0.0, float("nan")):
         with pytest.raises(ArgumentError, match="fps > 0"):
             Viewer(server=FakeServer(), fps=fps)
@@ -164,7 +173,8 @@ def test_layers_refuse_bad_input_at_construction() -> None:
 
 
 def _panda(**options: object) -> RobotVisual:
-    return RobotVisual(br.load(panda_urdf()), **options)  # type: ignore[arg-type]
+    model = br.load(panda_urdf())
+    return RobotVisual(model, **options)  # type: ignore[arg-type]
 
 
 _NAN = float("nan")
@@ -261,8 +271,12 @@ _BAD_ROBOT_INPUT: list[tuple[Callable[[], object], type[Exception], str]] = [
 def test_the_robot_surface_refuses_bad_input_naming_the_argument(
     call: Callable[[], object], error: type[Exception], match: str
 ) -> None:
-    """A string where a switch or numbers belong, a colour outside [0, 1], a ramp of one colour and frame
-    scales that are not positive were accepted, read letter by letter or met a builtin error later."""
+    """Each bad robot-surface input raises its error, naming the argument.
+
+    A string where a switch or numbers belong, a colour outside [0, 1], a ramp of one
+    colour and frame scales that are not positive were accepted, read letter by letter
+    or met a builtin error later.
+    """
     with pytest.raises(error, match=match):
         call()
 
@@ -278,28 +292,42 @@ def test_robot_visual_names_q_when_its_shape_is_wrong() -> None:
 def test_a_skin_with_a_column_per_body_joint_not_per_model_joint_names_the_weights() -> (
     None
 ):
-    """A body's weights over its own joints, not scattered into the model's columns (the universe included): the
-    error names the weights and the shape they need, not the bone poses the robot visual made."""
+    """A wrong bone count raises a ShapeError naming the weights or bone poses.
+
+    A body's weights over its own joints, not scattered into the model's columns (the
+    universe included): the error names the weights and the shape they need, not the
+    bone poses the robot visual made.
+    """
     model = br.load(panda_urdf())
     skin = Skin(np.zeros((3, 3)), _TRIANGLE, weights=np.ones((3, model.njoints - 1)))
     with pytest.raises(
         ShapeError,
-        match=rf"weights must be \(V, J\) = \(3, {model.njoints}\), one column per bone",
+        match=(
+            rf"weights must be \(V, J\) = \(3, {model.njoints}\), "
+            r"one column per bone"
+        ),
     ):
-        Viewer(server=FakeServer(), ground=False).add(RobotVisual(model, skin=skin))
+        viewer = Viewer(server=FakeServer(), ground=False)
+        viewer.add(RobotVisual(model, skin=skin))
+
     with pytest.raises(
         ShapeError,
         match=r"bone_poses must be \(T, J, 7\) with the J = 2 bones of bind_poses",
     ):
         SkinnedMeshLayer(
-            "k", np.zeros((3, 3)), faces=_TRIANGLE, weights=np.ones((3, 2)), bind_poses=np.zeros((2, 7)),
+            "k",
+            np.zeros((3, 3)),
+            faces=_TRIANGLE,
+            weights=np.ones((3, 2)),
+            bind_poses=np.zeros((2, 7)),
             bone_poses=np.zeros((1, 3, 7)),
-        )  # fmt: skip
+        )
 
 
 def test_pose_gizmo_takes_one_pose() -> None:
     with pytest.raises(ShapeError, match=r"pose must be \(7,\)"):
-        PoseGizmo(Viewer(server=FakeServer()), "g", pose=np.zeros(6))
+        viewer = Viewer(server=FakeServer())
+        PoseGizmo(viewer, "g", pose=np.zeros(6))
 
 
 def _panda_collision_overlay() -> None:
@@ -308,9 +336,9 @@ def _panda_collision_overlay() -> None:
     robot = RobotVisual(
         model, geometry=geometry, root=panda_urdf(), style="medium", collision=True
     )
-    Viewer(server=FakeServer(), ground=False).add(
-        robot
-    )  # the overlay's meshes are loaded when it is built
+    viewer = Viewer(server=FakeServer(), ground=False)
+    # The overlay's meshes are loaded when it is built.
+    viewer.add(robot)
 
 
 def test_a_missing_optional_package_raises_its_install_line(
@@ -320,6 +348,7 @@ def test_a_missing_optional_package_raises_its_install_line(
         ("viser", "viewer", Viewer),
         ("trimesh", "meshes", _panda_collision_overlay),
     ]
+
     for module, extra, call in calls:
         with monkeypatch.context() as patch:
             patch.setitem(sys.modules, module, None)
@@ -336,6 +365,7 @@ def test_a_skinned_mesh_with_fewer_than_four_bones_builds_on_a_real_server() -> 
     try:
         vertices = np.random.default_rng(0).normal(size=(6, 3))
         bind = np.tile(_POSE, (2, 1))
+
         layer = SkinnedMeshLayer(
             "skin",
             vertices,
