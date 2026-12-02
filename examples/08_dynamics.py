@@ -1,4 +1,4 @@
-"""Gravity compensation by inverse dynamics, verified with forward dynamics."""
+"""Gravity compensation by inverse dynamics, checked by forward dynamics."""
 
 import torch
 
