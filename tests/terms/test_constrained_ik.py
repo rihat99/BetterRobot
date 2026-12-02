@@ -103,9 +103,11 @@ def _check_compiled_step(scene, mode: str) -> None:
     compiled, eager = (optim.run(problem, [optim.Phase(solver, 6, stop_every=0, step=hook)]) for hook in (step, None))
     found, expected = _tensors(compiled.state), _tensors(eager.state)
     assert found.keys() == expected.keys() and {"state.extra.radius", "state.extra.qp.dual"} <= found.keys()
+    # 1e-5: a 1-ulp change of q0 moves the eager state by up to 2.8e-6 at other seeds (the QP penalty follows a
+    # ratio of residuals near their 1e-10 floor), and the compiled step differs from the eager one by as much.
     for name, tensor in expected.items():
         torch.testing.assert_close(
-            found[name], tensor, rtol=1e-9, atol=1e-9, msg=lambda text, name=name: f"{name}: {text}"
+            found[name], tensor, rtol=1e-5, atol=1e-5, msg=lambda text, name=name: f"{name}: {text}"
         )
 
 
