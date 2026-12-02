@@ -52,7 +52,7 @@ def _difference(joint: JointModel, q0: torch.Tensor, q1: torch.Tensor) -> torch.
 def _close(
     actual: torch.Tensor, expected: torch.Tensor, *, tolerance: float, what: str
 ) -> None:
-    """Raise `AssertionError` naming `what` when the max error passes `tolerance`."""
+    """Raise `AssertionError` naming `what` when the error passes `tolerance`."""
     error = (actual - expected).abs().max().item() if actual.numel() else 0.0
     if error > tolerance:
         raise AssertionError(f"{what}: max error {error:.3e} > {tolerance:.1e}")
@@ -100,6 +100,8 @@ def check_joint_model(
         raise AssertionError(
             f"neutral() has shape {tuple(neutral.shape)}, expected ({nq},)"
         )
+
+    # Six configurations drawn inside the limits.
     limits = torch.full((nq,), 0.9, dtype=dtype)
     samples = [
         joint.random(generator, lower=-limits, upper=limits).to(dtype) for _ in range(6)
