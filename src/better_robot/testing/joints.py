@@ -156,7 +156,7 @@ def check_joint_model(
         what="motion_subspace(q) is constant in the child frame",
     )
 
-    # The manifold round trips.
+    # The manifold round trips, first with a zero step.
     v = 0.3 * torch.randn(q.shape[0], nv, generator=generator, dtype=dtype)
     unmoved = _step(joint, q, torch.zeros_like(v))
     _close(
@@ -165,6 +165,7 @@ def check_joint_model(
         tolerance=1e-6,
         what="integrate(q, 0) == q",
     )
+
     tolerance = 1e-5 if dtype == torch.float32 else 1e-10
     stepped = _step(joint, q, v)
     _close(
