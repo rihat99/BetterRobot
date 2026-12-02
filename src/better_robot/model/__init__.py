@@ -1,4 +1,7 @@
-"""``better_robot.model``: the robot as one flat frozen record, its joint kinds and their manifolds, its geometry."""
+"""`better_robot.model`: the robot as one flat frozen record.
+
+The package also holds the joint kinds, their manifolds and the robot's geometry.
+"""
 
 from __future__ import annotations
 
