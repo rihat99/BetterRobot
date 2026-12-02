@@ -15,10 +15,16 @@ KERNELS = [getattr(kernels, name) for name in kernels.__all__ if name != "Robust
 
 
 @pytest.mark.parametrize("kernel", KERNELS, ids=lambda kernel: kernel.__name__)
-@pytest.mark.parametrize("dtype", [torch.float32, torch.float64], ids=["float32", "float64"])
+@pytest.mark.parametrize(
+    "dtype", [torch.float32, torch.float64], ids=["float32", "float64"]
+)
 @pytest.mark.parametrize("seed", [0, 1, 2])
-def test_kernel_honours_the_robust_kernel_contract(kernel: type, dtype: torch.dtype, seed: int) -> None:
-    check_robust_kernel(kernel(), dtype=dtype, generator=torch.Generator().manual_seed(seed))
+def test_kernel_honours_the_robust_kernel_contract(
+    kernel: type, dtype: torch.dtype, seed: int
+) -> None:
+    check_robust_kernel(
+        kernel(), dtype=dtype, generator=torch.Generator().manual_seed(seed)
+    )
 
 
 @dataclass(frozen=True)
@@ -34,4 +40,8 @@ class _HalfWeight(optim.RobustKernel):
 
 def test_checker_rejects_the_single_derivative() -> None:
     with pytest.raises(AssertionError, match="2 d rho / ds"):
-        check_robust_kernel(_HalfWeight(), dtype=torch.float64, generator=torch.Generator().manual_seed(0))
+        check_robust_kernel(
+            _HalfWeight(),
+            dtype=torch.float64,
+            generator=torch.Generator().manual_seed(0),
+        )

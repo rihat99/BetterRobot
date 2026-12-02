@@ -26,7 +26,11 @@ READY = [0.0, -math.pi / 4, 0.0, -3 * math.pi / 4, 0.0, math.pi / 2, math.pi / 4
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--check", action="store_true", help="solve one moved target on the stand-in server and exit")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="solve one moved target on the stand-in server and exit",
+    )
     args = parser.parse_args()
 
     model = br.load(URDF, dtype=torch.float64)
@@ -34,12 +38,27 @@ def main() -> None:
     pose = forward_kinematics(model, q).frame_poses[model.frame_id(FRAME)]
 
     viewer = Viewer(server=FakeServer() if args.check else None)
-    robot = viewer.add(RobotVisual(model, q, geometry=br.io.load_geometry(URDF, model), root=URDF, frames=[FRAME]))
+    robot = viewer.add(
+        RobotVisual(
+            model,
+            q,
+            geometry=br.io.load_geometry(URDF, model),
+            root=URDF,
+            frames=[FRAME],
+        )
+    )
 
     # PoseGizmo calls ``follow`` on its own worker thread with only the newest pose, one call at a
     # time, so ``robot.q`` has a single writer. A short warm-started solve keeps up with the mouse.
     def follow(target: np.ndarray) -> None:
-        robot.update(solve_ik(model, {FRAME: torch.from_numpy(target).to(q)[None]}, q0=robot.q, iterations=15).x["q"])
+        robot.update(
+            solve_ik(
+                model,
+                {FRAME: torch.from_numpy(target).to(q)[None]},
+                q0=robot.q,
+                iterations=15,
+            ).x["q"]
+        )
 
     gizmo = PoseGizmo(viewer, "hand target", pose=pose.numpy(), on_change=follow)
     if args.check:
@@ -47,8 +66,12 @@ def main() -> None:
         moved[0] += 0.1
         gizmo.pose = moved.numpy()
         follow(gizmo.pose)  # what a drag hands over: float32
-        reached = forward_kinematics(model, robot.q).frame_poses[0, model.frame_id(FRAME)]
-        print(f"target moved 10 cm, residual {float((reached[:3] - moved[:3]).norm()):.1e} m")
+        reached = forward_kinematics(model, robot.q).frame_poses[
+            0, model.frame_id(FRAME)
+        ]
+        print(
+            f"target moved 10 cm, residual {float((reached[:3] - moved[:3]).norm()):.1e} m"
+        )
         return
     print(f"drag the gizmo (now at {gizmo.pose[:3]}) at {viewer.url}; Ctrl-C to exit")
     viewer.serve()

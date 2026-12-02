@@ -15,12 +15,26 @@ import pytest
 
 _ROOT = Path(__file__).resolve().parents[2]
 _RUNS = [
-    *((f"examples/{path.name}", []) for path in sorted((_ROOT / "examples").glob("0*.py")) if path.name[:3] != "07_"),
-    *((f"examples/{path.name}", ["--check"]) for path in (_ROOT / "examples").glob("07_*.py")),
-    *((f"examples/viewer/{path.name}", ["--check"]) for path in sorted((_ROOT / "examples" / "viewer").glob("0*.py"))),
+    *(
+        (f"examples/{path.name}", [])
+        for path in sorted((_ROOT / "examples").glob("0*.py"))
+        if path.name[:3] != "07_"
+    ),
+    *(
+        (f"examples/{path.name}", ["--check"])
+        for path in (_ROOT / "examples").glob("07_*.py")
+    ),
+    *(
+        (f"examples/viewer/{path.name}", ["--check"])
+        for path in sorted((_ROOT / "examples" / "viewer").glob("0*.py"))
+    ),
     *(
         (f"examples/viewer/{name}", ["--robot", "g1", "--check"])
-        for name in ("07_avoid_floor.py", "08_avoid_obstacle.py", "09_avoid_self_collision.py")
+        for name in (
+            "07_avoid_floor.py",
+            "08_avoid_obstacle.py",
+            "09_avoid_self_collision.py",
+        )
     ),
 ]
 _BOUNDS = {  # avoidance demo: its readout's bound, +1 if the rows keep it at or above (-1: below), metres per unit
@@ -33,7 +47,11 @@ _BOUNDS = {  # avoidance demo: its readout's bound, +1 if the rows keep it at or
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize(("example", "arguments"), _RUNS, ids=[" ".join([name, *flags]) for name, flags in _RUNS])
+@pytest.mark.parametrize(
+    ("example", "arguments"),
+    _RUNS,
+    ids=[" ".join([name, *flags]) for name, flags in _RUNS],
+)
 def test_example_runs_headless(example: str, arguments: list[str]) -> None:
     environment = {**os.environ, "OMP_NUM_THREADS": "2", "CUDA_VISIBLE_DEVICES": ""}
     completed = subprocess.run(
@@ -48,7 +66,15 @@ def test_example_runs_headless(example: str, arguments: list[str]) -> None:
     assert completed.returncode == 0, completed.stderr[-2000:]
     if (name := Path(example).name) in _BOUNDS:
         bound, sense, unit = _BOUNDS[name]
-        tolerance = (4e-4 if "g1" in arguments else 1e-4) / unit  # the guide's bounds: Panda 1e-4, G1 4e-4
-        readouts = dict(re.findall(r"^\w+ (rows|off) *:[^\d+-]*([-+]?\d+\.\d+)", completed.stdout, re.MULTILINE))
+        tolerance = (
+            4e-4 if "g1" in arguments else 1e-4
+        ) / unit  # the guide's bounds: Panda 1e-4, G1 4e-4
+        readouts = dict(
+            re.findall(
+                r"^\w+ (rows|off) *:[^\d+-]*([-+]?\d+\.\d+)",
+                completed.stdout,
+                re.MULTILINE,
+            )
+        )
         assert sense * (float(readouts["rows"]) - bound) >= -tolerance, completed.stdout
         assert sense * (float(readouts["off"]) - bound) < -tolerance, completed.stdout

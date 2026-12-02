@@ -14,14 +14,19 @@ F = "```"
 @pytest.mark.parametrize(
     ("expected", "actual"),
     [
-        ("tensor([0., 0., 0., 1.])", "tensor([1., 0., 0., 0.])"),  # a scalar-first quaternion
+        (
+            "tensor([0., 0., 0., 1.])",
+            "tensor([1., 0., 0., 0.])",
+        ),  # a scalar-first quaternion
         ("tensor(0.)", "tensor(1.)"),
         ("tensor(0.)", "tensor(-1.)"),
         ("1e-06", "2e-06"),
         ("0.1235", "0.1236"),
     ],
 )
-def test_a_number_off_in_its_last_printed_digit_differs(expected: str, actual: str) -> None:
+def test_a_number_off_in_its_last_printed_digit_differs(
+    expected: str, actual: str
+) -> None:
     """A float printed without fraction digits is exact; one with fraction digits gets half a unit of the last."""
     assert not outputs_match(expected, actual)
 

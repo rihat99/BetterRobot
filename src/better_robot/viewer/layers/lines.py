@@ -31,13 +31,21 @@ class LinesLayer(Layer):
     ) -> None:
         self.points = as_frames(points, 3, name="points")
         if self.points.shape[2:] != (2, 3):
-            raise ShapeError(f"points must be (N, 2, 3) or (T, N, 2, 3) segments, got {self.points.shape}")
+            raise ShapeError(
+                f"points must be (N, 2, 3) or (T, N, 2, 3) segments, got {self.points.shape}"
+            )
         super().__init__(name, self.points.shape[0], tags=tags)
         n_segments = self.points.shape[1]
         # uint8 (N, 3) or (T, N, 3); None follows the theme
-        self._colors = None if colors is None else step_colors(colors, self.points.shape[:2], convert=linear_uint8)
+        self._colors = (
+            None
+            if colors is None
+            else step_colors(colors, self.points.shape[:2], convert=linear_uint8)
+        )
         self.width = width
-        self._ink = linear_uint8(LIGHT.text, (n_segments,))  # the theme's text colour, set by ``apply_theme``
+        self._ink = linear_uint8(
+            LIGHT.text, (n_segments,)
+        )  # the theme's text colour, set by ``apply_theme``
         self._lines: Any = None
 
     @override
@@ -50,7 +58,11 @@ class LinesLayer(Layer):
     def build(self, scene: Any, root: str) -> None:
         self._lines = self._track(
             scene.add_line_segments(
-                f"{root}/lines", self.points[0], self._segment_colors(0), thickness=self.width, thickness_units="screen"
+                f"{root}/lines",
+                self.points[0],
+                self._segment_colors(0),
+                thickness=self.width,
+                thickness_units="screen",
             )
         )
 
@@ -66,5 +78,11 @@ class LinesLayer(Layer):
 
     def _segment_colors(self, step: int) -> np.ndarray:
         """Colours ``(N, 2, 3)`` uint8 of both ends of each segment at ``step``, as viser takes them."""
-        colors = self._ink if self._colors is None else self._colors if self._colors.ndim == 2 else self._colors[step]
+        colors = (
+            self._ink
+            if self._colors is None
+            else self._colors
+            if self._colors.ndim == 2
+            else self._colors[step]
+        )
         return np.repeat(colors[:, None], 2, axis=1)

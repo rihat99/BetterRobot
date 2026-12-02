@@ -38,9 +38,13 @@ _TRIANGLE = np.array([[0, 1, 2]])
 def test_add_and_show_refuse_what_is_not_a_layer_or_a_step() -> None:
     viewer = Viewer(server=FakeServer(), ground=False)
     for bad in ("abc", 5, None):
-        with pytest.raises(ArgumentError, match=r"add takes a layer or an iterable of layers, got"):
+        with pytest.raises(
+            ArgumentError, match=r"add takes a layer or an iterable of layers, got"
+        ):
             viewer.add(bad)  # type: ignore[arg-type]
-    with pytest.raises(ArgumentError, match="add takes Layer objects, got int at index 1"):
+    with pytest.raises(
+        ArgumentError, match="add takes Layer objects, got int at index 1"
+    ):
         viewer.add([PointsLayer("p", np.zeros((2, 3))), 5])  # type: ignore[list-item]
     assert viewer.layers == []
     with pytest.raises(ArgumentError, match="step must be an int, got 'x'"):
@@ -53,19 +57,33 @@ def test_add_and_show_refuse_what_is_not_a_layer_or_a_step() -> None:
 
 
 _BAD_LAYERS: list[tuple[Callable[[], object], type[Exception], str]] = [
-    (lambda: PointsLayer("p", np.zeros((2, 4, 2))), ShapeError, "points must have 2 or 3 axes with a last axis of 3"),
+    (
+        lambda: PointsLayer("p", np.zeros((2, 4, 2))),
+        ShapeError,
+        "points must have 2 or 3 axes with a last axis of 3",
+    ),
     (
         lambda: PointsLayer("p", np.zeros((4, 3)), colors=np.zeros((5, 3))),
         ShapeError,
         r"colors must be one RGB or \(4, 3\)",
     ),
     (
-        lambda: ArrowsLayer("a", np.zeros((2, 3)), vectors=np.ones((2, 3)), colors=np.zeros((3, 3))),
+        lambda: ArrowsLayer(
+            "a", np.zeros((2, 3)), vectors=np.ones((2, 3)), colors=np.zeros((3, 3))
+        ),
         ShapeError,
         "colors must be",
     ),
-    (lambda: MeshLayer("m", np.zeros((3, 3)), faces=np.array([[0, 1, 2, 0]])), ShapeError, r"faces must be \(F, 3\)"),
-    (lambda: FramesLayer("f", np.zeros((2, 7)), scales=np.ones(3)), ShapeError, r"scales must be \(F,\) = \(2,\)"),
+    (
+        lambda: MeshLayer("m", np.zeros((3, 3)), faces=np.array([[0, 1, 2, 0]])),
+        ShapeError,
+        r"faces must be \(F, 3\)",
+    ),
+    (
+        lambda: FramesLayer("f", np.zeros((2, 7)), scales=np.ones(3)),
+        ShapeError,
+        r"scales must be \(F,\) = \(2,\)",
+    ),
     (
         lambda: MeshLayer("m", np.zeros((3, 3)), faces=np.array([[0, 1, 3]])),
         ArgumentError,
@@ -86,7 +104,14 @@ _BAD_LAYERS: list[tuple[Callable[[], object], type[Exception], str]] = [
     (
         lambda: RigidMeshLayer(
             "r",
-            [MeshSpec(np.zeros((3, 3)), np.array([[0, 1, 2], [2, 3, 0]]), body=0, origin=_POSE)],
+            [
+                MeshSpec(
+                    np.zeros((3, 3)),
+                    np.array([[0, 1, 2], [2, 3, 0]]),
+                    body=0,
+                    origin=_POSE,
+                )
+            ],
             body_poses=np.zeros((1, 7)),
         ),
         ArgumentError,
@@ -116,12 +141,18 @@ _BAD_LAYERS: list[tuple[Callable[[], object], type[Exception], str]] = [
     ),
     (
         lambda: RigidMeshLayer(
-            "r", [MeshSpec(np.zeros((3, 3)), _TRIANGLE, body=5, origin=_POSE)], body_poses=np.zeros((10, 2, 7))
+            "r",
+            [MeshSpec(np.zeros((3, 3)), _TRIANGLE, body=5, origin=_POSE)],
+            body_poses=np.zeros((10, 2, 7)),
         ),
         ArgumentError,
         r"MeshSpec.body \[5\] out of range for body_poses with 2 bodies",
     ),
-    (lambda: GroundLayer(plane="ab"), ArgumentError, "plane must be 'xy', 'xz', 'yz' or None"),
+    (
+        lambda: GroundLayer(plane="ab"),
+        ArgumentError,
+        "plane must be 'xy', 'xz', 'yz' or None",
+    ),
     (lambda: Theme(up="+w"), ArgumentError, r"up must be one of \['\+x'"),
 ]
 
@@ -138,23 +169,91 @@ def _panda(**options: object) -> RobotVisual:
 
 _NAN = float("nan")
 _BAD_ROBOT_INPUT: list[tuple[Callable[[], object], type[Exception], str]] = [
-    (lambda: _panda().set_frames("panda_hand"), ArgumentError, "frames must be True, False or a sequence of frame"),
-    (lambda: _panda().set_collision("yes"), ArgumentError, "collision must be True or False, got 'yes'"),
-    (lambda: _panda(collision="yes"), ArgumentError, "collision must be True or False, got 'yes'"),
-    (lambda: _panda(hue=(2.0, 0.0, 0.0)), ArgumentError, r"hue must be three numbers in \[0, 1\]"),
-    (lambda: _panda(hue=(_NAN, 0.0, 0.0)), ArgumentError, r"hue must be three numbers in \[0, 1\]"),
-    (lambda: _panda(hue=("1", "0", "0")), ArgumentError, r"hue must be three numbers in \[0, 1\]"),
-    (lambda: _panda(opacity="0.5"), ArgumentError, r"opacity must be in \(0, 1\], got '0.5'"),
-    (lambda: _panda().set_opacity(_NAN), ArgumentError, r"opacity must be in \(0, 1\], got nan"),
-    (lambda: _panda(joint_values=["0.5"] * 10), ArgumentError, "joint_values must be numbers"),
-    (lambda: _panda().set_joint_values(None, value_range=("0", "1")), ArgumentError, "value_range must be two finite"),
-    (lambda: Theme(ramp=((1.0, 0.0, 0.0),)), ShapeError, r"ramp must be two RGB colours \(low, high\)"),
-    (lambda: Theme(ramp="ab"), ShapeError, r"ramp must be two RGB colours \(low, high\)"),
-    (lambda: Theme(ramp=((2.0, 0.0, 0.0), (0.0, 0.0, 0.0))), ArgumentError, r"ramp must be two colours of numbers"),
-    (lambda: FramesLayer("f", np.zeros((2, 7)), scales=[1.0, -1.0]), ArgumentError, "scales must be positive"),
-    (lambda: FramesLayer("f", np.zeros((2, 7)), scales=[0.0, 1.0]), ArgumentError, "scales must be positive"),
-    (lambda: FramesLayer("f", np.zeros((2, 7)), scales=[_NAN, 1.0]), ArgumentError, "scales must be positive"),
-    (lambda: FramesLayer("f", np.zeros((2, 7)), scales=["1", "1"]), ArgumentError, "scales must be numbers"),
+    (
+        lambda: _panda().set_frames("panda_hand"),
+        ArgumentError,
+        "frames must be True, False or a sequence of frame",
+    ),
+    (
+        lambda: _panda().set_collision("yes"),
+        ArgumentError,
+        "collision must be True or False, got 'yes'",
+    ),
+    (
+        lambda: _panda(collision="yes"),
+        ArgumentError,
+        "collision must be True or False, got 'yes'",
+    ),
+    (
+        lambda: _panda(hue=(2.0, 0.0, 0.0)),
+        ArgumentError,
+        r"hue must be three numbers in \[0, 1\]",
+    ),
+    (
+        lambda: _panda(hue=(_NAN, 0.0, 0.0)),
+        ArgumentError,
+        r"hue must be three numbers in \[0, 1\]",
+    ),
+    (
+        lambda: _panda(hue=("1", "0", "0")),
+        ArgumentError,
+        r"hue must be three numbers in \[0, 1\]",
+    ),
+    (
+        lambda: _panda(opacity="0.5"),
+        ArgumentError,
+        r"opacity must be in \(0, 1\], got '0.5'",
+    ),
+    (
+        lambda: _panda().set_opacity(_NAN),
+        ArgumentError,
+        r"opacity must be in \(0, 1\], got nan",
+    ),
+    (
+        lambda: _panda(joint_values=["0.5"] * 10),
+        ArgumentError,
+        "joint_values must be numbers",
+    ),
+    (
+        lambda: _panda().set_joint_values(None, value_range=("0", "1")),
+        ArgumentError,
+        "value_range must be two finite",
+    ),
+    (
+        lambda: Theme(ramp=((1.0, 0.0, 0.0),)),
+        ShapeError,
+        r"ramp must be two RGB colours \(low, high\)",
+    ),
+    (
+        lambda: Theme(ramp="ab"),
+        ShapeError,
+        r"ramp must be two RGB colours \(low, high\)",
+    ),
+    (
+        lambda: Theme(ramp=((2.0, 0.0, 0.0), (0.0, 0.0, 0.0))),
+        ArgumentError,
+        r"ramp must be two colours of numbers",
+    ),
+    (
+        lambda: FramesLayer("f", np.zeros((2, 7)), scales=[1.0, -1.0]),
+        ArgumentError,
+        "scales must be positive",
+    ),
+    (
+        lambda: FramesLayer("f", np.zeros((2, 7)), scales=[0.0, 1.0]),
+        ArgumentError,
+        "scales must be positive",
+    ),
+    (
+        lambda: FramesLayer("f", np.zeros((2, 7)), scales=[_NAN, 1.0]),
+        ArgumentError,
+        "scales must be positive",
+    ),
+    (
+        lambda: FramesLayer("f", np.zeros((2, 7)), scales=["1", "1"]),
+        ArgumentError,
+        "scales must be numbers",
+    ),
 ]
 
 
@@ -170,18 +269,28 @@ def test_the_robot_surface_refuses_bad_input_naming_the_argument(
 
 def test_robot_visual_names_q_when_its_shape_is_wrong() -> None:
     model = br.load(panda_urdf())
-    with pytest.raises(ShapeError, match=rf"q must be \(nq,\) or \(T, nq\) with nq = {model.nq}"):
+    with pytest.raises(
+        ShapeError, match=rf"q must be \(nq,\) or \(T, nq\) with nq = {model.nq}"
+    ):
         RobotVisual(model, np.zeros(model.nq + 1))
 
 
-def test_a_skin_with_a_column_per_body_joint_not_per_model_joint_names_the_weights() -> None:
+def test_a_skin_with_a_column_per_body_joint_not_per_model_joint_names_the_weights() -> (
+    None
+):
     """A body's weights over its own joints, not scattered into the model's columns (the universe included): the
     error names the weights and the shape they need, not the bone poses the robot visual made."""
     model = br.load(panda_urdf())
     skin = Skin(np.zeros((3, 3)), _TRIANGLE, weights=np.ones((3, model.njoints - 1)))
-    with pytest.raises(ShapeError, match=rf"weights must be \(V, J\) = \(3, {model.njoints}\), one column per bone"):
+    with pytest.raises(
+        ShapeError,
+        match=rf"weights must be \(V, J\) = \(3, {model.njoints}\), one column per bone",
+    ):
         Viewer(server=FakeServer(), ground=False).add(RobotVisual(model, skin=skin))
-    with pytest.raises(ShapeError, match=r"bone_poses must be \(T, J, 7\) with the J = 2 bones of bind_poses"):
+    with pytest.raises(
+        ShapeError,
+        match=r"bone_poses must be \(T, J, 7\) with the J = 2 bones of bind_poses",
+    ):
         SkinnedMeshLayer(
             "k", np.zeros((3, 3)), faces=_TRIANGLE, weights=np.ones((3, 2)), bind_poses=np.zeros((2, 7)),
             bone_poses=np.zeros((1, 3, 7)),
@@ -196,11 +305,17 @@ def test_pose_gizmo_takes_one_pose() -> None:
 def _panda_collision_overlay() -> None:
     model = br.load(panda_urdf())
     geometry = br.io.load_geometry(panda_urdf(), model)
-    robot = RobotVisual(model, geometry=geometry, root=panda_urdf(), style="medium", collision=True)
-    Viewer(server=FakeServer(), ground=False).add(robot)  # the overlay's meshes are loaded when it is built
+    robot = RobotVisual(
+        model, geometry=geometry, root=panda_urdf(), style="medium", collision=True
+    )
+    Viewer(server=FakeServer(), ground=False).add(
+        robot
+    )  # the overlay's meshes are loaded when it is built
 
 
-def test_a_missing_optional_package_raises_its_install_line(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_missing_optional_package_raises_its_install_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     calls = [
         ("viser", "viewer", Viewer),
         ("trimesh", "meshes", _panda_collision_overlay),
@@ -209,7 +324,8 @@ def test_a_missing_optional_package_raises_its_install_line(monkeypatch: pytest.
         with monkeypatch.context() as patch:
             patch.setitem(sys.modules, module, None)
             with pytest.raises(
-                OptionalDependencyError, match=f"{module} is not installed; run: uv sync --extra {extra}"
+                OptionalDependencyError,
+                match=f"{module} is not installed; run: uv sync --extra {extra}",
             ):
                 call()
 

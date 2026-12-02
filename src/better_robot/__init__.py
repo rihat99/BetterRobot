@@ -23,7 +23,12 @@ from . import (
 )
 from .dynamics import center_of_mass, forward_dynamics, inverse_dynamics, mass_matrix
 from .io import ModelBuilder, load
-from .kinematics import KinematicState, forward_kinematics, frame_jacobian, joint_jacobian
+from .kinematics import (
+    KinematicState,
+    forward_kinematics,
+    frame_jacobian,
+    joint_jacobian,
+)
 from .model import JointFreeFlyer, Model
 from .terms import solve_ik
 from .viewer import Viewer

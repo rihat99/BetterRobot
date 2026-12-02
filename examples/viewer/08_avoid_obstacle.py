@@ -30,10 +30,29 @@ import avoidance  # beside this file: the command line, robots and scripted run 
 
 ROBOTS = {  # IK frames (the first follows the target), step per tick, closest spheres as rows
     "panda": (("panda_hand",), 0.005, 8),
-    "g1": (("left_rubber_hand", "right_rubber_hand", "left_ankle_roll_link", "right_ankle_roll_link"), 0.0063, None),
+    "g1": (
+        (
+            "left_rubber_hand",
+            "right_rubber_hand",
+            "left_ankle_roll_link",
+            "right_ankle_roll_link",
+        ),
+        0.0063,
+        None,
+    ),
 }
-RADIUS, MARGIN, GAIN, TICKS, SPEED = 0.06, 0.02, 0.5, 1000, 0.001  # m, m, track's gain, ticks, m per tick
-FORMS = ("rows", "cost", "off")  # the GUI's choices: the obstacle as rows, as a cost term, or ignored
+RADIUS, MARGIN, GAIN, TICKS, SPEED = (
+    0.06,
+    0.02,
+    0.5,
+    1000,
+    0.001,
+)  # m, m, track's gain, ticks, m per tick
+FORMS = (
+    "rows",
+    "cost",
+    "off",
+)  # the GUI's choices: the obstacle as rows, as a cost term, or ignored
 RED, GREY = (0.9, 0.1, 0.1), (0.45, 0.45, 0.5)
 
 
@@ -41,23 +60,56 @@ def main() -> None:
     args = avoidance.arguments(ROBOTS)
     model, q0, geometry = avoidance.load(args.robot)
     frames, step, closest = ROBOTS[args.robot]
-    spheres, _ = collision.load_spheres(collision.SPHERE_SETS / f"{args.robot}.json", model)
-    start = forward_kinematics(model, q0).frame_poses[:, [model.frame_id(f) for f in frames]]  # (1, F, 7)
+    spheres, _ = collision.load_spheres(
+        collision.SPHERE_SETS / f"{args.robot}.json", model
+    )
+    start = forward_kinematics(model, q0).frame_poses[
+        :, [model.frame_id(f) for f in frames]
+    ]  # (1, F, 7)
     hand = start[0, 0, :3]
-    obstacle = torch.cat([hand + torch.tensor([0.03, -0.5, 0.0], dtype=torch.float64), torch.tensor([RADIUS])])
+    obstacle = torch.cat(
+        [
+            hand + torch.tensor([0.03, -0.5, 0.0], dtype=torch.float64),
+            torch.tensor([RADIUS]),
+        ]
+    )
 
-    def to_obstacle(centers: torch.Tensor, radii: torch.Tensor) -> torch.Tensor:  # (B, S, 3), (S,) -> (B, S)
+    def to_obstacle(
+        centers: torch.Tensor, radii: torch.Tensor
+    ) -> torch.Tensor:  # (B, S, 3), (S,) -> (B, S)
         return (centers - obstacle[:3]).norm(dim=-1) - radii - obstacle[3]
 
-    problems = {form: terms.ik_problem(model, dict(zip(frames, start.unbind(1))), q0=q0) for form in FORMS}
-    row = terms.sphere_clearance(spheres, to_obstacle, margin=MARGIN, hinge=False, closest=closest)
+    problems = {
+        form: terms.ik_problem(model, dict(zip(frames, start.unbind(1))), q0=q0)
+        for form in FORMS
+    }
+    row = terms.sphere_clearance(
+        spheres, to_obstacle, margin=MARGIN, hinge=False, closest=closest
+    )
     problems["rows"].inequality("obstacle", row, upper=0.0)
-    problems["cost"].residual("obstacle", terms.sphere_clearance(spheres, to_obstacle, margin=MARGIN), weight=1e3)
+    problems["cost"].residual(
+        "obstacle",
+        terms.sphere_clearance(spheres, to_obstacle, margin=MARGIN),
+        weight=1e3,
+    )
 
-    def tick(form: str, target: torch.Tensor, center: torch.Tensor, x: dict, warm: optim.QPSolution | None) -> tuple:
+    def tick(
+        form: str,
+        target: torch.Tensor,
+        center: torch.Tensor,
+        x: dict,
+        warm: optim.QPSolution | None,
+    ) -> tuple:
         """Move the obstacle to ``center (3,)``, its radius padded by its move over ``GAIN``, and take one ``track``
         step toward ``target (1, 7)`` for the first frame; the others hold their start poses."""
-        obstacle.copy_(torch.cat([center, RADIUS + (center - obstacle[:3]).norm(dim=0, keepdim=True) / GAIN]))
+        obstacle.copy_(
+            torch.cat(
+                [
+                    center,
+                    RADIUS + (center - obstacle[:3]).norm(dim=0, keepdim=True) / GAIN,
+                ]
+            )
+        )
         problem = problems[form].with_(data={f"target/{frames[0]}": target})
         return optim.track(problem, x, warm=warm, gain=GAIN, step=step)
 
@@ -72,7 +124,10 @@ def main() -> None:
     viewer = avoidance.viewer(check=args.check)
 
     def draw(
-        group: str, q: torch.Tensor, centers: torch.Tensor, offset: tuple[float, float, float] = (0, 0, 0)
+        group: str,
+        q: torch.Tensor,
+        centers: torch.Tensor,
+        offset: tuple[float, float, float] = (0, 0, 0),
     ) -> list:
         """The robot at ``q (T, nq)``, its spheres, the ones inside the margin (red) and the obstacle at ``centers
         (T, 3)``, under ``group``."""
@@ -88,34 +143,60 @@ def main() -> None:
         return layers
 
     if not (args.check or args.record):
-        center = obstacle[:3].clone()  # where the scripted path starts: outside every margin on both robots
+        center = obstacle[
+            :3
+        ].clone()  # where the scripted path starts: outside every margin on both robots
         robot = draw("robot", q0, center[None])
-        follow(viewer, tick, look, robot, x=dict(problems["rows"].variables), start=start[0, 0], center=center)
+        follow(
+            viewer,
+            tick,
+            look,
+            robot,
+            x=dict(problems["rows"].variables),
+            start=start[0, 0],
+            center=center,
+        )
         return
-    sweep = obstacle[:3] + torch.linspace(0, SPEED * TICKS, TICKS, dtype=torch.float64)[:, None] * torch.tensor(
+    sweep = obstacle[:3] + torch.linspace(0, SPEED * TICKS, TICKS, dtype=torch.float64)[
+        :, None
+    ] * torch.tensor(
         [0.0, 1.0, 0.0], dtype=torch.float64
     )  # (TICKS, 3): through the hand
 
-    def hold(form: str, center: torch.Tensor, x: dict, warm: optim.QPSolution | None) -> tuple:
+    def hold(
+        form: str, center: torch.Tensor, x: dict, warm: optim.QPSolution | None
+    ) -> tuple:
         """One ``tick`` with the obstacle at ``center (1, 3)`` toward the hand's start: the target holds still."""
         return tick(form, start[:, 0], center[0], x, warm)
 
     for side, form in enumerate(("off", "rows")):
         obstacle[:3] = sweep[0]
         q, seconds = avoidance.run(hold, form, dict(problems[form].variables), sweep)
-        gave_way = (forward_kinematics(model, q).frame_poses[:, model.frame_id(frames[0]), :3] - hand).norm(dim=-1)
+        gave_way = (
+            forward_kinematics(model, q).frame_poses[:, model.frame_id(frames[0]), :3]
+            - hand
+        ).norm(dim=-1)
         print(
             f"obstacle {form:4s}: closest sphere {1e3 * float(look(q, sweep)[1].min()):+8.3f} mm from it "
             f"(margin {1e3 * MARGIN:.0f}), the hand gave way up to {1e3 * float(gave_way.max()):.0f} mm, "
             f"tick {1e3 * seconds:.1f} ms (median)"
         )
-        draw(form, q[::10], sweep[::10], (1.2 * side - 0.6, 0.0, 0.0))  # every 10th tick: 2.5 times real time
+        draw(
+            form, q[::10], sweep[::10], (1.2 * side - 0.6, 0.0, 0.0)
+        )  # every 10th tick: 2.5 times real time
     if args.record:
         avoidance.record(viewer, args.record)
 
 
 def follow(
-    viewer: Viewer, tick: Callable, look: Callable, robot: list, *, x: dict, start: torch.Tensor, center: torch.Tensor
+    viewer: Viewer,
+    tick: Callable,
+    look: Callable,
+    robot: list,
+    *,
+    x: dict,
+    start: torch.Tensor,
+    center: torch.Tensor,
 ) -> None:
     """Track a target gizmo that starts at ``start (7,)`` and an obstacle gizmo at ``center (3,)`` until Ctrl-C, with
     the form the GUI selects, and redraw ``robot``'s layers after every tick."""
@@ -123,7 +204,12 @@ def follow(
         form = viewer.sidebar.gui.add_dropdown("Form", FORMS)
         readout = viewer.sidebar.gui.add_markdown("")
     gizmo = PoseGizmo(viewer, "target", pose=start.numpy(), scale=0.2)
-    mover = PoseGizmo(viewer, "obstacle", pose=np.concatenate([center.numpy(), [0.0, 0.0, 0.0, 1.0]]), scale=0.2)
+    mover = PoseGizmo(
+        viewer,
+        "obstacle",
+        pose=np.concatenate([center.numpy(), [0.0, 0.0, 0.0, 1.0]]),
+        scale=0.2,
+    )
     warm, last = None, form.value
     print(f"drag the obstacle (or the target) at {viewer.url}; Ctrl-C to exit")
     while True:
@@ -131,7 +217,9 @@ def follow(
         if form.value != last:  # another row count: the warm start no longer fits
             warm, last = None, form.value
         center = torch.from_numpy(mover.pose[:3]).to(start)
-        x, warm = tick(form.value, torch.from_numpy(gizmo.pose).to(start)[None], center, x, warm)
+        x, warm = tick(
+            form.value, torch.from_numpy(gizmo.pose).to(start)[None], center, x, warm
+        )
         seconds = time.perf_counter() - began
         centers, clearance = look(x["q"], center[None])
         robot[0].update(x["q"])

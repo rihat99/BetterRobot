@@ -52,7 +52,11 @@ def sphere_clearance(
     """
     if closest is not None and closest < 1:
         raise ArgumentError(f"closest must be at least 1, got {closest}")
-    band = hinge_band(torch.tensor(max(margin, 0.0), dtype=spheres.radii.dtype, device=spheres.radii.device))
+    band = hinge_band(
+        torch.tensor(
+            max(margin, 0.0), dtype=spheres.radii.dtype, device=spheres.radii.device
+        )
+    )
 
     def kept(distance: torch.Tensor) -> torch.Tensor | None:
         """Indices ``(B..., closest)`` of the smallest entries of ``distance: (B..., S * K)``, nearest first; None
@@ -65,22 +69,29 @@ def sphere_clearance(
         centers = spheres.centers(kinematics)
         distance = distance_fn(centers, spheres.radii).flatten(centers.dim() - 2)
         index = kept(distance)
-        gap = margin - (distance if index is None else torch.take_along_dim(distance, index, dim=-1))
+        gap = margin - (
+            distance if index is None else torch.take_along_dim(distance, index, dim=-1)
+        )
         return smooth_hinge(gap, band) if hinge else gap
 
     def jacobian(kinematics: KinematicState) -> dict[str, torch.Tensor]:
         centers = spheres.centers(kinematics)
         distance, pull, *_ = torch.func.vjp(
-            lambda at: distance_fn(at, spheres.radii).reshape(*at.shape[:-1], -1), centers
+            lambda at: distance_fn(at, spheres.radii).reshape(*at.shape[:-1], -1),
+            centers,
         )  # (B..., S, K)
         count = distance.shape[-1]
         if count == 1:
             gradient = pull(torch.ones_like(distance))[0].unsqueeze(-2)
         else:  # one pullback per obstacle k, batched: seed k picks column k
             seeds = torch.eye(count, dtype=distance.dtype, device=distance.device)
-            seeds = seeds.reshape(count, *(1,) * (distance.dim() - 1), count).expand(count, *distance.shape)
+            seeds = seeds.reshape(count, *(1,) * (distance.dim() - 1), count).expand(
+                count, *distance.shape
+            )
             gradient = torch.func.vmap(pull)(seeds)[0].movedim(0, -2)  # (B..., S, K, 3)
-        points = point_jacobian_of_ids(kinematics.model, kinematics, spheres.frame_ids, spheres.offsets)
+        points = point_jacobian_of_ids(
+            kinematics.model, kinematics, spheres.frame_ids, spheres.offsets
+        )
         rows = gradient @ points  # (B..., S, K, nv)
         if hinge:
             rows = smooth_hinge_slope(margin - distance, band)[..., None] * rows
@@ -115,9 +126,13 @@ def self_clearance(
     """
     if closest is not None and closest < 1:
         raise ArgumentError(f"closest must be at least 1, got {closest}")
-    width = torch.as_tensor(margin, dtype=spheres.radii.dtype, device=spheres.radii.device)
+    width = torch.as_tensor(
+        margin, dtype=spheres.radii.dtype, device=spheres.radii.device
+    )
     if width.shape not in ((), (pairs.shape[0],)):
-        raise ShapeError(f"margin must be a number or have shape ({pairs.shape[0]},), got {tuple(width.shape)}")
+        raise ShapeError(
+            f"margin must be a number or have shape ({pairs.shape[0]},), got {tuple(width.shape)}"
+        )
     band = hinge_band(width.clamp_min(0.0))
     shared = width.dim() == 0  # one margin for every pair
     keep = pairs.shape[0] if closest is None else min(closest, pairs.shape[0])
@@ -128,7 +143,9 @@ def self_clearance(
         distance = self_distances(spheres, kinematics, pairs=pairs)
         if keep == pairs.shape[0]:
             return distance, None
-        if shared:  # the least room is the smallest distance, and no gap is computed twice
+        if (
+            shared
+        ):  # the least room is the smallest distance, and no gap is computed twice
             distance, index = distance.topk(keep, dim=-1, largest=False)
             return distance, index
         index = (width - distance).topk(keep, dim=-1).indices
@@ -144,7 +161,11 @@ def self_clearance(
 
     def residual(kinematics: KinematicState) -> torch.Tensor:
         distance, index = nearest(kinematics)
-        return smooth_hinge(gap(distance, index), banded(index)) if hinge else gap(distance, index)
+        return (
+            smooth_hinge(gap(distance, index), banded(index))
+            if hinge
+            else gap(distance, index)
+        )
 
     def jacobian(kinematics: KinematicState) -> dict[str, torch.Tensor]:
         distance, index = nearest(kinematics)
@@ -153,7 +174,9 @@ def self_clearance(
             first, second = first[index], second[index]  # (B..., keep)
         first, second = first.expand(distance.shape), second.expand(distance.shape)
         centers = spheres.centers(kinematics)  # (B..., S, 3)
-        points = point_jacobian_of_ids(kinematics.model, kinematics, spheres.frame_ids, spheres.offsets)
+        points = point_jacobian_of_ids(
+            kinematics.model, kinematics, spheres.frame_ids, spheres.offsets
+        )
         batch = centers.shape[:-2]
 
         def gather(table: torch.Tensor, rows: torch.Tensor) -> torch.Tensor:
@@ -163,11 +186,19 @@ def self_clearance(
 
         delta = gather(centers, first) - gather(centers, second)  # (B..., keep, 3)
         # The gradient of collision's clamped norm: zero, not NaN, for coincident centres.
-        length, tiny = delta.square().sum(-1, keepdim=True), torch.finfo(delta.dtype).tiny
+        length, tiny = (
+            delta.square().sum(-1, keepdim=True),
+            torch.finfo(delta.dtype).tiny,
+        )
         normal = torch.where(length > tiny, delta / length.clamp_min(tiny).sqrt(), 0.0)
-        rows = (normal.unsqueeze(-2) @ (gather(points, first) - gather(points, second))).squeeze(-2)
+        rows = (
+            normal.unsqueeze(-2) @ (gather(points, first) - gather(points, second))
+        ).squeeze(-2)
         if hinge:
-            rows = smooth_hinge_slope(gap(distance, index), banded(index))[..., None] * rows
+            rows = (
+                smooth_hinge_slope(gap(distance, index), banded(index))[..., None]
+                * rows
+            )
         return {q: -rows}
 
     return TermFn(fn=residual, reads=(state,), jacobian=jacobian)

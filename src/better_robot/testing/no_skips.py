@@ -31,16 +31,22 @@ def _fail(report: pytest.TestReport | pytest.CollectReport) -> None:
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
-def pytest_runtest_makereport(item: pytest.Item) -> Generator[None, pytest.TestReport, pytest.TestReport]:
+def pytest_runtest_makereport(
+    item: pytest.Item,
+) -> Generator[None, pytest.TestReport, pytest.TestReport]:
     """Fail a test whose setup, call or teardown skipped or xfailed, and an xfail-marked test that passed."""
     report = yield
-    if report.skipped or (report.when == "call" and item.get_closest_marker("xfail") is not None):
+    if report.skipped or (
+        report.when == "call" and item.get_closest_marker("xfail") is not None
+    ):
         _fail(report)
     return report
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
-def pytest_make_collect_report() -> Generator[None, pytest.CollectReport, pytest.CollectReport]:
+def pytest_make_collect_report() -> Generator[
+    None, pytest.CollectReport, pytest.CollectReport
+]:
     """Fail a module that skips at collection (``importorskip`` or ``skip(allow_module_level=True)``)."""
     report = yield
     if report.skipped:

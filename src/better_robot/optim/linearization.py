@@ -32,7 +32,15 @@ from .evaluation import (
     weighted,
     zero_loss,
 )
-from .linear import ArrowNormal, ArrowSink, BandedNormal, BandLayout, BandSink, DenseSink, Normal
+from .linear import (
+    ArrowNormal,
+    ArrowSink,
+    BandedNormal,
+    BandLayout,
+    BandSink,
+    DenseSink,
+    Normal,
+)
 
 if TYPE_CHECKING:
     from .problem import Problem, Term
@@ -59,55 +67,93 @@ class Rows:
     them to first order after a tangent step ``delta``. Each row is scaled by its term's weight; ``violation`` is
     not: it is in the terms' own units."""
 
-    value: torch.Tensor  #: ``(B, M)`` the terms' outputs, flattened and stacked in registration order.
-    jacobian: torch.Tensor  #: ``(B, M, N)`` in tangent coordinates, frozen coordinates zeroed.
+    value: (
+        torch.Tensor
+    )  #: ``(B, M)`` the terms' outputs, flattened and stacked in registration order.
+    jacobian: (
+        torch.Tensor
+    )  #: ``(B, M, N)`` in tangent coordinates, frozen coordinates zeroed.
     lower: torch.Tensor  #: ``(B, M)``; ``-inf`` where a row has no lower bound.
     upper: torch.Tensor  #: ``(B, M)``; ``inf`` where a row has no upper bound.
     violation: torch.Tensor  #: ``(B,)`` largest distance of an output from its bounds, 0 where every row holds.
 
 
 def _accumulate(
-    sink: DenseSink | BandSink | ArrowSink, g: torch.Tensor, pieces: list[_Piece], rows: torch.Tensor
+    sink: DenseSink | BandSink | ArrowSink,
+    g: torch.Tensor,
+    pieces: list[_Piece],
+    rows: torch.Tensor,
 ) -> None:
     """Add ``JᵀJ`` of one term to ``sink`` and ``Jᵀr`` (``rows: (B, G, m)``) to ``g: (B, N)`` in place."""
     batch = g.shape[0]
     for piece in pieces:
         gradient = (piece.block.mT @ rows.unsqueeze(-1)).squeeze(-1)  # (B, G, n)
-        g.scatter_add_(1, piece.columns.reshape(1, -1).expand(batch, -1), gradient.flatten(1))
+        g.scatter_add_(
+            1, piece.columns.reshape(1, -1).expand(batch, -1), gradient.flatten(1)
+        )
     for first_index, first in enumerate(pieces):
         for second in pieces[first_index:]:
             product = first.block.mT @ second.block  # (B, G, na, nb)
-            sink.add(first.columns, second.columns, product, shared=(first.shared, second.shared))
+            sink.add(
+                first.columns,
+                second.columns,
+                product,
+                shared=(first.shared, second.shared),
+            )
             if first is not second:
-                sink.add(second.columns, first.columns, product.mT, shared=(second.shared, first.shared))
+                sink.add(
+                    second.columns,
+                    first.columns,
+                    product.mT,
+                    shared=(second.shared, first.shared),
+                )
 
 
-def _batched_jacobian(stacked: torch.Tensor, delta: torch.Tensor, *, retain_graph: bool) -> torch.Tensor:
+def _batched_jacobian(
+    stacked: torch.Tensor, delta: torch.Tensor, *, retain_graph: bool
+) -> torch.Tensor:
     """Jacobian ``(B, M, N)`` of ``stacked: (B, M)`` w.r.t. the tangent step ``delta: (B, N)`` it was traced with;
     batch elements are independent, so row ``i`` of every element comes from one backward pass."""
     seeds = torch.eye(stacked.shape[1], dtype=stacked.dtype, device=stacked.device)
     seeds = seeds.unsqueeze(1).expand(-1, stacked.shape[0], -1)
-    (jacobian,) = torch.autograd.grad(stacked, delta, seeds, is_grads_batched=True, retain_graph=retain_graph)
+    (jacobian,) = torch.autograd.grad(
+        stacked, delta, seeds, is_grads_batched=True, retain_graph=retain_graph
+    )
     return jacobian.permute(1, 0, 2)
 
 
-def _stepped(problem: Problem, x: Values, delta: torch.Tensor) -> dict[str, torch.Tensor]:
+def _stepped(
+    problem: Problem, x: Values, delta: torch.Tensor
+) -> dict[str, torch.Tensor]:
     """``x`` stepped along ``delta: (B, N)`` on each variable's manifold, without the bounds clamp, so a derivative
     taken through it is that of the terms alone."""
     slices = problem.slices()
-    return {name: problem.manifolds[name].retract(value, delta[:, slices[name]]) for name, value in x.items()}
+    return {
+        name: problem.manifolds[name].retract(value, delta[:, slices[name]])
+        for name, value in x.items()
+    }
 
 
 def linearize(
     problem: Problem, x: Values | None = None
-) -> tuple[Normal | BandedNormal | ArrowNormal, torch.Tensor, dict[str, torch.Tensor], Rows | None]:
+) -> tuple[
+    Normal | BandedNormal | ArrowNormal,
+    torch.Tensor,
+    dict[str, torch.Tensor],
+    Rows | None,
+]:
     """Gauss-Newton normal equations, the loss ``(B,)``, the detached loss of every active cost term ``{name: (B,)}``
     and the active constraint terms as `Rows` (``None`` without one) at ``x`` (default: the problem's variables),
     from one evaluation."""
     return _normal_equations(problem, x, active_terms(problem))
 
 
-def _side(bound: float | torch.Tensor | None, weight: float | torch.Tensor, value: torch.Tensor, open: float):
+def _side(
+    bound: float | torch.Tensor | None,
+    weight: float | torch.Tensor,
+    value: torch.Tensor,
+    open: float,
+):
     """Bound ``(B, M)`` of a constraint term's weighted ``value: (B, ..., k)``: ``open``, an infinity, without one."""
     if bound is None:
         return value.new_full(value.shape, open).flatten(1)
@@ -116,7 +162,12 @@ def _side(bound: float | torch.Tensor | None, weight: float | torch.Tensor, valu
 
 def _normal_equations(
     problem: Problem, x: Values | None, terms: list[Term]
-) -> tuple[Normal | BandedNormal | ArrowNormal, torch.Tensor, dict[str, torch.Tensor], Rows | None]:
+) -> tuple[
+    Normal | BandedNormal | ArrowNormal,
+    torch.Tensor,
+    dict[str, torch.Tensor],
+    Rows | None,
+]:
     """Normal equations of the cost terms among ``terms`` (registered on ``problem``, or derived from its terms),
     their loss, the loss of each, and the constraint terms among them as rows."""
     x = {name: value.detach() for name, value in checked_values(problem, x).items()}
@@ -127,7 +178,9 @@ def _normal_equations(
     if layout is None:
         sink = DenseSink(loss, batch, size)
     else:
-        sink = (BandSink if layout.shared_columns is None else ArrowSink)(loss, batch, layout)
+        sink = (BandSink if layout.shared_columns is None else ArrowSink)(
+            loss, batch, layout
+        )
     g = loss.new_zeros(batch, size)
     with torch.enable_grad() if traced else torch.no_grad():
         if traced:
@@ -136,7 +189,12 @@ def _normal_equations(
         else:
             delta = None
             evaluation = Evaluation(problem, x)
-        held = _rows(problem, [term for term in terms if term.kind in CONSTRAINTS], evaluation, delta)
+        held = _rows(
+            problem,
+            [term for term in terms if term.kind in CONSTRAINTS],
+            evaluation,
+            delta,
+        )
         dense_rows, scalar_total, losses = [], None, {}
         for term in [term for term in terms if term.kind not in CONSTRAINTS]:
             value = weighted(problem, term, evaluation)
@@ -157,24 +215,49 @@ def _normal_equations(
                 dense_rows.append(reweighted.flatten(1))
                 continue
             rows = reweighted.detach()
-            _accumulate(sink, g, pieces, rows.flatten(2) if term.window is not None else rows.flatten(1)[:, None])
+            _accumulate(
+                sink,
+                g,
+                pieces,
+                rows.flatten(2)
+                if term.window is not None
+                else rows.flatten(1)[:, None],
+            )
         # A scalar term may read only data or cached values that do not depend on the variables.
         if scalar_total is not None and scalar_total.requires_grad:
             g += torch.autograd.grad(
-                scalar_total.sum(), delta, retain_graph=True, allow_unused=True, materialize_grads=True
+                scalar_total.sum(),
+                delta,
+                retain_graph=True,
+                allow_unused=True,
+                materialize_grads=True,
             )[0]
         if dense_rows:
             stacked = torch.cat(dense_rows, dim=1)  # (B, M)
             jacobian = _batched_jacobian(stacked, delta, retain_graph=False)
             # Under a time layout the only terms on this route read variables without a time axis.
-            columns = torch.arange(size, device=g.device) if layout is None else layout.shared_columns
+            columns = (
+                torch.arange(size, device=g.device)
+                if layout is None
+                else layout.shared_columns
+            )
             block = jacobian[:, None, :, columns]
-            _accumulate(sink, g, [_Piece(columns[None], block, layout is not None)], stacked.detach()[:, None])
+            _accumulate(
+                sink,
+                g,
+                [_Piece(columns[None], block, layout is not None)],
+                stacked.detach()[:, None],
+            )
     normal, mask = sink.finish(g), free_mask(problem)
     return (normal if mask is None else normal.masked(mask)), loss, losses, held
 
 
-def _rows(problem: Problem, terms: list[Term], evaluation: Evaluation, delta: torch.Tensor | None) -> Rows | None:
+def _rows(
+    problem: Problem,
+    terms: list[Term],
+    evaluation: Evaluation,
+    delta: torch.Tensor | None,
+) -> Rows | None:
     """The constraint terms ``terms`` as dense rows at the point of ``evaluation``; ``None`` without one.
 
     A term without a ``jacobian`` is differentiated through ``delta``, the tangent step the evaluation was traced
@@ -187,18 +270,40 @@ def _rows(problem: Problem, terms: list[Term], evaluation: Evaluation, delta: to
     for term in terms:
         value, weight = weighted(problem, term, evaluation), weight_of(problem, term)
         flat = value.flatten(1)
-        lower, upper = _side(term.lower, weight, value, -torch.inf), _side(term.upper, weight, value, torch.inf)
-        scale = weight.expand_as(value).flatten(1) if isinstance(weight, torch.Tensor) else weight
+        lower, upper = (
+            _side(term.lower, weight, value, -torch.inf),
+            _side(term.upper, weight, value, torch.inf),
+        )
+        scale = (
+            weight.expand_as(value).flatten(1)
+            if isinstance(weight, torch.Tensor)
+            else weight
+        )
         excess = torch.maximum(flat - upper, lower - flat).clamp_min(0.0) / scale
         # An entry of weight 0 switches its row off: a zero row in the step, and no violation rather than 0 / 0.
-        violations.append((torch.where(scale > 0, excess, 0.0) if isinstance(scale, torch.Tensor) else excess).amax(-1))
+        violations.append(
+            (
+                torch.where(scale > 0, excess, 0.0)
+                if isinstance(scale, torch.Tensor)
+                else excess
+            ).amax(-1)
+        )
         block = None
         if term.jacobian is not None:
             block = value.new_zeros(batch, flat.shape[1], size)
             for name, part in term.jacobian(*evaluation.args(term.reads)).items():
-                block[:, :, slices[name]] = part.detach().reshape(batch, flat.shape[1], -1)
-            block = block * (scale.unsqueeze(-1) if isinstance(scale, torch.Tensor) else scale)
-        values.append(flat), blocks.append(block), lowers.append(lower), uppers.append(upper)
+                block[:, :, slices[name]] = part.detach().reshape(
+                    batch, flat.shape[1], -1
+                )
+            block = block * (
+                scale.unsqueeze(-1) if isinstance(scale, torch.Tensor) else scale
+            )
+        (
+            values.append(flat),
+            blocks.append(block),
+            lowers.append(lower),
+            uppers.append(upper),
+        )
     traced = [value for value, block in zip(values, blocks) if block is None]
     if traced and delta is not None:
         jacobian = _batched_jacobian(torch.cat(traced, dim=1), delta, retain_graph=True)
@@ -234,7 +339,9 @@ def free_mask(problem: Problem) -> torch.Tensor | None:
     if problem.free is None:
         return None
     first = next(iter(problem.variables.values()))
-    rows = max([1] + [mask.shape[0] for mask in problem.free.values() if mask.ndim == 2])
+    rows = max(
+        [1] + [mask.shape[0] for mask in problem.free.values() if mask.ndim == 2]
+    )
     out = first.new_ones(rows, problem.tangent_dim)
     slices = problem.slices()
     for name, mask in problem.free.items():
@@ -251,7 +358,11 @@ def _band_layout(problem: Problem, terms: list[Term]) -> BandLayout | None:
     windows = [t.window for t in residual_terms if t.window is not None]
     if problem.dense or not problem.time or not windows:
         return None
-    unwindowed = [t.name for t in residual_terms if t.window is None and depends(problem, t.reads) & set(problem.time)]
+    unwindowed = [
+        t.name
+        for t in residual_terms
+        if t.window is None and depends(problem, t.reads) & set(problem.time)
+    ]
     if unwindowed:
         # Python's default filter shows this once per call site, not once per solver step.
         warnings.warn(
@@ -263,7 +374,10 @@ def _band_layout(problem: Problem, terms: list[Term]) -> BandLayout | None:
     knots = {problem.variables[name].shape[1] for name in problem.time}
     if len(knots) != 1:
         return None
-    spans = tuple((span.start, span.stop, name in problem.time) for name, span in problem.slices().items())
+    spans = tuple(
+        (span.start, span.stop, name in problem.time)
+        for name, span in problem.slices().items()
+    )
     device = next(iter(problem.variables.values())).device
     return _layout(spans, knots.pop(), max(max(windows) - 1, 1), device)
 
@@ -271,7 +385,12 @@ def _band_layout(problem: Problem, terms: list[Term]) -> BandLayout | None:
 # Process-wide on purpose (C-STATE-4): Problem keeps its private names to problem.py, and the layout depends only on
 # hashable structure, so problems of one shape share it.
 @functools.lru_cache(maxsize=64)
-def _layout(spans: tuple[tuple[int, int, bool], ...], knots: int, group: int, device: torch.device) -> BandLayout:
+def _layout(
+    spans: tuple[tuple[int, int, bool], ...],
+    knots: int,
+    group: int,
+    device: torch.device,
+) -> BandLayout:
     """Band layout of ``knots`` knots in blocks of ``group`` knots, built once per problem structure (C-STATE-4).
 
     ``spans`` gives each variable's tangent columns ``start:stop`` and whether it has a time axis.
@@ -301,7 +420,9 @@ def _layout(spans: tuple[tuple[int, int, bool], ...], knots: int, group: int, de
     )
 
 
-def _window_columns(problem: Problem, name: str, rows: int, offset: int, device: torch.device) -> torch.Tensor:
+def _window_columns(
+    problem: Problem, name: str, rows: int, offset: int, device: torch.device
+) -> torch.Tensor:
     """Columns ``(rows, n)`` of knot ``t + offset`` of time variable ``name`` for each row ``t``."""
     span = problem.slices()[name]
     n = (span.stop - span.start) // problem.variables[name].shape[1]
@@ -315,12 +436,16 @@ def _analytic_pieces(
     """Pieces of the weighted, reweighted residual from the blocks returned by ``term.jacobian``."""
     blocks = term.jacobian(*evaluation.args(term.reads))
     weight = weight_of(problem, term)
-    scale = (weight.sqrt() if isinstance(weight, torch.Tensor) else weight**0.5) * irls(term, weighted_value)
+    scale = (weight.sqrt() if isinstance(weight, torch.Tensor) else weight**0.5) * irls(
+        term, weighted_value
+    )
     batch = weighted_value.shape[0]
     windowed = term.window is not None
     if isinstance(scale, torch.Tensor):
         scale = scale.expand_as(weighted_value)
-        scale = (scale.flatten(2) if windowed else scale.flatten(1)[:, None]).unsqueeze(-1)  # (B, G, m, 1)
+        scale = (scale.flatten(2) if windowed else scale.flatten(1)[:, None]).unsqueeze(
+            -1
+        )  # (B, G, m, 1)
     slices = problem.slices()
     pieces = []
     for name, raw in blocks.items():
@@ -330,10 +455,14 @@ def _analytic_pieces(
             if block.ndim == 4:
                 block = block.unsqueeze(3)
             for offset in range(block.shape[3]):
-                columns = _window_columns(problem, name, block.shape[1], offset, block.device)
+                columns = _window_columns(
+                    problem, name, block.shape[1], offset, block.device
+                )
                 pieces.append(_Piece(columns, block[:, :, :, offset] * scale, False))
         elif windowed:
-            columns = torch.arange(span.start, span.stop, device=block.device).expand(block.shape[1], -1)
+            columns = torch.arange(span.start, span.stop, device=block.device).expand(
+                block.shape[1], -1
+            )
             pieces.append(_Piece(columns, block * scale, True))
         else:
             columns = torch.arange(span.start, span.stop, device=block.device)[None]
@@ -350,7 +479,11 @@ def _analytic_pieces(
 
 
 def _windowed_pieces(
-    problem: Problem, term: Term, reweighted: torch.Tensor, delta: torch.Tensor, window: int
+    problem: Problem,
+    term: Term,
+    reweighted: torch.Tensor,
+    delta: torch.Tensor,
+    window: int,
 ) -> list[_Piece]:
     """Autodiff pieces of a time-local term: rows whose windows do not overlap share a backward pass.
 
@@ -363,14 +496,22 @@ def _windowed_pieces(
     batch, rows, width = rows_by_knot.shape
     color = torch.arange(rows, device=delta.device) % window
     # seeds[c, j, :, t, k] = 1 where row t has colour c and k == j: one backward pass per (colour, output) pair.
-    of_colour = (color == torch.arange(window, device=delta.device)[:, None]).to(rows_by_knot.dtype)  # (window, T_out)
+    of_colour = (color == torch.arange(window, device=delta.device)[:, None]).to(
+        rows_by_knot.dtype
+    )  # (window, T_out)
     eye = torch.eye(width, dtype=rows_by_knot.dtype, device=delta.device)
     seeds = of_colour[:, None, None, :, None] * eye[None, :, None, None, :]
     seeds = seeds.expand(window, width, batch, rows, width).contiguous()
     (gradients,) = torch.autograd.grad(
-        rows_by_knot, delta, seeds.flatten(0, 1), is_grads_batched=True, retain_graph=True
+        rows_by_knot,
+        delta,
+        seeds.flatten(0, 1),
+        is_grads_batched=True,
+        retain_graph=True,
     )
-    gradients = gradients.view(window, width, batch, delta.shape[-1])  # no -1: a batch of 0 leaves it ambiguous
+    gradients = gradients.view(
+        window, width, batch, delta.shape[-1]
+    )  # no -1: a batch of 0 leaves it ambiguous
     pieces = []
     read_variables = depends(problem, term.reads)
     slices = problem.slices()
@@ -385,7 +526,11 @@ def _windowed_pieces(
         (pulled,) = torch.autograd.grad(rows_by_knot, delta, probe, create_graph=True)
         eye = torch.eye(columns.numel(), dtype=pulled.dtype, device=pulled.device)
         (block,) = torch.autograd.grad(
-            pulled[:, columns], probe, eye[:, None].expand(-1, batch, -1), is_grads_batched=True, retain_graph=True
+            pulled[:, columns],
+            probe,
+            eye[:, None].expand(-1, batch, -1),
+            is_grads_batched=True,
+            retain_graph=True,
         )
         block = block.permute(1, 2, 3, 0)  # (B, T_out, m, ns)
         # A custom Function whose backward autograd cannot differentiate drops out of this product without an error;
@@ -394,7 +539,9 @@ def _windowed_pieces(
     for name in sorted(read_variables & set(problem.time)):
         span = slices[name]
         knots = problem.variables[name].shape[1]
-        by_knot = gradients[..., span].reshape(window, width, batch, knots, (span.stop - span.start) // knots)
+        by_knot = gradients[..., span].reshape(
+            window, width, batch, knots, (span.stop - span.start) // knots
+        )
         for offset in range(window):
             knot = torch.arange(rows, device=delta.device) + offset
             block = by_knot[color, :, :, knot]  # (T_out, m, B, n)
@@ -442,18 +589,27 @@ def require_twice_differentiable(problem: Problem, term: Term) -> None:
             if not isinstance(node, torch.autograd.function.BackwardCFunction):
                 continue
 
-            def watch(gradients: tuple, incoming: tuple, node: torch.autograd.graph.Node = node) -> None:
+            def watch(
+                gradients: tuple,
+                incoming: tuple,
+                node: torch.autograd.graph.Node = node,
+            ) -> None:
                 # Autograd discards the gradient of an input off the path from delta (a constant, a tensor of data).
                 if any(g is not None and g.requires_grad for g in incoming) and any(
-                    g is not None and (not g.requires_grad or root not in _nodes(g.grad_fn))
-                    for g, (child, _) in zip(gradients, node.next_functions, strict=True)
+                    g is not None
+                    and (not g.requires_grad or root not in _nodes(g.grad_fn))
+                    for g, (child, _) in zip(
+                        gradients, node.next_functions, strict=True
+                    )
                     if leaf in _nodes(child)
                 ):
                     dropped.add(type(node).__name__.removesuffix("Backward"))
 
             handles.append(node.register_hook(watch))
         try:
-            torch.autograd.grad(rows, delta, probe, create_graph=True, allow_unused=True)
+            torch.autograd.grad(
+                rows, delta, probe, create_graph=True, allow_unused=True
+            )
         finally:
             for handle in handles:
                 handle.remove()
@@ -490,16 +646,33 @@ def check_jacobian(problem: Problem, x: Values | None = None) -> dict[str, float
         if term.kind == "scalar" or (term.jacobian is None and term.window is None):
             continue
         normal_a, _, _, rows_a = _normal_equations(problem, x, [term])
-        normal_b, _, _, rows_b = _normal_equations(problem, x, [replace(term, jacobian=None, window=None)])
+        normal_b, _, _, rows_b = _normal_equations(
+            problem, x, [replace(term, jacobian=None, window=None)]
+        )
         if rows_a is not None and rows_b is not None:
             scale = max(float(rows_b.jacobian.abs().max()), 1e-300)
-            errors[term.name] = float((rows_a.jacobian - rows_b.jacobian).abs().max()) / scale
+            errors[term.name] = (
+                float((rows_a.jacobian - rows_b.jacobian).abs().max()) / scale
+            )
             continue
         H_a = normal_a.H if isinstance(normal_a, Normal) else normal_a.dense()
         H_b = normal_b.H if isinstance(normal_b, Normal) else normal_b.dense()
         scale = max(float(H_b.abs().max()), 1e-300)
-        errors[term.name] = max(float((H_a - H_b).abs().max()), float((normal_a.g - normal_b.g).abs().max())) / scale
+        errors[term.name] = (
+            max(
+                float((H_a - H_b).abs().max()),
+                float((normal_a.g - normal_b.g).abs().max()),
+            )
+            / scale
+        )
     return errors
 
 
-__all__ = ["Rows", "check_jacobian", "free_mask", "gradient", "linearize", "require_twice_differentiable"]
+__all__ = [
+    "Rows",
+    "check_jacobian",
+    "free_mask",
+    "gradient",
+    "linearize",
+    "require_twice_differentiable",
+]

@@ -14,7 +14,13 @@
 
 from __future__ import annotations
 
-from .algebra import cross_force, cross_motion, transform_force, transform_inertia, transform_motion
+from .algebra import (
+    cross_force,
+    cross_motion,
+    transform_force,
+    transform_inertia,
+    transform_motion,
+)
 from .inertia import (
     inertia_from_mass_com,
     inertia_matrix,

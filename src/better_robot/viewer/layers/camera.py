@@ -38,12 +38,23 @@ class CameraLayer(Layer):
         super().__init__(name, self.poses.shape[0])
         matrix = np.asarray(intrinsics, dtype=np.float64)
         if matrix.shape != (3, 3):
-            raise ShapeError(f"intrinsics must be the (3, 3) matrix K, got shape {matrix.shape}")
+            raise ShapeError(
+                f"intrinsics must be the (3, 3) matrix K, got shape {matrix.shape}"
+            )
         self.intrinsics, self.size, self.scale, self.color = matrix, size, scale, color
         width, height = size
         # The image's corners (top left, top right, bottom right, bottom left) on the cut, in the camera frame.
-        pixels = np.array([[0.0, 0.0, 1.0], [width, 0.0, 1.0], [width, height, 1.0], [0.0, height, 1.0]])
-        self._corners = (np.linalg.solve(matrix, pixels.T).T * scale).astype(np.float32)  # (4, 3) at z = scale
+        pixels = np.array(
+            [
+                [0.0, 0.0, 1.0],
+                [width, 0.0, 1.0],
+                [width, height, 1.0],
+                [0.0, height, 1.0],
+            ]
+        )
+        self._corners = (np.linalg.solve(matrix, pixels.T).T * scale).astype(
+            np.float32
+        )  # (4, 3) at z = scale
         self._image = image
         self._ink = LIGHT.text
         self._frame: Any = None
@@ -69,7 +80,9 @@ class CameraLayer(Layer):
         self._frame = self._track(scene.add_frame(f"{root}/camera", show_axes=False))
         apex = np.zeros((4, 3), dtype=np.float32)
         ring = np.roll(self._corners, -1, axis=0)
-        edges = np.concatenate([np.stack([apex, self._corners], 1), np.stack([self._corners, ring], 1)])  # (8, 2, 3)
+        edges = np.concatenate(
+            [np.stack([apex, self._corners], 1), np.stack([self._corners, ring], 1)]
+        )  # (8, 2, 3)
         self._lines = self._track(
             scene.add_line_segments(
                 f"{root}/camera/edges",
@@ -96,12 +109,17 @@ class CameraLayer(Layer):
 
     @override
     def bounds(self, step: int) -> Bounds | None:
-        position, reach = self.poses[step, :3], np.linalg.norm(self._corners, axis=1).max()  # a ball around the frustum
+        position, reach = (
+            self.poses[step, :3],
+            np.linalg.norm(self._corners, axis=1).max(),
+        )  # a ball around the frustum
         return box(np.stack([position - reach, position + reach]))
 
     @override
     def set_step(self, step: int) -> None:
         self._frame.position = self.poses[step, :3]
-        self._frame.wxyz = self.poses[step, [6, 3, 4, 5]]  # viser's scalar-first quaternion
+        self._frame.wxyz = self.poses[
+            step, [6, 3, 4, 5]
+        ]  # viser's scalar-first quaternion
         if self._image is not None and (callable(self._image) or self._image.ndim == 4):
             self._picture.image = self.image_at(step)

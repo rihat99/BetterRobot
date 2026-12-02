@@ -15,4 +15,6 @@ def needs_extra(extra: str) -> Iterator[None]:
     try:
         yield
     except ModuleNotFoundError as error:
-        raise OptionalDependencyError(error.name or extra, install=f"uv sync --extra {extra}") from error
+        raise OptionalDependencyError(
+            error.name or extra, install=f"uv sync --extra {extra}"
+        ) from error

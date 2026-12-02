@@ -24,7 +24,9 @@ def _center_of_mass(model: Model, state: KinematicState) -> torch.Tensor:
     """`center_of_mass` of a checked state, ``(B..., 3)``."""
     inertias = model.body_inertias  # (..., njoints, 10): mass, com, rotational inertia
     masses, com_local = inertias[..., 0], inertias[..., 1:4]
-    com_world = (state.joint_rotations @ com_local.unsqueeze(-1)).squeeze(-1) + state.joint_translations
+    com_world = (state.joint_rotations @ com_local.unsqueeze(-1)).squeeze(
+        -1
+    ) + state.joint_translations
     return (masses.unsqueeze(-1) * com_world).sum(-2) / masses.sum(-1).unsqueeze(-1)
 
 
@@ -41,10 +43,14 @@ def _centroidal_map(model: Model, state: KinematicState) -> torch.Tensor:
     """`centroidal_map` of a checked state, ``(B..., 6, nv)``."""
     kin = world_kinematics(model, state)
     com = _center_of_mass(model, state).reshape(math.prod(kin.batch), 3)
-    return reduced_columns(model, centroidal_map_full(kin, com)).view(*kin.batch, 6, model.nv)
+    return reduced_columns(model, centroidal_map_full(kin, com)).view(
+        *kin.batch, 6, model.nv
+    )
 
 
-def centroidal_momentum(model: Model, state: KinematicState, *, v: torch.Tensor) -> torch.Tensor:
+def centroidal_momentum(
+    model: Model, state: KinematicState, *, v: torch.Tensor
+) -> torch.Tensor:
     """Centroidal momentum ``h_g = A_g(q) v``, ``(B..., 6)``, for ``v: (V..., nv)``; rows as `centroidal_map`.
 
     ``B...`` is the broadcast of ``V...`` and the state's batch, so a ``v`` with more batch axes than the state (several

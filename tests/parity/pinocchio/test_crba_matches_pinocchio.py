@@ -22,7 +22,12 @@ def test_crba_matches_pinocchio(panda_both):
     qs = sample_panda_q(8, seed=0)
     for i in range(qs.shape[0]):
         q = qs[i]
-        M_br = mass_matrix(br_model, forward_kinematics(br_model, q)).detach().cpu().numpy()
+        M_br = (
+            mass_matrix(br_model, forward_kinematics(br_model, q))
+            .detach()
+            .cpu()
+            .numpy()
+        )
         M_pin = np.asarray(pin.crba(pin_model, pin_data, q.numpy()))
         # Pinocchio fills only the upper triangle by default; mirror it.
         M_pin_full = np.triu(M_pin) + np.triu(M_pin, k=1).T
@@ -52,5 +57,9 @@ def test_armature_matches_pinocchio(panda_both):
     M_pin = np.asarray(pin.crba(pin_model, pin_data, q.numpy()))
     M_pin_full = np.triu(M_pin) + np.triu(M_pin, k=1).T
     np.testing.assert_allclose(
-        mass_matrix(br_model, state).numpy(), M_pin_full, rtol=_RTOL, atol=_RTOL, err_msg="CRBA with armature"
+        mass_matrix(br_model, state).numpy(),
+        M_pin_full,
+        rtol=_RTOL,
+        atol=_RTOL,
+        err_msg="CRBA with armature",
     )

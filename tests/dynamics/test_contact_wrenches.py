@@ -26,7 +26,8 @@ def g1() -> br.Model:
     """The floating G1 with the frames of ``FRAMES``."""
     ir = parse(g1_urdf())
     ir.frames += [
-        IRFrame(name=name, parent_body=body, placement=torch.tensor(pose)) for name, (body, pose) in FRAMES.items()
+        IRFrame(name=name, parent_body=body, placement=torch.tensor(pose))
+        for name, (body, pose) in FRAMES.items()
     ]
     return build_model(ir, root_joint=br.model.JointFreeFlyer(), dtype=torch.float64)
 
@@ -35,7 +36,11 @@ def test_a_frame_force_is_the_transpose_of_its_jacobian(g1: br.Model) -> None:
     """``inverse_dynamics(external_forces=contact_wrenches(f))`` equals ``inverse_dynamics() - J_linearᵀ f`` per frame;
     two frames on one joint add up, and a frame off its joint's origin carries the force's moment."""
     generator = torch.Generator().manual_seed(0)
-    q = integrate(g1, g1.q_neutral, 0.3 * torch.randn(2, g1.nv, dtype=torch.float64, generator=generator))
+    q = integrate(
+        g1,
+        g1.q_neutral,
+        0.3 * torch.randn(2, g1.nv, dtype=torch.float64, generator=generator),
+    )
     forces = torch.randn(2, len(FRAMES), 3, dtype=torch.float64, generator=generator)
     state = forward_kinematics(g1, q)
     zero = torch.zeros(2, g1.nv, dtype=torch.float64)
@@ -45,7 +50,9 @@ def test_a_frame_force_is_the_transpose_of_its_jacobian(g1: br.Model) -> None:
     pushed = inverse_dynamics(g1, state, v=zero, a=zero, external_forces=wrenches)
     expected = free.clone()
     for index, name in enumerate(FRAMES):
-        linear = frame_jacobian(g1, state, frame=name)[:, :3]  # (2, 3, nv), world axes at the frame's origin
+        linear = frame_jacobian(g1, state, frame=name)[
+            :, :3
+        ]  # (2, 3, nv), world axes at the frame's origin
         expected -= (linear.mT @ forces[:, index, :, None]).squeeze(-1)
     torch.testing.assert_close(pushed, expected, rtol=0.0, atol=1e-9)
 
@@ -53,4 +60,6 @@ def test_a_frame_force_is_the_transpose_of_its_jacobian(g1: br.Model) -> None:
 def test_an_unknown_frame_raises(g1: br.Model) -> None:
     state = forward_kinematics(g1, g1.q_neutral)
     with pytest.raises(UnknownNameError, match="'nowhere'"):
-        contact_wrenches(g1, state, forces=torch.zeros(1, 3, dtype=torch.float64), frames=["nowhere"])
+        contact_wrenches(
+            g1, state, forces=torch.zeros(1, 3, dtype=torch.float64), frames=["nowhere"]
+        )

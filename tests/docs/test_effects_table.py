@@ -44,32 +44,69 @@ def _outcomes() -> dict[tuple[str, str], list[bool]]:
     with tempfile.TemporaryDirectory() as scratch:
         report = Path(scratch) / "report.xml"
         node_ids = [f"{CONTRACT}/{node}" for node in COLUMNS.values()]
-        command = [sys.executable, "-m", "pytest", *node_ids, "-q", "-p", "no:cacheprovider", f"--junitxml={report}"]
-        run = subprocess.run(command, cwd=REPO, capture_output=True, text=True, check=False)
-        assert run.returncode in (0, 1), f"pytest could not run the contract tests:\n{run.stdout[-2000:]}"
+        command = [
+            sys.executable,
+            "-m",
+            "pytest",
+            *node_ids,
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            f"--junitxml={report}",
+        ]
+        run = subprocess.run(
+            command, cwd=REPO, capture_output=True, text=True, check=False
+        )
+        assert run.returncode in (0, 1), (
+            f"pytest could not run the contract tests:\n{run.stdout[-2000:]}"
+        )
         cases = ET.parse(report).getroot().iter("testcase")
-        column_of = {node.replace(".py::", "."): column for column, node in COLUMNS.items()}
+        column_of = {
+            node.replace(".py::", "."): column for column, node in COLUMNS.items()
+        }
         outcomes: dict[tuple[str, str], list[bool]] = defaultdict(list)
         for case in cases:
             function, _, parameters = case.attrib["name"].partition("[")
-            column = column_of[f"{case.attrib['classname'].rsplit('.', 1)[-1]}.{function}"]
+            column = column_of[
+                f"{case.attrib['classname'].rsplit('.', 1)[-1]}.{function}"
+            ]
             entry_point = parameters.removesuffix("]").partition("-")[0]
-            outcomes[column, entry_point].append(not any(child.tag in NOT_PASSED for child in case))
+            outcomes[column, entry_point].append(
+                not any(child.tag in NOT_PASSED for child in case)
+            )
     return outcomes
 
 
 def render() -> str:
     """The Markdown table, one row per entry point of ``_public_ops.CASE_NAMES``, in registry order."""
     outcomes = _outcomes()
-    failed = sorted(f"{column} / {entry_point}" for (column, entry_point), runs in outcomes.items() if not all(runs))
-    assert not failed, "contract tests did not pass, so the table cannot be rendered:\n  " + "\n  ".join(failed)
-    empty = [column for column in COLUMNS if not any(key[0] == column for key in outcomes)]
-    assert not empty, f"no test result for columns {empty}: the test was renamed or removed"
+    failed = sorted(
+        f"{column} / {entry_point}"
+        for (column, entry_point), runs in outcomes.items()
+        if not all(runs)
+    )
+    assert not failed, (
+        "contract tests did not pass, so the table cannot be rendered:\n  "
+        + "\n  ".join(failed)
+    )
+    empty = [
+        column for column in COLUMNS if not any(key[0] == column for key in outcomes)
+    ]
+    assert not empty, (
+        f"no test result for columns {empty}: the test was renamed or removed"
+    )
     unknown = sorted({entry_point for _, entry_point in outcomes} - set(CASE_NAMES))
-    assert not unknown, f"results for entry points outside _public_ops.CASE_NAMES: {unknown}"
-    lines = ["| Entry point | " + " | ".join(COLUMNS) + " |", "|---" * (len(COLUMNS) + 1) + "|"]
+    assert not unknown, (
+        f"results for entry points outside _public_ops.CASE_NAMES: {unknown}"
+    )
+    lines = [
+        "| Entry point | " + " | ".join(COLUMNS) + " |",
+        "|---" * (len(COLUMNS) + 1) + "|",
+    ]
     for entry_point in CASE_NAMES:
-        cells = ["yes" if (column, entry_point) in outcomes else "" for column in COLUMNS]
+        cells = [
+            "yes" if (column, entry_point) in outcomes else "" for column in COLUMNS
+        ]
         lines.append(f"| `{entry_point}` | " + " | ".join(cells) + " |")
     return "\n".join(lines)
 

@@ -48,7 +48,11 @@ class UnknownNameError(BetterRobotError, KeyError):
     """
 
     def __init__(self, kind: str, name: str, *, valid: Sequence[str]) -> None:
-        names = f"valid names: {list(valid)}" if len(valid) <= 20 else f"{len(valid)} valid names"
+        names = (
+            f"valid names: {list(valid)}"
+            if len(valid) <= 20
+            else f"{len(valid)} valid names"
+        )
         super().__init__(f"unknown {kind} {name!r} ({names})")
 
     @override

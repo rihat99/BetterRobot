@@ -25,7 +25,11 @@ def _classes() -> list[tuple[str, type]]:
     for _, name, _ in pkgutil.walk_packages(better_robot.__path__, "better_robot."):
         module = importlib.import_module(name)
         for attribute, value in vars(module).items():
-            if inspect.isclass(value) and value.__module__ == name and not issubclass(value, BaseException):
+            if (
+                inspect.isclass(value)
+                and value.__module__ == name
+                and not issubclass(value, BaseException)
+            ):
                 found[f"{name}.{attribute}"] = value
     return sorted(found.items())
 
@@ -38,7 +42,9 @@ def test_every_class_is_abstract_or_final() -> None:
     ratchet, classes = json.loads(RATCHET.read_text()), dict(_classes())
 
     def check(qualname: str) -> None:
-        assert not _undecided(classes[qualname]) or qualname in ratchet, "neither abstract nor @final"
+        assert not _undecided(classes[qualname]) or qualname in ratchet, (
+            "neither abstract nor @final"
+        )
 
     failed = failures(check, classes)
     assert not failed, "\n".join(failed)
@@ -56,9 +62,13 @@ def _check_kind(name: str) -> None:
     assert issubclass(cls, JointModel) and not inspect.isabstract(cls), name
     assert dataclasses.is_dataclass(cls) and cls.__dataclass_params__.frozen, name
     for attribute in ("nq", "nv", "manifold", "axis"):
-        assert hasattr(cls, attribute) or attribute in {field.name for field in dataclasses.fields(cls)}, attribute
+        assert hasattr(cls, attribute) or attribute in {
+            field.name for field in dataclasses.fields(cls)
+        }, attribute
 
 
 def test_exported_kinds_are_frozen_joint_models() -> None:
-    failed = failures(_check_kind, [name for name in joints.__all__ if name != "JointModel"])
+    failed = failures(
+        _check_kind, [name for name in joints.__all__ if name != "JointModel"]
+    )
     assert not failed, "\n".join(failed)

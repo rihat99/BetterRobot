@@ -44,9 +44,18 @@ def optimize_trajectory(model: br.Model) -> torch.Tensor:
         time=("q",),
     )
     problem.cached(terms.kinematic_state(model), name="state")
-    problem.residual("ends", terms.frame_pose(model, frame=FRAME, target="target"), weight=end_weight, window=1)
-    problem.residual("velocity", terms.finite_difference(model, order=1, dt=DT), weight=1e-3)
-    problem.residual("acceleration", terms.finite_difference(model, order=2, dt=DT), weight=1e-4)
+    problem.residual(
+        "ends",
+        terms.frame_pose(model, frame=FRAME, target="target"),
+        weight=end_weight,
+        window=1,
+    )
+    problem.residual(
+        "velocity", terms.finite_difference(model, order=1, dt=DT), weight=1e-3
+    )
+    problem.residual(
+        "acceleration", terms.finite_difference(model, order=2, dt=DT), weight=1e-4
+    )
     return optim.solve(problem, optim.LevenbergMarquardt(), iterations=200).x["q"][0]
 
 
@@ -62,7 +71,9 @@ def joint_torques(model: br.Model, q: torch.Tensor) -> torch.Tensor:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "--check", action="store_true", help="build the scene on the stand-in server, push every frame and exit"
+        "--check",
+        action="store_true",
+        help="build the scene on the stand-in server, push every frame and exit",
     )
     args = parser.parse_args()
 
@@ -71,7 +82,9 @@ def main() -> None:
     tau = joint_torques(model, q)
     print(f"{KNOTS} frames, peak torque {float(tau.abs().max()):.1f} N m")
 
-    load = torch.full((KNOTS, model.njoints), float("nan"), dtype=q.dtype)  # one value per joint: |tau| / effort
+    load = torch.full(
+        (KNOTS, model.njoints), float("nan"), dtype=q.dtype
+    )  # one value per joint: |tau| / effort
     joints = [j for j, nv in enumerate(model.nvs) if nv == 1]
     columns = [model.idx_vs[j] for j in joints]
     load[:, joints] = tau[:, columns].abs() / model.effort_limit[columns]
@@ -82,7 +95,11 @@ def main() -> None:
         RobotVisual(model, q, geometry=geometry, root=URDF, style="medium", frames=[FRAME], joint_values=load,
                     value_range=(0.0, 0.3))  # orange at 30 % of the effort limit
     )  # fmt: skip
-    viewer.add(RobotVisual(model, q[-1], name="goal", style="medium", hue=robot.hue, opacity=0.35))  # a ghost
+    viewer.add(
+        RobotVisual(
+            model, q[-1], name="goal", style="medium", hue=robot.hue, opacity=0.35
+        )
+    )  # a ghost
     moving = [name for name, nv in zip(model.joint_names, model.nvs) if nv]
     viewer.add(PlotPanel("torque", tau.numpy(), labels=moving, fps=viewer.timeline.fps))
     if args.check:

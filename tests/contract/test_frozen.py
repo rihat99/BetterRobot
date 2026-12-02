@@ -26,14 +26,20 @@ DATACLASSES = [
     for path, value in public_objects("better_robot").items()
     if inspect.isclass(value) and dataclasses.is_dataclass(value)
 ]
-FROZEN = [(qualname, cls) for qualname, cls in DATACLASSES if qualname not in MUTABLE_DATACLASSES]
+FROZEN = [
+    (qualname, cls)
+    for qualname, cls in DATACLASSES
+    if qualname not in MUTABLE_DATACLASSES
+]
 
 
 def test_public_dataclasses_are_frozen() -> None:
     classes = dict(FROZEN)
 
     def check(qualname: str) -> None:
-        assert classes[qualname].__dataclass_params__.frozen, "must be @dataclass(frozen=True)"
+        assert classes[qualname].__dataclass_params__.frozen, (
+            "must be @dataclass(frozen=True)"
+        )
 
     failed = failures(check, classes)
     assert not failed, "\n".join(failed)
@@ -42,5 +48,9 @@ def test_public_dataclasses_are_frozen() -> None:
 def test_mutable_list_names_public_mutable_dataclasses() -> None:
     """An entry whose class was frozen, renamed or removed leaves ``MUTABLE_DATACLASSES``."""
     found = dict(DATACLASSES)
-    stale = [name for name in MUTABLE_DATACLASSES if name not in found or found[name].__dataclass_params__.frozen]
+    stale = [
+        name
+        for name in MUTABLE_DATACLASSES
+        if name not in found or found[name].__dataclass_params__.frozen
+    ]
     assert not stale, f"remove from MUTABLE_DATACLASSES: {stale}"

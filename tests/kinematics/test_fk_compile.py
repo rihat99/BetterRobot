@@ -34,7 +34,9 @@ def test_free_flyer_fk_compiles_fullgraph_on_a_cold_plan():
     model = _free_flyer()
     torch._dynamo.reset()
     q = model.q_neutral.unsqueeze(0).expand(2, -1).clone()
-    actual = torch.compile(lambda q: forward_kinematics(model, q).joint_transforms, fullgraph=True)(q)
+    actual = torch.compile(
+        lambda q: forward_kinematics(model, q).joint_transforms, fullgraph=True
+    )(q)
     torch.testing.assert_close(actual, forward_kinematics(model, q).joint_transforms)
 
 
@@ -42,7 +44,9 @@ def test_a_cold_compiled_call_under_inference_mode_leaves_autograd_working():
     """The graph's outputs take the caller's inference mode whatever the trace's own, so the FK, mimic and Jacobian
     plans a cold compiled call stored were inference tensors and every later autograd call raised; it stores none."""
     model = load(panda_urdf(), dtype=torch.float64)
-    q = model.q_neutral.expand(2, -1) + torch.tensor([[0.1], [-0.2]], dtype=torch.float64)
+    q = model.q_neutral.expand(2, -1) + torch.tensor(
+        [[0.1], [-0.2]], dtype=torch.float64
+    )
     frame = model.frame_names[-1]
 
     def jacobian(model: Model, q: torch.Tensor) -> torch.Tensor:
@@ -54,9 +58,15 @@ def test_a_cold_compiled_call_under_inference_mode_leaves_autograd_working():
         compiled(model, q)
     assert model._plans == {}, "a compiled call stored a plan"
     q = q.clone().requires_grad_()
-    expected = torch.autograd.grad(jacobian(load(panda_urdf(), dtype=torch.float64), q).sum(), q)[0]
-    torch.testing.assert_close(torch.autograd.grad(jacobian(model, q).sum(), q)[0], expected, rtol=0, atol=0)
-    torch.testing.assert_close(torch.autograd.grad(compiled(model, q).sum(), q)[0], expected)
+    expected = torch.autograd.grad(
+        jacobian(load(panda_urdf(), dtype=torch.float64), q).sum(), q
+    )[0]
+    torch.testing.assert_close(
+        torch.autograd.grad(jacobian(model, q).sum(), q)[0], expected, rtol=0, atol=0
+    )
+    torch.testing.assert_close(
+        torch.autograd.grad(compiled(model, q).sum(), q)[0], expected
+    )
 
 
 def test_quaternion_norm_check_reads_the_full_configuration():
@@ -65,7 +75,14 @@ def test_quaternion_norm_check_reads_the_full_configuration():
     for name in ("base", "first", "second", "ball_link", "tip"):
         builder.add_body(name, mass=1.0)
     z, y = (0.0, 0.0, 1.0), (0.0, 1.0, 0.0)
-    builder.add_joint("source", kind=JointRevolute(axis=z), parent="base", child="first", lower=-2.0, upper=2.0)
+    builder.add_joint(
+        "source",
+        kind=JointRevolute(axis=z),
+        parent="base",
+        child="first",
+        lower=-2.0,
+        upper=2.0,
+    )
     builder.add_joint(
         "target",
         kind=JointRevolute(axis=z),
@@ -76,12 +93,21 @@ def test_quaternion_norm_check_reads_the_full_configuration():
         mimic_source="source",
     )
     builder.add_joint("ball", kind=JointSpherical(), parent="second", child="ball_link")
-    builder.add_joint("wrist", kind=JointRevolute(axis=y), parent="ball_link", child="tip", lower=-2.0, upper=2.0)
+    builder.add_joint(
+        "wrist",
+        kind=JointRevolute(axis=y),
+        parent="ball_link",
+        child="tip",
+        lower=-2.0,
+        upper=2.0,
+    )
     model = build_model(builder.finalize(), dtype=torch.float64)
     assert (model.nq, model.nq_full) == (6, 7)  # q = [source, qx, qy, qz, qw, wrist]
 
     valid = torch.tensor([0.3, 0.0, 0.0, 0.0, 1.0, 0.7], dtype=torch.float64)
     forward_kinematics(model, valid, check_quaternion_norm=True)
-    off_norm = torch.tensor([0.3, 0.7, 0.0, 0.0, 1.0, 0.0], dtype=torch.float64)  # quaternion norm 1.22
+    off_norm = torch.tensor(
+        [0.3, 0.7, 0.0, 0.0, 1.0, 0.0], dtype=torch.float64
+    )  # quaternion norm 1.22
     with pytest.raises(QuaternionNormError, match="quaternion norm"):
         forward_kinematics(model, off_norm, check_quaternion_norm=True)

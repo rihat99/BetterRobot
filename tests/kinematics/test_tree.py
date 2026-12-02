@@ -14,7 +14,9 @@ TREE = (-1, 0, 0, 1, 1)
 @pytest.mark.parametrize(
     "parent_joint_ids, expected",
     [
-        pytest.param(CHAIN, {0: (0, 1, 2, 3), 1: (1, 2, 3), 2: (2, 3), 3: (3,)}, id="chain"),
+        pytest.param(
+            CHAIN, {0: (0, 1, 2, 3), 1: (1, 2, 3), 2: (2, 3), 3: (3,)}, id="chain"
+        ),
         pytest.param(TREE, {0: (0, 1, 2, 3, 4), 1: (1, 3, 4), 2: (2,)}, id="tree"),
     ],
 )

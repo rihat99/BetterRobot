@@ -8,7 +8,9 @@ from typing import final, override
 import torch
 
 
-def blocked(g: torch.Tensor, lower: torch.Tensor, upper: torch.Tensor, tolerance: float = 1e-9) -> torch.Tensor:
+def blocked(
+    g: torch.Tensor, lower: torch.Tensor, upper: torch.Tensor, tolerance: float = 1e-9
+) -> torch.Tensor:
     """``(B, N)`` bool: the coordinates on a bound of the step box ``lower, upper: (B, N)`` that the gradient
     ``g: (B, N)`` pushes outward."""
     return ((lower >= -tolerance) & (g > 0)) | ((upper <= tolerance) & (g < 0))
@@ -46,9 +48,13 @@ def _cut(right: torch.Tensor, failed: torch.Tensor) -> torch.Tensor:
     """``right: (B, ...)`` with no gradient path where the factorization failed (``failed: (B,)`` nonzero): back
     through a factor of NaN even the zero gradient of a rejected step turns NaN, which would reach the caller's
     tensors."""
-    if not right.requires_grad:  # a solver's step: no graph to cut, and no operator added
+    if (
+        not right.requires_grad
+    ):  # a solver's step: no graph to cut, and no operator added
         return right
-    return torch.where(failed.reshape(-1, *[1] * (right.ndim - 1)) != 0, right.detach(), right)
+    return torch.where(
+        failed.reshape(-1, *[1] * (right.ndim - 1)) != 0, right.detach(), right
+    )
 
 
 def _usable_step(
@@ -74,15 +80,21 @@ class Normal:
     H: torch.Tensor  #: ``(B, N, N)`` symmetric positive semi-definite.
     g: torch.Tensor  #: ``(B, N)`` gradient of the loss in tangent coordinates.
     _: KW_ONLY
-    lower: torch.Tensor | None = None  #: ``(B, N)`` most negative allowed step, or ``None``.
-    upper: torch.Tensor | None = None  #: ``(B, N)`` most positive allowed step, or ``None``.
+    lower: torch.Tensor | None = (
+        None  #: ``(B, N)`` most negative allowed step, or ``None``.
+    )
+    upper: torch.Tensor | None = (
+        None  #: ``(B, N)`` most positive allowed step, or ``None``.
+    )
 
     @override
     def __repr__(self) -> str:
         dtype = str(self.g.dtype).removeprefix("torch.")
         return f"Normal(B={self.g.shape[0]}, N={self.g.shape[1]}, {dtype}, {self.g.device})"
 
-    def restrict(self, lower: torch.Tensor, upper: torch.Tensor, *, tolerance: float = 1e-9) -> Normal:
+    def restrict(
+        self, lower: torch.Tensor, upper: torch.Tensor, *, tolerance: float = 1e-9
+    ) -> Normal:
         """Box-constrain the step to ``lower, upper: (B, N)`` (projected Newton, one active-set pass).
 
         A coordinate that sits on a bound and whose gradient pushes it outward is frozen: its
@@ -95,11 +107,17 @@ class Normal:
     def masked(self, keep: torch.Tensor) -> Normal:
         """Freeze columns where ``keep: (B or 1, N)`` is 0: zero gradient, identity row and column."""
         keep = keep.expand(self.g.shape[0], -1).to(self.g.dtype)
-        H = self.H * keep.unsqueeze(-1) * keep.unsqueeze(-2) + torch.diag_embed(1.0 - keep)
+        H = self.H * keep.unsqueeze(-1) * keep.unsqueeze(-2) + torch.diag_embed(
+            1.0 - keep
+        )
         return Normal(H=H, g=self.g * keep, lower=self.lower, upper=self.upper)
 
     def solve(
-        self, damping: torch.Tensor | float = 0.0, *, floor: float = 1e-9, g: torch.Tensor | None = None
+        self,
+        damping: torch.Tensor | float = 0.0,
+        *,
+        floor: float = 1e-9,
+        g: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """Solve ``(H + damping · diag(H)) delta = -g``. Returns ``delta: (B, N)``.
 
@@ -118,7 +136,9 @@ class Normal:
 
     def predicted_decrease(self, delta: torch.Tensor) -> torch.Tensor:
         """Loss decrease the quadratic model predicts for ``delta: (B, N)``. Returns ``(B,)``."""
-        curvature = (delta.unsqueeze(-2) @ self.H @ delta.unsqueeze(-1)).squeeze(-1).squeeze(-1)
+        curvature = (
+            (delta.unsqueeze(-2) @ self.H @ delta.unsqueeze(-1)).squeeze(-1).squeeze(-1)
+        )
         return -(self.g * delta).sum(-1) - 0.5 * curvature
 
 
@@ -132,11 +152,17 @@ class BandLayout:
     """
 
     block_of_column: torch.Tensor  #: ``(N,)`` super-block index of each column.
-    row_of_column: torch.Tensor  #: ``(N,)`` position of each column inside its super-block.
+    row_of_column: (
+        torch.Tensor
+    )  #: ``(N,)`` position of each column inside its super-block.
     blocks: int
     block_size: int
-    time_columns: torch.Tensor | None = None  #: ``(Nt,)`` columns with a time axis; ``None`` means all.
-    shared_columns: torch.Tensor | None = None  #: ``(Ns,)`` columns of variables shared over time.
+    time_columns: torch.Tensor | None = (
+        None  #: ``(Nt,)`` columns with a time axis; ``None`` means all.
+    )
+    shared_columns: torch.Tensor | None = (
+        None  #: ``(Ns,)`` columns of variables shared over time.
+    )
 
     @property
     def position(self) -> torch.Tensor:
@@ -155,7 +181,9 @@ class BandedNormal:
     """
 
     diagonal: torch.Tensor  #: ``(B, K, S, S)`` diagonal super-blocks.
-    upper: torch.Tensor  #: ``(B, K - 1, S, S)`` blocks coupling super-block ``i`` to ``i + 1``.
+    upper: (
+        torch.Tensor
+    )  #: ``(B, K - 1, S, S)`` blocks coupling super-block ``i`` to ``i + 1``.
     _: KW_ONLY
     g: torch.Tensor  #: ``(B, N)``
     layout: BandLayout
@@ -171,7 +199,9 @@ class BandedNormal:
     def _to_band(self, vector: torch.Tensor, fill: float = 0.0) -> torch.Tensor:
         """``(B, N, ...)`` in problem order to ``(B, K, S, ...)`` in banded order."""
         batch, rest = vector.shape[0], vector.shape[2:]
-        out = vector.new_full((batch, self.layout.blocks * self.layout.block_size, *rest), fill)
+        out = vector.new_full(
+            (batch, self.layout.blocks * self.layout.block_size, *rest), fill
+        )
         out[:, self.layout.position] = vector
         return out.view(batch, self.layout.blocks, self.layout.block_size, *rest)
 
@@ -182,19 +212,39 @@ class BandedNormal:
         """Freeze columns where ``keep: (B or 1, N)`` is 0: zero gradient, identity row and column."""
         keep = keep.expand(self.g.shape[0], -1).to(self.g.dtype)
         k = self._to_band(keep, fill=1.0)
-        diagonal = self.diagonal * k.unsqueeze(-1) * k.unsqueeze(-2) + torch.diag_embed(1.0 - k)
+        diagonal = self.diagonal * k.unsqueeze(-1) * k.unsqueeze(-2) + torch.diag_embed(
+            1.0 - k
+        )
         upper = self.upper * k[:, :-1].unsqueeze(-1) * k[:, 1:].unsqueeze(-2)
         return BandedNormal(
-            diagonal, upper, g=self.g * keep, layout=self.layout, lower=self.lower, upper_bound=self.upper_bound
+            diagonal,
+            upper,
+            g=self.g * keep,
+            layout=self.layout,
+            lower=self.lower,
+            upper_bound=self.upper_bound,
         )
 
-    def restrict(self, lower: torch.Tensor, upper: torch.Tensor, *, tolerance: float = 1e-9) -> BandedNormal:
+    def restrict(
+        self, lower: torch.Tensor, upper: torch.Tensor, *, tolerance: float = 1e-9
+    ) -> BandedNormal:
         """Box-constrain the step to ``lower, upper: (B, N)``; see ``Normal.restrict``."""
         out = self.masked(~blocked(self.g, lower, upper, tolerance))
-        return BandedNormal(out.diagonal, out.upper, g=out.g, layout=self.layout, lower=lower, upper_bound=upper)
+        return BandedNormal(
+            out.diagonal,
+            out.upper,
+            g=out.g,
+            layout=self.layout,
+            lower=lower,
+            upper_bound=upper,
+        )
 
     def solve(
-        self, damping: torch.Tensor | float = 0.0, *, floor: float = 1e-9, g: torch.Tensor | None = None
+        self,
+        damping: torch.Tensor | float = 0.0,
+        *,
+        floor: float = 1e-9,
+        g: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """Solve ``(H + damping · diag(H)) delta = -g`` by block-tridiagonal Cholesky in float64.
 
@@ -205,13 +255,19 @@ class BandedNormal:
         scale, factorization, failed = self._factor(damping, floor)
         g = _cut(g, failed)
         rhs = -self._to_band(g.double()) * scale
-        delta = self._from_band(self._substitute(factorization, rhs.unsqueeze(-1)).squeeze(-1) * scale)
+        delta = self._from_band(
+            self._substitute(factorization, rhs.unsqueeze(-1)).squeeze(-1) * scale
+        )
         return _usable_step(delta, ~failed, self.g.dtype, self.lower, self.upper_bound)
 
     def _factor(self, damping: torch.Tensor | float, floor: float):
         """Block Cholesky of the scaled, damped matrix. Returns ``(scale (B, K, S), factorization, failed (B,))``."""
         scale, diagonal = unit_diagonal(self.diagonal.double(), damping, floor)
-        upper = self.upper.double() * scale[:, :-1].unsqueeze(-1) * scale[:, 1:].unsqueeze(-2)
+        upper = (
+            self.upper.double()
+            * scale[:, :-1].unsqueeze(-1)
+            * scale[:, 1:].unsqueeze(-2)
+        )
         batch, blocks = diagonal.shape[:2]
         factors, links = [], []
         failed = torch.zeros(batch, dtype=torch.bool, device=diagonal.device)
@@ -221,23 +277,39 @@ class BandedNormal:
             failed |= info != 0
             factors.append(factor)
             if index + 1 < blocks:
-                links.append(torch.linalg.solve_triangular(factor, upper[:, index], upper=False))
+                links.append(
+                    torch.linalg.solve_triangular(factor, upper[:, index], upper=False)
+                )
                 schur = diagonal[:, index + 1] - links[-1].mT @ links[-1]
         return scale, (factors, links), failed
 
     @staticmethod
-    def _substitute(factorization: tuple[list[torch.Tensor], list[torch.Tensor]], rhs: torch.Tensor) -> torch.Tensor:
+    def _substitute(
+        factorization: tuple[list[torch.Tensor], list[torch.Tensor]], rhs: torch.Tensor
+    ) -> torch.Tensor:
         """Solve the factored system for ``rhs: (B, K, S, R)``. Returns ``(B, K, S, R)``."""
         factors, links = factorization
         blocks = len(factors)
         forward = []
         for index in range(blocks):
-            right = rhs[:, index] if index == 0 else rhs[:, index] - links[index - 1].mT @ forward[-1]
-            forward.append(torch.linalg.solve_triangular(factors[index], right, upper=False))
+            right = (
+                rhs[:, index]
+                if index == 0
+                else rhs[:, index] - links[index - 1].mT @ forward[-1]
+            )
+            forward.append(
+                torch.linalg.solve_triangular(factors[index], right, upper=False)
+            )
         backward: list[torch.Tensor] = []  # last block first
         for index in reversed(range(blocks)):
-            right = forward[index] if index + 1 == blocks else forward[index] - links[index] @ backward[-1]
-            backward.append(torch.linalg.solve_triangular(factors[index].mT, right, upper=True))
+            right = (
+                forward[index]
+                if index + 1 == blocks
+                else forward[index] - links[index] @ backward[-1]
+            )
+            backward.append(
+                torch.linalg.solve_triangular(factors[index].mT, right, upper=True)
+            )
         return torch.stack(backward[::-1], dim=1)
 
     def predicted_decrease(self, delta: torch.Tensor) -> torch.Tensor:
@@ -245,7 +317,9 @@ class BandedNormal:
         d = self._to_band(delta)
         product = (self.diagonal @ d.unsqueeze(-1)).squeeze(-1)
         cross = (self.upper @ d[:, 1:].unsqueeze(-1)).squeeze(-1)  # (B, K - 1, S)
-        curvature = (d * product).sum((-1, -2)) + 2.0 * (d[:, :-1] * cross).sum((-1, -2))
+        curvature = (d * product).sum((-1, -2)) + 2.0 * (d[:, :-1] * cross).sum(
+            (-1, -2)
+        )
         return -(self.g * delta).sum(-1) - 0.5 * curvature
 
     def dense(self) -> torch.Tensor:
@@ -273,7 +347,9 @@ class ArrowNormal:
     """
 
     band: BandedNormal  #: time columns; its vectors are ``(B, Nt)`` in ``layout.time_columns`` order.
-    border: torch.Tensor  #: ``(B, K, S, Ns)`` coupling of banded rows to shared columns.
+    border: (
+        torch.Tensor
+    )  #: ``(B, K, S, Ns)`` coupling of banded rows to shared columns.
     _: KW_ONLY
     corner: torch.Tensor  #: ``(B, Ns, Ns)``
     g: torch.Tensor  #: ``(B, N)``
@@ -291,22 +367,42 @@ class ArrowNormal:
         """Freeze columns where ``keep: (B or 1, N)`` is 0: zero gradient, identity row and column."""
         keep = keep.expand(self.g.shape[0], -1).to(self.g.dtype)
         layout = self.band.layout
-        keep_time, keep_shared = keep[:, layout.time_columns], keep[:, layout.shared_columns]
-        border = self.border * self.band._to_band(keep_time, fill=1.0).unsqueeze(-1) * keep_shared[:, None, None]
-        corner = self.corner * keep_shared.unsqueeze(-1) * keep_shared.unsqueeze(-2) + torch.diag_embed(
-            1.0 - keep_shared
+        keep_time, keep_shared = (
+            keep[:, layout.time_columns],
+            keep[:, layout.shared_columns],
         )
+        border = (
+            self.border
+            * self.band._to_band(keep_time, fill=1.0).unsqueeze(-1)
+            * keep_shared[:, None, None]
+        )
+        corner = self.corner * keep_shared.unsqueeze(-1) * keep_shared.unsqueeze(
+            -2
+        ) + torch.diag_embed(1.0 - keep_shared)
         return ArrowNormal(
-            self.band.masked(keep_time), border, corner=corner, g=self.g * keep, lower=self.lower, upper=self.upper
+            self.band.masked(keep_time),
+            border,
+            corner=corner,
+            g=self.g * keep,
+            lower=self.lower,
+            upper=self.upper,
         )
 
-    def restrict(self, lower: torch.Tensor, upper: torch.Tensor, *, tolerance: float = 1e-9) -> ArrowNormal:
+    def restrict(
+        self, lower: torch.Tensor, upper: torch.Tensor, *, tolerance: float = 1e-9
+    ) -> ArrowNormal:
         """Box-constrain the step to ``lower, upper: (B, N)``; see ``Normal.restrict``."""
         out = self.masked(~blocked(self.g, lower, upper, tolerance))
-        return ArrowNormal(out.band, out.border, corner=out.corner, g=out.g, lower=lower, upper=upper)
+        return ArrowNormal(
+            out.band, out.border, corner=out.corner, g=out.g, lower=lower, upper=upper
+        )
 
     def solve(
-        self, damping: torch.Tensor | float = 0.0, *, floor: float = 1e-9, g: torch.Tensor | None = None
+        self,
+        damping: torch.Tensor | float = 0.0,
+        *,
+        floor: float = 1e-9,
+        g: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """Solve ``(H + damping · diag(H)) delta = -g`` in float64. Returns ``delta: (B, N)``.
 
@@ -318,11 +414,18 @@ class ArrowNormal:
         scale, factorization, failed = self.band._factor(damping, floor)
         g = _cut(g, failed)
         scale_shared, corner = unit_diagonal(self.corner.double(), damping, floor)
-        border = self.border.double() * scale.unsqueeze(-1) * scale_shared[:, None, None]
+        border = (
+            self.border.double() * scale.unsqueeze(-1) * scale_shared[:, None, None]
+        )
         rhs_time = -self.band._to_band(g[:, layout.time_columns]) * scale
         rhs_shared = -g[:, layout.shared_columns] * scale_shared
-        solved = self.band._substitute(factorization, torch.cat([border, rhs_time.unsqueeze(-1)], dim=-1))
-        flat_border, solved = border.flatten(1, 2), solved.flatten(1, 2)  # (B, K·S, Ns), (B, K·S, Ns + 1)
+        solved = self.band._substitute(
+            factorization, torch.cat([border, rhs_time.unsqueeze(-1)], dim=-1)
+        )
+        flat_border, solved = (
+            border.flatten(1, 2),
+            solved.flatten(1, 2),
+        )  # (B, K·S, Ns), (B, K·S, Ns + 1)
         schur = corner - flat_border.mT @ solved[..., :-1]
         factor, info = torch.linalg.cholesky_ex(schur)
         column, rhs_shared = _cut(solved[..., -1:], info), _cut(rhs_shared, info)
@@ -331,15 +434,26 @@ class ArrowNormal:
         time = (column - solved[..., :-1] @ shared).view_as(rhs_time) * scale
         delta = g.new_zeros(g.shape)
         delta = delta.index_copy(1, layout.time_columns, self.band._from_band(time))
-        delta = delta.index_copy(1, layout.shared_columns, shared.squeeze(-1) * scale_shared)
-        return _usable_step(delta, ~(failed | (info != 0)), self.g.dtype, self.lower, self.upper)
+        delta = delta.index_copy(
+            1, layout.shared_columns, shared.squeeze(-1) * scale_shared
+        )
+        return _usable_step(
+            delta, ~(failed | (info != 0)), self.g.dtype, self.lower, self.upper
+        )
 
     def predicted_decrease(self, delta: torch.Tensor) -> torch.Tensor:
         """Loss decrease the quadratic model predicts for ``delta: (B, N)``. Returns ``(B,)``."""
         layout = self.band.layout
         time, shared = delta[:, layout.time_columns], delta[:, layout.shared_columns]
-        cross = (self.band._to_band(time) * (self.border @ shared[:, None, :, None]).squeeze(-1)).sum((-1, -2))
-        corner = (shared.unsqueeze(-2) @ self.corner @ shared.unsqueeze(-1)).squeeze(-1).squeeze(-1)
+        cross = (
+            self.band._to_band(time)
+            * (self.border @ shared[:, None, :, None]).squeeze(-1)
+        ).sum((-1, -2))
+        corner = (
+            (shared.unsqueeze(-2) @ self.corner @ shared.unsqueeze(-1))
+            .squeeze(-1)
+            .squeeze(-1)
+        )
         gradient = (self.g[:, layout.shared_columns] * shared).sum(-1)
         return self.band.predicted_decrease(time) - gradient - cross - 0.5 * corner
 
@@ -365,7 +479,12 @@ class DenseSink:
         self.size = size
 
     def add(
-        self, columns_a: torch.Tensor, columns_b: torch.Tensor, values: torch.Tensor, *, shared: tuple[bool, bool]
+        self,
+        columns_a: torch.Tensor,
+        columns_b: torch.Tensor,
+        values: torch.Tensor,
+        *,
+        shared: tuple[bool, bool],
     ) -> None:
         """Add ``values: (B, G, na, nb)`` where group ``g`` touches ``columns_a[g] × columns_b[g]``.
 
@@ -375,8 +494,12 @@ class DenseSink:
         if columns_a.shape[0] == 1:
             self.H[:, columns_a[0][:, None], columns_b[0][None, :]] += values[:, 0]
             return
-        index = (columns_a[:, :, None] * self.size + columns_b[:, None, :]).reshape(1, -1)
-        self.H.view(values.shape[0], -1).scatter_add_(1, index.expand(values.shape[0], -1), values.flatten(1))
+        index = (columns_a[:, :, None] * self.size + columns_b[:, None, :]).reshape(
+            1, -1
+        )
+        self.H.view(values.shape[0], -1).scatter_add_(
+            1, index.expand(values.shape[0], -1), values.flatten(1)
+        )
 
     def finish(self, g: torch.Tensor) -> Normal:
         """The normal equations of the accumulated ``H`` and the gradient ``g: (B, N)``."""
@@ -392,10 +515,17 @@ class BandSink:
         size = layout.block_size
         # One spare slot at the end swallows the lower-triangle entries, which the symmetric call stores.
         self.diagonal = reference.new_zeros(batch, layout.blocks * size * size + 1)
-        self.upper = reference.new_zeros(batch, max(layout.blocks - 1, 0) * size * size + 1)
+        self.upper = reference.new_zeros(
+            batch, max(layout.blocks - 1, 0) * size * size + 1
+        )
 
     def add(
-        self, columns_a: torch.Tensor, columns_b: torch.Tensor, values: torch.Tensor, *, shared: tuple[bool, bool]
+        self,
+        columns_a: torch.Tensor,
+        columns_b: torch.Tensor,
+        values: torch.Tensor,
+        *,
+        shared: tuple[bool, bool],
     ) -> None:
         """Add ``values: (B, G, na, nb)`` where group ``g`` touches ``columns_a[g] × columns_b[g]``.
 
@@ -404,13 +534,20 @@ class BandSink:
         layout, size = self.layout, self.layout.block_size
         block_a = layout.block_of_column[columns_a][:, :, None]
         block_b = layout.block_of_column[columns_b][:, None, :]
-        inner = layout.row_of_column[columns_a][:, :, None] * size + layout.row_of_column[columns_b][:, None, :]
+        inner = (
+            layout.row_of_column[columns_a][:, :, None] * size
+            + layout.row_of_column[columns_b][:, None, :]
+        )
         index = block_a * size * size + inner
         batch = values.shape[0]
         flat = values.flatten(1)
-        same = torch.where(block_a == block_b, index, self.diagonal.shape[1] - 1).reshape(1, -1)
+        same = torch.where(
+            block_a == block_b, index, self.diagonal.shape[1] - 1
+        ).reshape(1, -1)
         self.diagonal.scatter_add_(1, same.expand(batch, -1), flat)
-        above = torch.where(block_b == block_a + 1, index, self.upper.shape[1] - 1).reshape(1, -1)
+        above = torch.where(
+            block_b == block_a + 1, index, self.upper.shape[1] - 1
+        ).reshape(1, -1)
         self.upper.scatter_add_(1, above.expand(batch, -1), flat)
 
     def finish(self, g: torch.Tensor) -> BandedNormal:
@@ -438,11 +575,18 @@ class ArrowSink:
         self.count = shared.numel()
         self.shared_index = torch.full_like(layout.block_of_column, -1)
         self.shared_index[shared] = torch.arange(self.count, device=shared.device)
-        self.border = reference.new_zeros(batch, layout.blocks * layout.block_size * self.count)
+        self.border = reference.new_zeros(
+            batch, layout.blocks * layout.block_size * self.count
+        )
         self.corner = reference.new_zeros(batch, self.count * self.count)
 
     def add(
-        self, columns_a: torch.Tensor, columns_b: torch.Tensor, values: torch.Tensor, *, shared: tuple[bool, bool]
+        self,
+        columns_a: torch.Tensor,
+        columns_b: torch.Tensor,
+        values: torch.Tensor,
+        *,
+        shared: tuple[bool, bool],
     ) -> None:
         """Add ``values: (B, G, na, nb)`` where group ``g`` touches ``columns_a[g] × columns_b[g]``.
 
@@ -455,12 +599,21 @@ class ArrowSink:
         if not a_is_shared and not b_is_shared:
             self.band.add(columns_a, columns_b, values, shared=shared)
         elif a_is_shared and b_is_shared:
-            index = (shared_a[:, :, None] * self.count + shared_b[:, None, :]).reshape(1, -1)
+            index = (shared_a[:, :, None] * self.count + shared_b[:, None, :]).reshape(
+                1, -1
+            )
             self.corner.scatter_add_(1, index.expand(batch, -1), values.flatten(1))
-        elif not a_is_shared:  # the mirrored call (shared × time) carries the same numbers
+        elif (
+            not a_is_shared
+        ):  # the mirrored call (shared × time) carries the same numbers
             layout = self.layout
-            position = layout.block_of_column[columns_a] * layout.block_size + layout.row_of_column[columns_a]
-            index = (position[:, :, None] * self.count + shared_b[:, None, :]).reshape(1, -1)
+            position = (
+                layout.block_of_column[columns_a] * layout.block_size
+                + layout.row_of_column[columns_a]
+            )
+            index = (position[:, :, None] * self.count + shared_b[:, None, :]).reshape(
+                1, -1
+            )
             self.border.scatter_add_(1, index.expand(batch, -1), values.flatten(1))
 
     def finish(self, g: torch.Tensor) -> ArrowNormal:
@@ -468,7 +621,12 @@ class ArrowSink:
         layout, batch = self.layout, g.shape[0]
         band = self.band.finish(g[:, layout.time_columns])
         border = self.border.view(batch, layout.blocks, layout.block_size, self.count)
-        return ArrowNormal(band=band, border=border, corner=self.corner.view(batch, self.count, self.count), g=g)
+        return ArrowNormal(
+            band=band,
+            border=border,
+            corner=self.corner.view(batch, self.count, self.count),
+            g=g,
+        )
 
 
 __all__ = [

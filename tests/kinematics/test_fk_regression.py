@@ -54,7 +54,13 @@ def reference():
 def test_oracle_provenance_matches_its_generator(reference) -> None:
     """The stored provenance keys are the generator's, and ``generated_with`` names a real public function."""
     meta = dict(entry.split("=", 1) for entry in reference["meta"])
-    assert sorted(meta) == ["fk_dtype", "generated_at", "generated_with", "generation_seed", "oracle_version"]
+    assert sorted(meta) == [
+        "fk_dtype",
+        "generated_at",
+        "generated_with",
+        "generation_seed",
+        "oracle_version",
+    ]
     assert meta["oracle_version"] == generator.ORACLE_VERSION
     assert meta["generation_seed"] == str(generator.GENERATION_SEED)
     assert meta["generated_with"] == generator.GENERATED_WITH
@@ -73,14 +79,18 @@ def test_fk_matches_oracle(name, reference) -> None:
     for i in range(qs.shape[0]):
         state = br.forward_kinematics(model, qs[i])
         np.testing.assert_allclose(
-            _sign_align_poses(state.joint_poses.detach().cpu().numpy(), expected_joints[i]),
+            _sign_align_poses(
+                state.joint_poses.detach().cpu().numpy(), expected_joints[i]
+            ),
             expected_joints[i],
             atol=1e-10,
             rtol=1e-10,
             err_msg=f"{name}: joint pose mismatch at sample {i}",
         )
         np.testing.assert_allclose(
-            _sign_align_poses(state.frame_poses.detach().cpu().numpy(), expected_frames[i]),
+            _sign_align_poses(
+                state.frame_poses.detach().cpu().numpy(), expected_frames[i]
+            ),
             expected_frames[i],
             atol=1e-10,
             rtol=1e-10,

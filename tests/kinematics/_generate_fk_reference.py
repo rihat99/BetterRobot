@@ -45,7 +45,11 @@ def _sample_qs(model, n: int, *, seed: int) -> torch.Tensor:
     rng = torch.Generator().manual_seed(seed)
     nq = model.nq
     out = torch.zeros(n, nq, dtype=torch.float64)
-    free_flyer = isinstance(model.joints[1], br.model.JointFreeFlyer) if model.njoints > 1 else False
+    free_flyer = (
+        isinstance(model.joints[1], br.model.JointFreeFlyer)
+        if model.njoints > 1
+        else False
+    )
     if free_flyer:
         out[:, 0:3] = (torch.rand(n, 3, generator=rng, dtype=torch.float64) - 0.5) * 0.4
         quats = torch.randn(n, 4, generator=rng, dtype=torch.float64)
@@ -54,7 +58,9 @@ def _sample_qs(model, n: int, *, seed: int) -> torch.Tensor:
     else:
         joint_offset = 0
     if nq > joint_offset:
-        out[:, joint_offset:] = (torch.rand(n, nq - joint_offset, generator=rng, dtype=torch.float64) - 0.5) * 0.6
+        out[:, joint_offset:] = (
+            torch.rand(n, nq - joint_offset, generator=rng, dtype=torch.float64) - 0.5
+        ) * 0.6
     return out
 
 

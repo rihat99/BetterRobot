@@ -124,8 +124,13 @@ def test_jr_jrinv_so3_product(seed):
 def test_left_right_so3_relation(seed):
     """Jl(phi) == Jr(-phi) and Jl^-1(phi) == Jr^-1(-phi)."""
     omega = _randn(seed, 3, scale=0.5)
-    assert torch.equal(tangents.left_jacobian_so3(omega), tangents.right_jacobian_so3(-omega))
-    assert torch.equal(tangents.left_jacobian_inverse_so3(omega), tangents.right_jacobian_inverse_so3(-omega))
+    assert torch.equal(
+        tangents.left_jacobian_so3(omega), tangents.right_jacobian_so3(-omega)
+    )
+    assert torch.equal(
+        tangents.left_jacobian_inverse_so3(omega),
+        tangents.right_jacobian_inverse_so3(-omega),
+    )
 
 
 # ──────────────────────── SE3 Jacobians ──────────────────────────────────
@@ -136,7 +141,9 @@ def test_left_right_se3_relation(seed):
     """Jl(xi) == Jr(-xi) and Jl^-1(xi) == Jr^-1(-xi)."""
     xi = _randn(seed, 6, scale=0.5)
     assert torch.equal(tangents.left_jacobian_se3(xi), tangents.right_jacobian_se3(-xi))
-    assert torch.equal(tangents.left_jacobian_inverse_se3(xi), tangents.right_jacobian_inverse_se3(-xi))
+    assert torch.equal(
+        tangents.left_jacobian_inverse_se3(xi), tangents.right_jacobian_inverse_se3(-xi)
+    )
 
 
 # ───────────── SE3 Jacobians at large rotation angles ────────────────────
@@ -145,7 +152,13 @@ def test_left_right_se3_relation(seed):
 def _ad(xi: torch.Tensor) -> torch.Tensor:
     """The se(3) adjoint ``ad([v, w]) = [[ŵ, v̂], [0, ŵ]]``, ``(..., 6) → (..., 6, 6)``."""
     linear, angular = tangents.hat_so3(xi[..., :3]), tangents.hat_so3(xi[..., 3:])
-    return torch.cat((torch.cat((angular, linear), -1), torch.cat((torch.zeros_like(angular), angular), -1)), -2)
+    return torch.cat(
+        (
+            torch.cat((angular, linear), -1),
+            torch.cat((torch.zeros_like(angular), angular), -1),
+        ),
+        -2,
+    )
 
 
 def _series_right_jacobian_se3(xi: torch.Tensor, terms: int = 60) -> torch.Tensor:
@@ -171,16 +184,23 @@ def test_right_jacobian_se3_small_angle():
     """At ``xi = 0``, ``Jr_SE3`` is the identity."""
     xi = torch.zeros(6, dtype=torch.float64)
     eye = torch.eye(6, dtype=torch.float64)
-    torch.testing.assert_close(tangents.right_jacobian_se3(xi), eye, atol=1e-10, rtol=1e-7)
+    torch.testing.assert_close(
+        tangents.right_jacobian_se3(xi), eye, atol=1e-10, rtol=1e-7
+    )
 
 
 @pytest.mark.parametrize("theta", [1e-7, 1e-3, 0.19, 0.21, 1.0, 2.0, 3.0, math.pi, 4.5])
 def test_right_jacobian_se3_exact_at_any_angle(theta):
     xi = _xi_with_angle(theta)
     reference = _series_right_jacobian_se3(xi)
-    torch.testing.assert_close(tangents.right_jacobian_se3(xi), reference, atol=1e-10, rtol=0.0)
     torch.testing.assert_close(
-        tangents.right_jacobian_inverse_se3(xi), torch.linalg.inv(reference), atol=1e-9, rtol=0.0
+        tangents.right_jacobian_se3(xi), reference, atol=1e-10, rtol=0.0
+    )
+    torch.testing.assert_close(
+        tangents.right_jacobian_inverse_se3(xi),
+        torch.linalg.inv(reference),
+        atol=1e-9,
+        rtol=0.0,
     )
 
 
@@ -192,7 +212,9 @@ def test_right_jacobian_se3_float32(theta):
     inverse = tangents.right_jacobian_inverse_se3(xi.float())
     assert result.dtype == inverse.dtype == torch.float32
     torch.testing.assert_close(result.double(), reference, atol=2e-5, rtol=0.0)
-    torch.testing.assert_close(inverse.double(), torch.linalg.inv(reference), atol=2e-5, rtol=0.0)
+    torch.testing.assert_close(
+        inverse.double(), torch.linalg.inv(reference), atol=2e-5, rtol=0.0
+    )
 
 
 def test_right_jacobians_se3_keep_float32_digits_from_0_2_to_0_7_rad():
@@ -203,9 +225,14 @@ def test_right_jacobians_se3_keep_float32_digits_from_0_2_to_0_7_rad():
         xi = _xi_with_angle(theta)
         for fn, reference in (
             (tangents.right_jacobian_se3, _series_right_jacobian_se3),
-            (tangents.right_jacobian_inverse_se3, lambda x: torch.linalg.inv(_series_right_jacobian_se3(x))),
+            (
+                tangents.right_jacobian_inverse_se3,
+                lambda x: torch.linalg.inv(_series_right_jacobian_se3(x)),
+            ),
         ):
-            torch.testing.assert_close(fn(xi.float()).double(), reference(xi), atol=1e-6, rtol=0.0)
+            torch.testing.assert_close(
+                fn(xi.float()).double(), reference(xi), atol=1e-6, rtol=0.0
+            )
             derivative = torch.func.vmap(torch.func.jacrev(fn))(xi.float()).double()
             expected = torch.func.vmap(torch.func.jacrev(reference))(xi)
             torch.testing.assert_close(derivative, expected, atol=1e-6, rtol=0.0)
@@ -214,8 +241,15 @@ def test_right_jacobians_se3_keep_float32_digits_from_0_2_to_0_7_rad():
 @pytest.mark.parametrize("theta", [3.5, 5.0])
 def test_right_jacobian_inverse_so3_beyond_pi(theta):
     omega = _xi_with_angle(theta)[:, 3:]
-    product = tangents.right_jacobian_so3(omega) @ tangents.right_jacobian_inverse_so3(omega)
-    torch.testing.assert_close(product, torch.eye(3, dtype=torch.float64).expand_as(product), atol=1e-10, rtol=0.0)
+    product = tangents.right_jacobian_so3(omega) @ tangents.right_jacobian_inverse_so3(
+        omega
+    )
+    torch.testing.assert_close(
+        product,
+        torch.eye(3, dtype=torch.float64).expand_as(product),
+        atol=1e-10,
+        rtol=0.0,
+    )
 
 
 @pytest.mark.parametrize(

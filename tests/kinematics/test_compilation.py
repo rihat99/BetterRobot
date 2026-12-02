@@ -11,11 +11,21 @@ import torch
 from torch._dynamo.utils import counters
 
 from better_robot import JointFreeFlyer, load
-from better_robot.dynamics import center_of_mass, forward_dynamics, inverse_dynamics, mass_matrix
+from better_robot.dynamics import (
+    center_of_mass,
+    forward_dynamics,
+    inverse_dynamics,
+    mass_matrix,
+)
 from better_robot.exceptions import ArgumentError
 from better_robot.io import build_model
 from better_robot.io.builder import ModelBuilder
-from better_robot.kinematics import KinematicState, compiled, forward_kinematics, frame_jacobian
+from better_robot.kinematics import (
+    KinematicState,
+    compiled,
+    forward_kinematics,
+    frame_jacobian,
+)
 from better_robot.kinematics.compilation import _map_tensors
 from better_robot.model import JointRevolute
 from tests.support.robots import panda_urdf
@@ -33,7 +43,12 @@ def _free_flyer():
         origin=torch.tensor([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]),
     )
     builder.add_joint(
-        "elbow", kind=JointRevolute(axis=(0.0, 0.0, 1.0)), parent="base", child="arm", lower=-2.0, upper=2.0
+        "elbow",
+        kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
+        parent="base",
+        child="arm",
+        lower=-2.0,
+        upper=2.0,
     )
     return build_model(builder.finalize())
 
@@ -41,7 +56,9 @@ def _free_flyer():
 def _configurations(model, *batch: int) -> torch.Tensor:
     generator = torch.Generator().manual_seed(0)
     count = int(torch.Size(batch).numel())
-    return torch.stack([model.random_configuration(generator=generator) for _ in range(count)]).view(*batch, -1)
+    return torch.stack(
+        [model.random_configuration(generator=generator) for _ in range(count)]
+    ).view(*batch, -1)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -71,7 +88,9 @@ def test_a_cold_model_compiles_one_graph_equal_to_eager():
         torch.testing.assert_close(result, expected)
 
 
-def _panda_fixed_base(q: torch.Tensor, v: torch.Tensor, tau: torch.Tensor, model) -> dict[str, torch.Tensor]:
+def _panda_fixed_base(
+    q: torch.Tensor, v: torch.Tensor, tau: torch.Tensor, model
+) -> dict[str, torch.Tensor]:
     state = forward_kinematics(model, q)
     return {
         "frame_jacobian": frame_jacobian(model, state, frame=model.frame_names[-1]),
@@ -81,17 +100,23 @@ def _panda_fixed_base(q: torch.Tensor, v: torch.Tensor, tau: torch.Tensor, model
     }
 
 
-def _floating_base_dynamics(q: torch.Tensor, v: torch.Tensor, tau: torch.Tensor, model) -> dict[str, torch.Tensor]:
+def _floating_base_dynamics(
+    q: torch.Tensor, v: torch.Tensor, tau: torch.Tensor, model
+) -> dict[str, torch.Tensor]:
     state = forward_kinematics(model, q)
     return {
         "inverse_dynamics": inverse_dynamics(model, state, v=v, a=tau),
         "mass_matrix": mass_matrix(model, state),
         "forward_dynamics": forward_dynamics(model, state, v=v, tau=tau),
-        "frame_jacobian": frame_jacobian(model, state, frame=model.frame_names[-1], reference="local"),
+        "frame_jacobian": frame_jacobian(
+            model, state, frame=model.frame_names[-1], reference="local"
+        ),
     }
 
 
-def _batched_model(q: torch.Tensor, v: torch.Tensor, tau: torch.Tensor, model) -> dict[str, torch.Tensor]:
+def _batched_model(
+    q: torch.Tensor, v: torch.Tensor, tau: torch.Tensor, model
+) -> dict[str, torch.Tensor]:
     state = forward_kinematics(model, q)
     return {
         "joint_transforms": state.joint_transforms,
@@ -104,13 +129,23 @@ def _panda(case: str):
     if case == "panda float64":
         return load(panda_urdf(), dtype=torch.float64), _panda_fixed_base, (5,)
     if case == "floating base float32":
-        return load(panda_urdf(), dtype=torch.float32, root_joint=JointFreeFlyer()), _floating_base_dynamics, (2, 3)
+        return (
+            load(panda_urdf(), dtype=torch.float32, root_joint=JointFreeFlyer()),
+            _floating_base_dynamics,
+            (2, 3),
+        )
     model = load(panda_urdf(), dtype=torch.float64)
     scales = torch.linspace(0.5, 2.0, 4, dtype=torch.float64)[:, None, None]
-    return model.with_values(body_inertias=model.body_inertias * scales), _batched_model, (4,)
+    return (
+        model.with_values(body_inertias=model.body_inertias * scales),
+        _batched_model,
+        (4,),
+    )
 
 
-@pytest.mark.parametrize("case", ["panda float64", "floating base float32", "batched model float64"])
+@pytest.mark.parametrize(
+    "case", ["panda float64", "floating base float32", "batched model float64"]
+)
 def test_the_supported_calls_compile_equal_to_eager(case: str):
     """Every call the docs say `compiled` supports, compiled against eager: the frame Jacobian, the Jacobian table, the
     centre of mass, inverse and forward dynamics and the mass matrix, in float32 and float64, on a floating base and
@@ -118,12 +153,17 @@ def test_the_supported_calls_compile_equal_to_eager(case: str):
     model, function, batch = _panda(case)
     q = _configurations(model, *batch)
     generator = torch.Generator().manual_seed(1)
-    v, tau = (torch.randn(*batch, model.nv, generator=generator, dtype=model.dtype) for _ in range(2))
+    v, tau = (
+        torch.randn(*batch, model.nv, generator=generator, dtype=model.dtype)
+        for _ in range(2)
+    )
     step = compiled(lambda q, v, tau: function(q, v, tau, model))
     torch._dynamo.reset()
     counters.clear()
     with torch.no_grad():
-        results = [step(q, v, tau) for _ in range(3)]  # eager, then compiled, then the graph again
+        results = [
+            step(q, v, tau) for _ in range(3)
+        ]  # eager, then compiled, then the graph again
         expected = function(q, v, tau, model)
     assert counters["stats"]["unique_graphs"] == 1
     for result in results[1:]:
@@ -136,7 +176,10 @@ def test_the_supported_calls_compile_equal_to_eager(case: str):
             else:
                 tolerance = {}
             torch.testing.assert_close(
-                result[name], reference, **tolerance, msg=lambda text, name=name: f"{name}: {text}"
+                result[name],
+                reference,
+                **tolerance,
+                msg=lambda text, name=name: f"{name}: {text}",
             )
 
 
@@ -147,7 +190,11 @@ def test_a_warmed_call_raises_the_library_error_classes():
     with torch.no_grad():
         fk(_configurations(model, 4))
         fk(_configurations(model, 4))
-        for bad in (torch.zeros(4, model.nq + 1), _configurations(model, 4).double(), [0.0] * model.nq):
+        for bad in (
+            torch.zeros(4, model.nq + 1),
+            _configurations(model, 4).double(),
+            [0.0] * model.nq,
+        ):
             with pytest.raises(Exception) as eager:
                 forward_kinematics(model, bad)
             for _ in range(2):
@@ -162,7 +209,17 @@ def test_each_key_has_its_own_budget_of_graphs():
     sine = compiled(lambda x: x.sin())
     x = torch.linspace(0.0, 1.0, 3)
     with torch.no_grad():
-        for name in ("a", "bb", "ccc", "dddd", "eeeee", "ffffff", "ggggggg", "hhhhhhhh", "iiiiiiiii"):
+        for name in (
+            "a",
+            "bb",
+            "ccc",
+            "dddd",
+            "eeeee",
+            "ffffff",
+            "ggggggg",
+            "hhhhhhhh",
+            "iiiiiiiii",
+        ):
             for _ in range(2):
                 torch.testing.assert_close(by_name(x, name), x * len(name))
     for dtype in (torch.float32, torch.float64):
@@ -185,7 +242,15 @@ def test_robots_that_share_a_name_do_not_share_a_budget_of_graphs():
         for i in range(length):
             builder.add_body(f"b{i + 1}", mass=1.0)
             kind = JointRevolute(axis=(0.0, 0.0, 1.0))
-            builder.add_joint(f"j{i}", kind=kind, parent=f"b{i}", child=f"b{i + 1}", origin=origin, lower=-1, upper=1)
+            builder.add_joint(
+                f"j{i}",
+                kind=kind,
+                parent=f"b{i}",
+                child=f"b{i + 1}",
+                origin=origin,
+                lower=-1,
+                upper=1,
+            )
         return build_model(builder.finalize())
 
     fk = compiled(lambda model, q: forward_kinematics(model, q).joint_transforms)
@@ -194,14 +259,18 @@ def test_robots_that_share_a_name_do_not_share_a_budget_of_graphs():
             for batch in (4, 5, 1):
                 q = torch.full((batch, model.nq), 0.3)
                 for _ in range(2):
-                    torch.testing.assert_close(fk(model, q), forward_kinematics(model, q).joint_transforms)
+                    torch.testing.assert_close(
+                        fk(model, q), forward_kinematics(model, q).joint_transforms
+                    )
 
 
 def test_a_graph_that_fails_after_running_once_does_not_repeat_the_side_effects_of_fn():
     """An error of a graph that already ran for these shapes is raised as it is: the eager run that turns a tracing
     error into the library's class would apply ``out.add_`` a second time."""
 
-    def bump_and_read(x: torch.Tensor, index: torch.Tensor, out: torch.Tensor) -> torch.Tensor:
+    def bump_and_read(
+        x: torch.Tensor, index: torch.Tensor, out: torch.Tensor
+    ) -> torch.Tensor:
         out.add_(1.0)
         return x[index] * 2.0
 
@@ -210,7 +279,9 @@ def test_a_graph_that_fails_after_running_once_does_not_repeat_the_side_effects_
     for _ in range(3):  # the eager first call, the compiling call, a graph call
         read(x, torch.tensor([1]), out)
     out.zero_()
-    with pytest.raises(RuntimeError, match="out of bounds"):  # the graph's own error, not the eager IndexError
+    with pytest.raises(
+        RuntimeError, match="out of bounds"
+    ):  # the graph's own error, not the eager IndexError
         read(x, torch.tensor([7]), out)
     assert out.item() == 1.0
 
@@ -259,13 +330,20 @@ def test_the_result_traversal_reaches_every_tensor_and_keeps_the_model():
     model = _free_flyer()
     state = forward_kinematics(model, _configurations(model, 2))
     result = _Named(
-        states=(state, [_Pair(state=state, tau=torch.ones(2))]), extra={"pair": _Pair(state, torch.ones(3))}
+        states=(state, [_Pair(state=state, tau=torch.ones(2))]),
+        extra={"pair": _Pair(state, torch.ones(3))},
     )
     mapped = _map_tensors(lambda tensor: tensor + 1.0, result)
     nested = mapped.states[1][0]
-    for kept, original in ((mapped.states[0], state), (nested.state, state), (mapped.extra["pair"].state, state)):
+    for kept, original in (
+        (mapped.states[0], state),
+        (nested.state, state),
+        (mapped.extra["pair"].state, state),
+    ):
         assert kept.model is model
-        torch.testing.assert_close(kept.joint_transforms, original.joint_transforms + 1.0)
+        torch.testing.assert_close(
+            kept.joint_transforms, original.joint_transforms + 1.0
+        )
         torch.testing.assert_close(kept.q, original.q + 1.0)
     torch.testing.assert_close(nested.tau, torch.full((2,), 2.0))
     torch.testing.assert_close(mapped.extra["pair"].tau, torch.full((3,), 2.0))
@@ -291,16 +369,21 @@ def test_reduce_overhead_captures_forward_dynamics_and_keeps_each_result():
     generator = torch.Generator().manual_seed(0)
     v, tau = (torch.randn(64, model.nv, generator=generator).cuda() for _ in range(2))
     aba = compiled(
-        lambda q, v, tau: forward_dynamics(model, forward_kinematics(model, q), v=v, tau=tau), mode="reduce-overhead"
+        lambda q, v, tau: forward_dynamics(
+            model, forward_kinematics(model, q), v=v, tau=tau
+        ),
+        mode="reduce-overhead",
     )
     pair = compiled(
         lambda q, v: _Pair(
-            forward_kinematics(model, q), inverse_dynamics(model, forward_kinematics(model, q), v=v, a=v)
+            forward_kinematics(model, q),
+            inverse_dynamics(model, forward_kinematics(model, q), v=v, a=v),
         ),
         mode="reduce-overhead",
     )
     states = compiled(
-        lambda q: (forward_kinematics(model, q), forward_kinematics(model, 2.0 * q)), mode="reduce-overhead"
+        lambda q: (forward_kinematics(model, q), forward_kinematics(model, 2.0 * q)),
+        mode="reduce-overhead",
     )
     torch._dynamo.reset()
     counters.clear()
@@ -309,21 +392,38 @@ def test_reduce_overhead_captures_forward_dynamics_and_keeps_each_result():
         accelerations = [aba(q, v, scale * tau) for scale in scales]
         pairs = [pair(scale * q, v) for scale in scales]
         tuples = [states(scale * q) for scale in scales]
-        expected = [forward_dynamics(model, forward_kinematics(model, q), v=v, tau=scale * tau) for scale in scales]
-        expected_pairs = [inverse_dynamics(model, forward_kinematics(model, scale * q), v=v, a=v) for scale in scales]
+        expected = [
+            forward_dynamics(model, forward_kinematics(model, q), v=v, tau=scale * tau)
+            for scale in scales
+        ]
+        expected_pairs = [
+            inverse_dynamics(model, forward_kinematics(model, scale * q), v=v, a=v)
+            for scale in scales
+        ]
     assert counters["inductor"]["cudagraph_skips"] == 0
     for result, reference in zip(accelerations, expected, strict=True):
         # float32 ABA: compiled and eager differ by up to 1e-4 of the largest acceleration; an overwritten result by 1.
-        torch.testing.assert_close(result, reference, rtol=0.0, atol=1e-3 * float(reference.abs().max()))
+        torch.testing.assert_close(
+            result, reference, rtol=0.0, atol=1e-3 * float(reference.abs().max())
+        )
     for result, reference, scale in zip(pairs, expected_pairs, scales, strict=True):
         assert result.state.model is model
         reference_transforms = forward_kinematics(model, scale * q).joint_transforms
-        torch.testing.assert_close(result.state.joint_transforms, reference_transforms, rtol=0.0, atol=1e-5)
-        torch.testing.assert_close(result.tau, reference, rtol=0.0, atol=1e-4 * float(reference.abs().max()))
+        torch.testing.assert_close(
+            result.state.joint_transforms, reference_transforms, rtol=0.0, atol=1e-5
+        )
+        torch.testing.assert_close(
+            result.tau, reference, rtol=0.0, atol=1e-4 * float(reference.abs().max())
+        )
     for (first, second), scale in zip(tuples, scales, strict=True):
         assert first.model is model and second.model is model
         reference_transforms = forward_kinematics(model, scale * q).joint_transforms
-        torch.testing.assert_close(first.joint_transforms, reference_transforms, rtol=0.0, atol=1e-5)
         torch.testing.assert_close(
-            second.joint_transforms, forward_kinematics(model, 2.0 * scale * q).joint_transforms, rtol=0.0, atol=1e-5
+            first.joint_transforms, reference_transforms, rtol=0.0, atol=1e-5
+        )
+        torch.testing.assert_close(
+            second.joint_transforms,
+            forward_kinematics(model, 2.0 * scale * q).joint_transforms,
+            rtol=0.0,
+            atol=1e-5,
         )

@@ -19,7 +19,13 @@ from typing import Any, final, override
 
 import torch
 
-from ..exceptions import ArgumentError, DeviceMismatchError, DtypeMismatchError, ShapeError, UnknownNameError
+from ..exceptions import (
+    ArgumentError,
+    DeviceMismatchError,
+    DtypeMismatchError,
+    ShapeError,
+    UnknownNameError,
+)
 from .evaluation import CONSTRAINTS, Values, evaluate, residuals
 from .kernels import RobustKernel
 from .linear import ArrowNormal, BandedNormal, Normal
@@ -59,16 +65,24 @@ class Term:
     weight: float | torch.Tensor
     kernel: RobustKernel | None
     jacobian: Callable[..., dict[str, torch.Tensor]] | None
-    window: int | None = None  #: time-local term: row ``t`` reads knots ``t .. t + window - 1``.
-    lower: float | torch.Tensor | None = None  #: constraint terms: ``lower <= value``; ``None`` is no bound.
-    upper: float | torch.Tensor | None = None  #: constraint terms: ``value <= upper``; ``None`` is no bound.
+    window: int | None = (
+        None  #: time-local term: row ``t`` reads knots ``t .. t + window - 1``.
+    )
+    lower: float | torch.Tensor | None = (
+        None  #: constraint terms: ``lower <= value``; ``None`` is no bound.
+    )
+    upper: float | torch.Tensor | None = (
+        None  #: constraint terms: ``value <= upper``; ``None`` is no bound.
+    )
 
 
 def _require_row_weight(name: str, kind: str, weight: float | torch.Tensor) -> None:
     """Refuse a negative number as the weight of a term with rows: a residual's rows are scaled by its square root,
     and a constraint's row would turn around."""
     if kind != "scalar" and not isinstance(weight, torch.Tensor) and weight < 0:
-        raise ArgumentError(f"{kind} term {name!r}: weight must be at least 0 (0 switches the term off), got {weight}")
+        raise ArgumentError(
+            f"{kind} term {name!r}: weight must be at least 0 (0 switches the term off), got {weight}"
+        )
 
 
 @final
@@ -141,26 +155,38 @@ class Problem:
             raise ArgumentError("a Problem needs at least one variable")
         for name, value in variables.items():
             if value.ndim == 0:
-                raise ShapeError(f"variable {name!r} is 0-d; a variable is (B, *event) with a leading batch axis")
+                raise ShapeError(
+                    f"variable {name!r} is 0-d; a variable is (B, *event) with a leading batch axis"
+                )
             if value.dtype not in (torch.float32, torch.float64):
                 raise DtypeMismatchError(
                     f"variable {name!r} has dtype {value.dtype}, not float32 or float64; pass it as .float() or .double()"
                 )
         batch_sizes = {name: value.shape[0] for name, value in variables.items()}
         if len(set(batch_sizes.values())) != 1:
-            raise ShapeError(f"variables must share the leading batch size, got {batch_sizes}")
+            raise ShapeError(
+                f"variables must share the leading batch size, got {batch_sizes}"
+            )
         dtypes = {name: value.dtype for name, value in variables.items()}
         if len(set(dtypes.values())) != 1:
-            raise DtypeMismatchError(f"variables must share one dtype, got {dtypes}; pass them all in one dtype")
+            raise DtypeMismatchError(
+                f"variables must share one dtype, got {dtypes}; pass them all in one dtype"
+            )
         devices = {name: value.device for name, value in variables.items()}
         if len(set(devices.values())) != 1:
-            raise DeviceMismatchError(f"variables must share one device, got {devices}; move them to one device")
+            raise DeviceMismatchError(
+                f"variables must share one device, got {devices}; move them to one device"
+            )
         self._variables: dict[str, torch.Tensor] = dict(variables)
         self._data: dict[str, Any] = dict(data or {})
         clash = set(self._variables) & set(self._data)
         if clash:
-            raise ArgumentError(f"names used both as variable and data: {sorted(clash)}")
-        self._manifolds: dict[str, Manifold] = {name: Euclidean() for name in self._variables}
+            raise ArgumentError(
+                f"names used both as variable and data: {sorted(clash)}"
+            )
+        self._manifolds: dict[str, Manifold] = {
+            name: Euclidean() for name in self._variables
+        }
         self._manifolds.update(self._known_variables(manifolds))
         self._bounds = dict(self._known_variables(bounds))
         self._time = tuple(self._known_variables(dict.fromkeys(time)))
@@ -249,7 +275,11 @@ class Problem:
     # ── registration ────────────────────────────────────────────────────
 
     def cached(
-        self, fn: Callable[..., Any] | TermFn, *, name: str | None = None, reads: tuple[str, ...] | None = None
+        self,
+        fn: Callable[..., Any] | TermFn,
+        *,
+        name: str | None = None,
+        reads: tuple[str, ...] | None = None,
     ) -> str:
         """Register a value shared by terms, computed at most once per evaluation; returns its name.
 
@@ -269,7 +299,10 @@ class Problem:
         reads, keyword_defaults = self._resolve_reads(name, fn, reads)
         self._cached[name] = TermFn(fn=fn, reads=reads)
         if keyword_defaults:
-            self._keyword_defaults = {**self._keyword_defaults, f"cached value {name!r}": keyword_defaults}
+            self._keyword_defaults = {
+                **self._keyword_defaults,
+                f"cached value {name!r}": keyword_defaults,
+            }
         return name
 
     def residual(
@@ -372,8 +405,12 @@ class Problem:
         ``(B, ..., k)`` or ``(..., k)``, ``reads`` and ``jacobian`` are those of ``equality``.
         """
         if lower is None and upper is None:
-            raise ArgumentError(f"inequality term {name!r} needs a bound: give lower=, upper= or both")
-        self._add(name, fn, "inequality", weight, None, jacobian, reads, None, lower, upper)
+            raise ArgumentError(
+                f"inequality term {name!r} needs a bound: give lower=, upper= or both"
+            )
+        self._add(
+            name, fn, "inequality", weight, None, jacobian, reads, None, lower, upper
+        )
 
     def with_(
         self,
@@ -410,8 +447,12 @@ class Problem:
                 size = span.stop - span.start
                 knots = self._variables[name].shape[1] if name in self._time else 1
                 if mask.shape[-1] * knots != size and mask.shape[-1] != size:
-                    raise ShapeError(f"free mask of {name!r} has {mask.shape[-1]} entries, expected {size}")
-                problem._free[name] = mask.repeat(*([1] * (mask.ndim - 1)), size // mask.shape[-1])
+                    raise ShapeError(
+                        f"free mask of {name!r} has {mask.shape[-1]} entries, expected {size}"
+                    )
+                problem._free[name] = mask.repeat(
+                    *([1] * (mask.ndim - 1)), size // mask.shape[-1]
+                )
         return problem
 
     # ── evaluation ──────────────────────────────────────────────────────
@@ -436,7 +477,9 @@ class Problem:
         """Unweighted output of every active residual term by name, each ``(B, m)``."""
         return residuals(self, x)
 
-    def linearize(self, x: Values | None = None) -> tuple[Normal | BandedNormal | ArrowNormal, torch.Tensor]:
+    def linearize(
+        self, x: Values | None = None
+    ) -> tuple[Normal | BandedNormal | ArrowNormal, torch.Tensor]:
         """Gauss-Newton normal equations and the loss at ``x``. Returns ``(Normal, (B,))``.
 
         All terms without an analytic Jacobian are differentiated together in one traced
@@ -460,12 +503,17 @@ class Problem:
     def retract(self, x: Values, delta: torch.Tensor) -> dict[str, torch.Tensor]:
         """Step every variable along ``delta: (B, N)`` and clamp to bounds; each variable keeps ``(B, *event)``."""
         return self._clamp(
-            {name: self._manifolds[name].retract(value, delta[:, self._slices[name]]) for name, value in x.items()}
+            {
+                name: self._manifolds[name].retract(value, delta[:, self._slices[name]])
+                for name, value in x.items()
+            }
         )
 
     def project(self, x: Values) -> dict[str, torch.Tensor]:
         """Map ambient tensors back onto their manifolds and bounds; each variable keeps ``(B, *event)``."""
-        return self._clamp({name: self._manifolds[name].project(value) for name, value in x.items()})
+        return self._clamp(
+            {name: self._manifolds[name].project(value) for name, value in x.items()}
+        )
 
     def step_bounds(self, x: Values) -> tuple[torch.Tensor, torch.Tensor] | None:
         """Allowed tangent step ``(lower, upper)``, each ``(B, N)``, or ``None`` without bounds."""
@@ -475,8 +523,8 @@ class Problem:
         lower = first.new_full((first.shape[0], self._tangent_dim), -float("inf"))
         upper = first.new_full((first.shape[0], self._tangent_dim), float("inf"))
         for name, (low, high) in self._bounds.items():
-            lower[:, self._slices[name]], upper[:, self._slices[name]] = self._manifolds[name].tangent_bounds(
-                x[name], lower=low, upper=high
+            lower[:, self._slices[name]], upper[:, self._slices[name]] = (
+                self._manifolds[name].tangent_bounds(x[name], lower=low, upper=high)
             )
         return lower, upper
 
@@ -507,9 +555,13 @@ class Problem:
             fn = fn.fn
         # scalar and the constraint kinds take no such keyword, so a jacobian or window here came with the bundle
         if kind == "scalar" and (jacobian is not None or window is not None):
-            raise ArgumentError(f"scalar term {name!r}: a scalar term takes no jacobian or window")
+            raise ArgumentError(
+                f"scalar term {name!r}: a scalar term takes no jacobian or window"
+            )
         if kind in CONSTRAINTS and window is not None:
-            raise ArgumentError(f"{kind} term {name!r}: a constraint term takes no window")
+            raise ArgumentError(
+                f"{kind} term {name!r}: a constraint term takes no window"
+            )
         _require_row_weight(name, kind, weight)
         self._require_unsealed(name)
         if name in self._terms:
@@ -531,7 +583,10 @@ class Problem:
             require_twice_differentiable(self, term)
         self._terms[name] = term
         if keyword_defaults:
-            self._keyword_defaults = {**self._keyword_defaults, f"{kind} term {name!r}": keyword_defaults}
+            self._keyword_defaults = {
+                **self._keyword_defaults,
+                f"{kind} term {name!r}": keyword_defaults,
+            }
 
     def _copy(self) -> Problem:
         """A sealed problem sharing this one's tensors, with registries of its own."""
@@ -550,8 +605,14 @@ class Problem:
 
     def _require_new_name(self, name: str) -> None:
         if name in self._variables or name in self._data or name in self._cached:
-            raise ArgumentError(f"name {name!r} is already used by a variable, data tensor or cached value")
-        keeping = [owner for owner, defaults in self._keyword_defaults.items() if name in defaults]
+            raise ArgumentError(
+                f"name {name!r} is already used by a variable, data tensor or cached value"
+            )
+        keeping = [
+            owner
+            for owner, defaults in self._keyword_defaults.items()
+            if name in defaults
+        ]
         if keeping:
             raise ArgumentError(
                 f"name {name!r} would never be read by {', '.join(keeping)}: each keeps the default of its keyword-only "
@@ -569,16 +630,32 @@ class Problem:
             # A term is called with its reads by position, so a keyword-only parameter is no read: one without a
             # default could never be filled, and one with a default named like an entry would silently not read it.
             parameters = inspect.signature(fn).parameters.values()
-            keyword_only = [parameter for parameter in parameters if parameter.kind is inspect.Parameter.KEYWORD_ONLY]
-            unfilled = [parameter.name for parameter in keyword_only if parameter.default is inspect.Parameter.empty]
+            keyword_only = [
+                parameter
+                for parameter in parameters
+                if parameter.kind is inspect.Parameter.KEYWORD_ONLY
+            ]
+            unfilled = [
+                parameter.name
+                for parameter in keyword_only
+                if parameter.default is inspect.Parameter.empty
+            ]
             if unfilled:
                 raise ArgumentError(
                     f"{name!r} has the keyword-only parameters {unfilled}, and a term's reads are passed by position; "
                     "make them positional (a functools.partial binds keywords after the parameters the term reads)"
                 )
-            unwrapped = inspect.unwrap(fn)  # the callable whose signature inspect reported
-            bound = unwrapped.keywords if isinstance(unwrapped, functools.partial) else {}
-            keyword_defaults = tuple(parameter.name for parameter in keyword_only if parameter.name not in bound)
+            unwrapped = inspect.unwrap(
+                fn
+            )  # the callable whose signature inspect reported
+            bound = (
+                unwrapped.keywords if isinstance(unwrapped, functools.partial) else {}
+            )
+            keyword_defaults = tuple(
+                parameter.name
+                for parameter in keyword_only
+                if parameter.name not in bound
+            )
             shadowed = [default for default in keyword_defaults if default in known]
             if shadowed:
                 raise ArgumentError(
@@ -587,12 +664,18 @@ class Problem:
                     "positional to read them, or bind them with functools.partial to fix their value"
                 )
             reads = tuple(
-                parameter.name for parameter in parameters if parameter.kind is not inspect.Parameter.KEYWORD_ONLY
+                parameter.name
+                for parameter in parameters
+                if parameter.kind is not inspect.Parameter.KEYWORD_ONLY
             )
         for read in reads:
             if read not in known:
-                error = UnknownNameError("variable, data or cached value", read, valid=known)
-                error.add_note(f"{name!r} reads it; register cached values before the terms that read them")
+                error = UnknownNameError(
+                    "variable, data or cached value", read, valid=known
+                )
+                error.add_note(
+                    f"{name!r} reads it; register cached values before the terms that read them"
+                )
                 raise error
         return tuple(reads), keyword_defaults
 

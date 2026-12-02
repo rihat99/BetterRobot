@@ -23,7 +23,10 @@ from pathlib import Path
 
 _TEXT_SUFFIXES = (".md", ".py", ".toml", ".yml", ".yaml", ".json")
 _NOT_AFTER = r"(?<![\w./@:$-])"
-_CITED = re.compile(_NOT_AFTER + r"(\.?[\w-][\w.-]*(?:/[\w.-]+)*/[\w-][\w.-]*\.[A-Za-z]\w*)(?:::([\w.]*\w))?")
+_CITED = re.compile(
+    _NOT_AFTER
+    + r"(\.?[\w-][\w.-]*(?:/[\w.-]+)*/[\w-][\w.-]*\.[A-Za-z]\w*)(?:::([\w.]*\w))?"
+)
 _LINE_CITED = re.compile(_NOT_AFTER + r"[\w./-]*\.[A-Za-z]\w*:\d+")
 _REPOSITORIES = ("BetterHuman", "BetterRobot")
 _RATCHETS = "tests/contract/ratchets/"
@@ -34,7 +37,13 @@ def dead_citations(repo_root: Path) -> list[str]:
 
     Files under ``tests/contract/ratchets/`` are skipped.
     """
-    listing = subprocess.run(["git", "ls-files", "-z"], cwd=repo_root, capture_output=True, text=True, check=True)
+    listing = subprocess.run(
+        ["git", "ls-files", "-z"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
     tracked = set(filter(None, listing.stdout.split("\0")))
     dead: set[str] = set()
     for page in tracked:
@@ -49,7 +58,9 @@ def dead_citations(repo_root: Path) -> list[str]:
                 path = posixpath.normpath(posixpath.join(posixpath.dirname(page), path))
             elif page == "mkdocs.yml":
                 path = f"docs/{path}"
-            if path not in tracked or (symbol and not _defines(repo_root / path, symbol)):
+            if path not in tracked or (
+                symbol and not _defines(repo_root / path, symbol)
+            ):
                 dead.add(f"{page}: {match[0]}")
         dead.update(f"{page}: {match[0]}" for match in _LINE_CITED.finditer(text))
     return sorted(dead)
@@ -79,7 +90,9 @@ def _names(body: list[ast.stmt]) -> dict[str, list[ast.stmt]]:
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
             names[node.name] = node.body
         elif isinstance(node, ast.Assign):
-            names |= {target.id: [] for target in node.targets if isinstance(target, ast.Name)}
+            names |= {
+                target.id: [] for target in node.targets if isinstance(target, ast.Name)
+            }
         elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
             names[node.target.id] = []
         elif isinstance(node, ast.TypeAlias):
@@ -87,7 +100,12 @@ def _names(body: list[ast.stmt]) -> dict[str, list[ast.stmt]]:
         elif isinstance(node, ast.If):
             names |= _names(node.body) | _names(node.orelse)
         elif isinstance(node, ast.Try):
-            for block in (node.body, *(handler.body for handler in node.handlers), node.orelse, node.finalbody):
+            for block in (
+                node.body,
+                *(handler.body for handler in node.handlers),
+                node.orelse,
+                node.finalbody,
+            ):
                 names |= _names(block)
         elif isinstance(node, ast.With):
             names |= _names(node.body)

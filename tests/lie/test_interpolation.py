@@ -106,7 +106,11 @@ def test_slerp_batched(seed):
 def test_slerp_t_broadcast():
     """q1,q2 shared; t as time grid produces a trajectory."""
     q1 = so3.identity().expand(10, 4).clone()
-    q2 = so3.from_axis_angle(torch.tensor([0.0, 0.0, 1.0]), torch.tensor(math.pi / 2)).expand(10, 4).clone()
+    q2 = (
+        so3.from_axis_angle(torch.tensor([0.0, 0.0, 1.0]), torch.tensor(math.pi / 2))
+        .expand(10, 4)
+        .clone()
+    )
     ts = torch.linspace(0.0, 1.0, 10)
     out = so3.slerp(q1, q2, ts)
     assert out.shape == (10, 4)
@@ -135,7 +139,9 @@ def test_slerp_of_one_pair_at_many_fractions(count):
 def test_slerp_lines_t_up_with_the_last_batch_axis():
     """``t (3,)`` against quaternions ``(3, 3, 4)`` pairs with their last batch axis, as any two batch shapes
     broadcast; it paired with the first."""
-    angles = torch.tensor([0.3, 0.7, 1.2], dtype=torch.float64).unsqueeze(-1).expand(3, 3)  # rows differ
+    angles = (
+        torch.tensor([0.3, 0.7, 1.2], dtype=torch.float64).unsqueeze(-1).expand(3, 3)
+    )  # rows differ
     t = torch.tensor([0.0, 0.25, 1.0], dtype=torch.float64)
     result = so3.slerp(so3.identity(dtype=torch.float64), _z_rotation(angles), t)
     torch.testing.assert_close(result, _z_rotation(t * angles), atol=1e-14, rtol=0.0)
@@ -220,12 +226,17 @@ def test_sclerp_of_one_pair_at_many_fractions(count):
     advances ``t h``."""
     phi, h = 1.2, 0.5
     end = torch.cat(
-        [torch.tensor([0.0, 0.0, h], dtype=torch.float64), _z_rotation(torch.tensor(phi, dtype=torch.float64))]
+        [
+            torch.tensor([0.0, 0.0, h], dtype=torch.float64),
+            _z_rotation(torch.tensor(phi, dtype=torch.float64)),
+        ]
     )
     t = torch.linspace(0.0, 1.0, count, dtype=torch.float64)
     result = se3.sclerp(se3.identity(dtype=torch.float64), end, t)
     zero = torch.zeros_like(t)
-    expected = torch.cat([torch.stack([zero, zero, t * h], dim=-1), _z_rotation(t * phi)], dim=-1)
+    expected = torch.cat(
+        [torch.stack([zero, zero, t * h], dim=-1), _z_rotation(t * phi)], dim=-1
+    )
     torch.testing.assert_close(result, expected, atol=1e-14, rtol=0.0)
 
 

@@ -53,14 +53,20 @@ def _euclidean_difference(q0: torch.Tensor, q1: torch.Tensor) -> torch.Tensor:
     return q1 - q0
 
 
-def _so2_compose(cos_t: torch.Tensor, sin_t: torch.Tensor, angle: torch.Tensor) -> torch.Tensor:
+def _so2_compose(
+    cos_t: torch.Tensor, sin_t: torch.Tensor, angle: torch.Tensor
+) -> torch.Tensor:
     """``[cos, sin]`` of ``θ + angle`` from ``[cos θ, sin θ]``, renormalised so rounding never leaves the circle."""
     cos_d, sin_d = torch.cos(angle), torch.sin(angle)
-    pair = torch.stack((cos_t * cos_d - sin_t * sin_d, sin_t * cos_d + cos_t * sin_d), dim=-1)
+    pair = torch.stack(
+        (cos_t * cos_d - sin_t * sin_d, sin_t * cos_d + cos_t * sin_d), dim=-1
+    )
     return pair / pair.norm(dim=-1, keepdim=True)
 
 
-def _so2_angle(cos_0: torch.Tensor, sin_0: torch.Tensor, cos_1: torch.Tensor, sin_1: torch.Tensor) -> torch.Tensor:
+def _so2_angle(
+    cos_0: torch.Tensor, sin_0: torch.Tensor, cos_1: torch.Tensor, sin_1: torch.Tensor
+) -> torch.Tensor:
     """The wrapped angle from ``[cos θ0, sin θ0]`` to ``[cos θ1, sin θ1]``, in ``(-π, π]``."""
     return torch.atan2(cos_0 * sin_1 - sin_0 * cos_1, cos_0 * cos_1 + sin_0 * sin_1)
 
@@ -91,7 +97,11 @@ def _se2_coefficients(angle: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     safe = torch.where(small, torch.ones_like(angle), angle)
     half_sine = torch.sin(safe / 2.0)
     a = torch.where(small, 1.0 - angle * angle / 6.0, torch.sin(safe) / safe)
-    b = torch.where(small, angle / 2.0 - angle * angle * angle / 24.0, 2.0 * half_sine * half_sine / safe)
+    b = torch.where(
+        small,
+        angle / 2.0 - angle * angle * angle / 24.0,
+        2.0 * half_sine * half_sine / safe,
+    )
     return a, b
 
 
@@ -99,8 +109,14 @@ def _plane_integrate(q: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
     x, y, cos_t, sin_t = q.unbind(-1)
     vx, vy, angle = v.unbind(-1)
     a, b = _se2_coefficients(angle)
-    body_x, body_y = a * vx - b * vy, b * vx + a * vy  # the exponential's translation, in the joint frame
-    translation = torch.stack((x + cos_t * body_x - sin_t * body_y, y + sin_t * body_x + cos_t * body_y), dim=-1)
+    body_x, body_y = (
+        a * vx - b * vy,
+        b * vx + a * vy,
+    )  # the exponential's translation, in the joint frame
+    translation = torch.stack(
+        (x + cos_t * body_x - sin_t * body_y, y + sin_t * body_x + cos_t * body_y),
+        dim=-1,
+    )
     return torch.cat((translation, _so2_compose(cos_t, sin_t, angle)), dim=-1)
 
 
@@ -109,10 +125,16 @@ def _plane_difference(q0: torch.Tensor, q1: torch.Tensor) -> torch.Tensor:
     x1, y1, cos_1, sin_1 = q1.unbind(-1)
     angle = _so2_angle(cos_0, sin_0, cos_1, sin_1)
     dx, dy = x1 - x0, y1 - y0
-    body_x, body_y = cos_0 * dx + sin_0 * dy, cos_0 * dy - sin_0 * dx  # the displacement in the frame of q0
+    body_x, body_y = (
+        cos_0 * dx + sin_0 * dy,
+        cos_0 * dy - sin_0 * dx,
+    )  # the displacement in the frame of q0
     a, b = _se2_coefficients(angle)
     det = a * a + b * b
-    return torch.stack(((a * body_x + b * body_y) / det, (a * body_y - b * body_x) / det, angle), dim=-1)
+    return torch.stack(
+        ((a * body_x + b * body_y) / det, (a * body_y - b * body_x) / det, angle),
+        dim=-1,
+    )
 
 
 def _rigid_integrate(q: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
@@ -123,13 +145,47 @@ def _rigid_difference(q0: torch.Tensor, q1: torch.Tensor) -> torch.Tensor:
     return se3.log_raw(se3.compose_raw(se3.inverse_raw(q0), q1))
 
 
-FIXED = JointManifold(name="fixed", nq=0, nv=0, integrate=_euclidean_integrate, difference=_euclidean_difference)
-EUCLIDEAN = JointManifold(
-    name="euclidean", nq=1, nv=1, integrate=_euclidean_integrate, difference=_euclidean_difference
+FIXED = JointManifold(
+    name="fixed",
+    nq=0,
+    nv=0,
+    integrate=_euclidean_integrate,
+    difference=_euclidean_difference,
 )
-CIRCLE = JointManifold(name="circle", nq=2, nv=1, integrate=_circle_integrate, difference=_circle_difference)
-ROTATION = JointManifold(name="rotation", nq=4, nv=3, integrate=_rotation_integrate, difference=_rotation_difference)
-PLANE = JointManifold(name="plane", nq=4, nv=3, integrate=_plane_integrate, difference=_plane_difference)
-RIGID = JointManifold(name="rigid", nq=7, nv=6, integrate=_rigid_integrate, difference=_rigid_difference)
+EUCLIDEAN = JointManifold(
+    name="euclidean",
+    nq=1,
+    nv=1,
+    integrate=_euclidean_integrate,
+    difference=_euclidean_difference,
+)
+CIRCLE = JointManifold(
+    name="circle",
+    nq=2,
+    nv=1,
+    integrate=_circle_integrate,
+    difference=_circle_difference,
+)
+ROTATION = JointManifold(
+    name="rotation",
+    nq=4,
+    nv=3,
+    integrate=_rotation_integrate,
+    difference=_rotation_difference,
+)
+PLANE = JointManifold(
+    name="plane", nq=4, nv=3, integrate=_plane_integrate, difference=_plane_difference
+)
+RIGID = JointManifold(
+    name="rigid", nq=7, nv=6, integrate=_rigid_integrate, difference=_rigid_difference
+)
 
-__all__ = ["CIRCLE", "EUCLIDEAN", "FIXED", "PLANE", "RIGID", "ROTATION", "JointManifold"]
+__all__ = [
+    "CIRCLE",
+    "EUCLIDEAN",
+    "FIXED",
+    "PLANE",
+    "RIGID",
+    "ROTATION",
+    "JointManifold",
+]

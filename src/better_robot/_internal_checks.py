@@ -35,4 +35,6 @@ def check_unit_quaternions(poses: torch.Tensor, *, name: str) -> None:
     error = torch.where(torch.isfinite(poses).all(dim=-1), error, 0.0)
     if bool((error > tolerance).any()):
         largest = float(error.max())
-        raise AssertionError(f"{name}: a quaternion is {largest:.3g} from unit norm; a library bug")
+        raise AssertionError(
+            f"{name}: a quaternion is {largest:.3g} from unit norm; a library bug"
+        )

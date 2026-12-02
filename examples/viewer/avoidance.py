@@ -21,7 +21,15 @@ from better_robot import Viewer
 from better_robot.testing import FakeServer
 
 URDFS = {"panda": panda_description.URDF_PATH, "g1": g1_description.URDF_PATH}
-READY = [0.0, -math.pi / 4, 0.0, -3 * math.pi / 4, 0.0, math.pi / 2, math.pi / 4]  # the Panda's start
+READY = [
+    0.0,
+    -math.pi / 4,
+    0.0,
+    -3 * math.pi / 4,
+    0.0,
+    math.pi / 2,
+    math.pi / 4,
+]  # the Panda's start
 
 
 def arguments(robots: Collection[str] = ()) -> argparse.Namespace:
@@ -29,8 +37,16 @@ def arguments(robots: Collection[str] = ()) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     if robots:
         parser.add_argument("--robot", choices=robots, default="panda")
-    parser.add_argument("--check", action="store_true", help="run the scripted path on the stand-in server and exit")
-    parser.add_argument("--record", type=Path, help="record the scripted path to this .mp4, .webm or .png")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="run the scripted path on the stand-in server and exit",
+    )
+    parser.add_argument(
+        "--record",
+        type=Path,
+        help="record the scripted path to this .mp4, .webm or .png",
+    )
     return parser.parse_args()
 
 
@@ -43,7 +59,11 @@ def load(robot: str) -> tuple[br.Model, torch.Tensor, br.Geometry]:
     """The model of ``robot`` (the G1 on a free base), its start ``q0 (1, nq)`` (Panda ready, G1 standing on z = 0)
     and its geometry."""
     g1 = robot == "g1"
-    model = br.load(URDFS[robot], root_joint=br.JointFreeFlyer() if g1 else None, dtype=torch.float64)
+    model = br.load(
+        URDFS[robot],
+        root_joint=br.JointFreeFlyer() if g1 else None,
+        dtype=torch.float64,
+    )
     q0 = model.q_neutral.clone()[None]
     if g1:
         q0[0, 2] = 0.793
@@ -52,7 +72,9 @@ def load(robot: str) -> tuple[br.Model, torch.Tensor, br.Geometry]:
     return model, q0, br.io.load_geometry(URDFS[robot], model)
 
 
-def run(tick: Callable, form: str, x: dict, path: torch.Tensor) -> tuple[torch.Tensor, float]:
+def run(
+    tick: Callable, form: str, x: dict, path: torch.Tensor
+) -> tuple[torch.Tensor, float]:
     """``q (T, nq)`` after one ``tick(form, path[k][None], x, warm)`` per row of ``path`` from ``x``, and the median
     tick in seconds."""
     warm, q, seconds = None, [], []

@@ -67,26 +67,43 @@ def _problem(
     )
     state = problem.cached(kinematic_state(model), name="state")
     for frame in targets:
-        problem.residual(f"pose/{frame}", frame_pose(model, frame=frame, target=f"target/{frame}", state=state))
+        problem.residual(
+            f"pose/{frame}",
+            frame_pose(model, frame=frame, target=f"target/{frame}", state=state),
+        )
     if limit_weight:
         problem.residual("limits", joint_limits(model), weight=limit_weight)
     if rest_weight:
-        problem.residual("rest", rest(model, q_rest if q_rest is not None else model.q_neutral), weight=rest_weight)
+        problem.residual(
+            "rest",
+            rest(model, q_rest if q_rest is not None else model.q_neutral),
+            weight=rest_weight,
+        )
     return problem
 
 
-def random_start(model: Model, q0: torch.Tensor, *, generator: torch.Generator) -> torch.Tensor:
+def random_start(
+    model: Model, q0: torch.Tensor, *, generator: torch.Generator
+) -> torch.Tensor:
     """Copy ``(B, nq)`` of ``q0: (B, nq)`` with every ``EUCLIDEAN`` coordinate that has finite limits sampled uniformly.
 
     The draw happens on ``q0``'s device, so ``generator`` must live there.
     """
     if generator is None:
-        raise ArgumentError("random_start draws with a generator; pass one on q0's device")
+        raise ArgumentError(
+            "random_start draws with a generator; pass one on q0's device"
+        )
     if q0.ndim != 2 or q0.shape[-1] != model.nq:
         raise ShapeError(f"q0 must be (B, {model.nq}), got {tuple(q0.shape)}")
     index, _ = euclidean_columns(model)
     lower, upper = model.lower_position_limit[index], model.upper_position_limit[index]
-    sample = torch.rand(q0.shape[0], index.numel(), generator=generator, dtype=q0.dtype, device=q0.device)
+    sample = torch.rand(
+        q0.shape[0],
+        index.numel(),
+        generator=generator,
+        dtype=q0.dtype,
+        device=q0.device,
+    )
     sample = lower + (upper - lower) * sample
     out = q0.clone()
     out[:, index] = torch.where(torch.isfinite(sample), sample, q0[:, index])
@@ -122,11 +139,18 @@ def solve_ik(
     if seeds < 1:
         raise ArgumentError(f"seeds must be at least 1, got {seeds}")
     if seeds > 1 and generator is None:
-        raise ArgumentError("seeds after the first start at random configurations; pass a generator on q0's device")
+        raise ArgumentError(
+            "seeds after the first start at random configurations; pass a generator on q0's device"
+        )
     _check(model, targets, q0)
     batch = q0.shape[0]
     if seeds > 1:
-        for frame, pose in targets.items():  # the fold pairs each row of q0 with one pose of each target
+        for (
+            frame,
+            pose,
+        ) in (
+            targets.items()
+        ):  # the fold pairs each row of q0 with one pose of each target
             axes = torch.broadcast_shapes(pose.shape[:-1], (batch,))
             if axes.numel() != batch:
                 raise ShapeError(
@@ -135,13 +159,21 @@ def solve_ik(
                 )
         draws = random_start(model, q0.repeat(seeds - 1, 1), generator=generator)
         q0 = torch.cat([q0, draws])
-        targets = {frame: pose.reshape(-1, 7).expand(batch, 7).repeat(seeds, 1) for frame, pose in targets.items()}
+        targets = {
+            frame: pose.reshape(-1, 7).expand(batch, 7).repeat(seeds, 1)
+            for frame, pose in targets.items()
+        }
     # contiguous, as the seeds' fold makes them: a compiled step then sees one stride for every call of a shape
-    targets, q0 = {frame: pose.contiguous() for frame, pose in targets.items()}, q0.contiguous()
+    targets, q0 = (
+        {frame: pose.contiguous() for frame, pose in targets.items()},
+        q0.contiguous(),
+    )
     problem = _problem(model, targets, q0, 0.0, 0.0, None)
     solver = solver or LevenbergMarquardt()
     # the solver's own step goes as the hook too, so a torch.compile of the whole call does not recompile it on the count
-    result = run(problem, [Phase(solver, iterations, stop_every=0, step=step or solver.step)])
+    result = run(
+        problem, [Phase(solver, iterations, stop_every=0, step=step or solver.step)]
+    )
     if seeds == 1:
         return result
     # the flat index of each target's best start, seed-major: start s of target b is row s * B + b. argmin takes a NaN
@@ -155,7 +187,8 @@ def solve_ik(
         iterations=result.iterations,
         history={phase: losses[:, best] for phase, losses in result.history.items()},
         diagnostics={
-            phase: {key: value[:, best] for key, value in steps.items()} for phase, steps in result.diagnostics.items()
+            phase: {key: value[:, best] for key, value in steps.items()}
+            for phase, steps in result.diagnostics.items()
         },
     )
 

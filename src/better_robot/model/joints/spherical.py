@@ -29,13 +29,19 @@ class JointSpherical(JointModel):
     @override
     def motion_subspace(self, q: torch.Tensor) -> torch.Tensor:
         angular = torch.eye(3, dtype=q.dtype, device=q.device)
-        return torch.cat((torch.zeros_like(angular), angular)).expand(*q.shape[:-1], 6, 3)
+        return torch.cat((torch.zeros_like(angular), angular)).expand(
+            *q.shape[:-1], 6, 3
+        )
 
     @override
     def neutral(self) -> torch.Tensor:
         return torch.tensor([0.0, 0.0, 0.0, 1.0])
 
     @override
-    def random(self, generator: torch.Generator, *, lower: torch.Tensor, upper: torch.Tensor) -> torch.Tensor:
-        quaternion = torch.randn(4, generator=generator, dtype=lower.dtype, device=lower.device)
+    def random(
+        self, generator: torch.Generator, *, lower: torch.Tensor, upper: torch.Tensor
+    ) -> torch.Tensor:
+        quaternion = torch.randn(
+            4, generator=generator, dtype=lower.dtype, device=lower.device
+        )
         return quaternion / quaternion.norm().clamp(min=1e-8)

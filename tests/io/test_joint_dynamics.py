@@ -52,5 +52,9 @@ def test_mjcf_default_class_inheritance_and_ball_joint_per_dof(tmp_path: Path) -
     path = tmp_path / "b.xml"
     path.write_text(MJCF_DEFAULTS)
     model = load(path, dtype=torch.float64)
-    torch.testing.assert_close(model.damping, torch.full((4,), 0.3, dtype=torch.float64))
-    torch.testing.assert_close(model.armature, torch.full((4,), 0.05, dtype=torch.float64))
+    torch.testing.assert_close(
+        model.damping, torch.full((4,), 0.3, dtype=torch.float64)
+    )
+    torch.testing.assert_close(
+        model.armature, torch.full((4,), 0.05, dtype=torch.float64)
+    )

@@ -40,7 +40,16 @@ from .layers.frames import FramesLayer
 from .layers.mesh import MeshSpec, RigidMeshLayer, SpheresLayer
 from .layers.skinned import SkinnedMeshLayer
 from .sidebar import Sidebar
-from .skeleton import MEDIUM, MINIMAL, Skeleton, SkeletonRecipe, build_skeleton, unit_ball, unit_box, unit_cylinder
+from .skeleton import (
+    MEDIUM,
+    MINIMAL,
+    Skeleton,
+    SkeletonRecipe,
+    build_skeleton,
+    unit_ball,
+    unit_box,
+    unit_cylinder,
+)
 from .theme import LIGHT, RGB, Theme, linear_uint8, unit_numbers
 
 if TYPE_CHECKING:
@@ -53,7 +62,10 @@ Style = Literal["meshes", "minimal", "medium"]
 
 _STYLES = ("meshes", "minimal", "medium")
 _SKELETONS = _STYLES[1:]
-_TRIAD = (2.0, 0.05)  # length and thickness of a frame's axes, over the glyph radius of the joint it hangs on
+_TRIAD = (
+    2.0,
+    0.05,
+)  # length and thickness of a frame's axes, over the glyph radius of the joint it hangs on
 #: Over the meshes the triads grow by this factor: a link's mesh reaches about twice its joint's medium glyph radius
 #: (G1 median 2.1), which hid them; on the skeletons they keep their size, one radius out of the drum.
 _TRIAD_OVER_MESHES = 1.75
@@ -101,12 +113,20 @@ class _Blocks(Layer):
         self._nodes: dict[str, Any] = {}
         self._lines: Any = None
         self._step = 0
-        self._colors: dict[str, np.ndarray] = {}  # per node, the colours of its blocks without values
-        self._ends: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}  # per node, its glyphs (_shade)
+        self._colors: dict[
+            str, np.ndarray
+        ] = {}  # per node, the colours of its blocks without values
+        self._ends: dict[
+            str, tuple[np.ndarray, np.ndarray, np.ndarray]
+        ] = {}  # per node, its glyphs (_shade)
 
     @override
     def build(self, scene: Any, root: str) -> None:
-        meshes = {"cylinders": unit_cylinder(), "balls": unit_ball(), "boxes": unit_box()}
+        meshes = {
+            "cylinders": unit_cylinder(),
+            "balls": unit_ball(),
+            "boxes": unit_box(),
+        }
         colors = self._shade()
         for mesh, (world, scale) in self.skeleton.place(self.poses[0]).items():
             if len(world):  # viser's batched nodes do not take zero instances
@@ -123,7 +143,13 @@ class _Blocks(Layer):
             points = self.skeleton.lines(self.poses[0])
             color = linear_uint8(self.theme.shade(self.hue, "face"))
             self._lines = self._track(
-                scene.add_line_segments(f"{root}/limits", points, color, thickness=2.5, thickness_units="screen")
+                scene.add_line_segments(
+                    f"{root}/limits",
+                    points,
+                    color,
+                    thickness=2.5,
+                    thickness_units="screen",
+                )
             )
 
     @override
@@ -136,7 +162,10 @@ class _Blocks(Layer):
                 self._nodes[mesh].batched_wxyzs = world[:, [6, 3, 4, 5]]
                 if self.sized and mesh in self._ends:
                     self._nodes[mesh].batched_scales = self._grown(mesh, scale, values)
-                elif mesh == "cylinders" and (self.skeleton.blocks[mesh].anchors[:, 0] >= 0).any():  # sticks stretch
+                elif (
+                    mesh == "cylinders"
+                    and (self.skeleton.blocks[mesh].anchors[:, 0] >= 0).any()
+                ):  # sticks stretch
                     self._nodes[mesh].batched_scales = scale.astype(np.float32)
         if self._lines is not None:
             self._lines.points = self.skeleton.lines(self.poses[step])
@@ -149,11 +178,17 @@ class _Blocks(Layer):
         drum face darker, as the recipe's colour of a glyph is)."""
         self._colors, self._ends = self.skeleton.colors(self.hue, self.theme), {}
         ramp = np.array(self.theme.ramp, dtype=np.float32)  # (2, 3)
-        dark = np.array([self.theme.shade(end, "face") for end in self.theme.ramp], dtype=np.float32)
+        dark = np.array(
+            [self.theme.shade(end, "face") for end in self.theme.ramp], dtype=np.float32
+        )
         for mesh in self._colors:
             rows, joints, faces = self.skeleton.glyphs(mesh)
             if len(rows):
-                self._ends[mesh] = (rows, joints, np.where(faces[:, None, None], dark, ramp))  # (n, 2, 3)
+                self._ends[mesh] = (
+                    rows,
+                    joints,
+                    np.where(faces[:, None, None], dark, ramp),
+                )  # (n, 2, 3)
         return self._colors
 
     def _paint(self, values: np.ndarray) -> None:
@@ -162,13 +197,20 @@ class _Blocks(Layer):
         for mesh, (rows, _, ends) in self._ends.items():
             share, valued = self._shares(mesh, values)
             colors = self._colors[mesh].copy()
-            colors[rows[valued]] = ends[valued, 0] + share[valued] * (ends[valued, 1] - ends[valued, 0])
+            colors[rows[valued]] = ends[valued, 0] + share[valued] * (
+                ends[valued, 1] - ends[valued, 0]
+            )
             self._nodes[mesh].batched_colors = linear_uint8(colors)
 
-    def _grown(self, mesh: str, scale: np.ndarray, values: np.ndarray | None) -> np.ndarray:
+    def _grown(
+        self, mesh: str, scale: np.ndarray, values: np.ndarray | None
+    ) -> np.ndarray:
         """The scales ``(N, 3)`` of ``mesh`` at a step, each glyph from ``low`` times its size at the low end of the
         value range to ``high`` times it at the high end (``growth``), by the value ``_paint`` would colour it by."""
-        grown = np.array(np.broadcast_to(scale, (len(self.skeleton.blocks[mesh]), 3)), dtype=np.float32)
+        grown = np.array(
+            np.broadcast_to(scale, (len(self.skeleton.blocks[mesh]), 3)),
+            dtype=np.float32,
+        )
         if values is not None:
             rows = self._ends[mesh][0]
             share, valued = self._shares(mesh, values)
@@ -182,12 +224,18 @@ class _Blocks(Layer):
         low, high = self.value_range
         rows, joints, _ = self._ends[mesh]
         picked = np.where(joints, values, np.nan)  # (n, njoints)
-        picked = picked[np.arange(len(rows)), np.nan_to_num(np.abs(picked), nan=-1.0).argmax(axis=1)]
-        return np.clip((picked - low) / (high - low), 0.0, 1.0)[:, None], ~np.isnan(picked)
+        picked = picked[
+            np.arange(len(rows)), np.nan_to_num(np.abs(picked), nan=-1.0).argmax(axis=1)
+        ]
+        return np.clip((picked - low) / (high - low), 0.0, 1.0)[:, None], ~np.isnan(
+            picked
+        )
 
     @override
     def set_opacity(self, opacity: float) -> None:
-        self._fade(opacity, list(self._nodes.values()))  # the limit arcs are lines: they stay as they are
+        self._fade(
+            opacity, list(self._nodes.values())
+        )  # the limit arcs are lines: they stay as they are
 
     def recolor(self, hue: RGB, theme: Theme) -> None:
         """Draw the blocks in ``theme``'s shades of ``hue``, the glyphs with values in its ramp."""
@@ -253,17 +301,30 @@ class RobotVisual(Layer):
             raise ShapeError(f"hue must be an RGB triple, got {hue!r}")
         if hue is not None and not unit_numbers(hue):
             raise ArgumentError(f"hue must be three numbers in [0, 1], got {hue!r}")
-        self.model, self.geometry, self.spheres, self.skin = model, geometry, spheres, skin
+        self.model, self.geometry, self.spheres, self.skin = (
+            model,
+            geometry,
+            spheres,
+            skin,
+        )
         self.q, self._poses = self._solve(q)
         super().__init__(name or model.name, self._poses.shape[0], tags=tags)
         self._store_opacity(opacity)
         self._root_folder = None if root is None else Path(root)
         self._recipes = {"minimal": minimal, "medium": medium}
         self._skeletons: dict[str, Skeleton] = {}
-        self._fit: _Fit | None = None  # what bounds needs that no step changes, the first time it is asked
-        self._meshes: dict[str, Any] = {}  # mesh file name -> its trimesh, read once: a theme or style switch reuses it
-        visual = geometry is not None and any(not attached.collision for attached in geometry.shapes)
-        self.styles: tuple[Style, ...] = _STYLES if visual or skin is not None else _SKELETONS
+        self._fit: _Fit | None = (
+            None  # what bounds needs that no step changes, the first time it is asked
+        )
+        self._meshes: dict[
+            str, Any
+        ] = {}  # mesh file name -> its trimesh, read once: a theme or style switch reuses it
+        visual = geometry is not None and any(
+            not attached.collision for attached in geometry.shapes
+        )
+        self.styles: tuple[Style, ...] = (
+            _STYLES if visual or skin is not None else _SKELETONS
+        )
         self.style: Style = style or ("meshes" if "meshes" in self.styles else "medium")
         if self.style not in self.styles:
             raise ArgumentError(
@@ -271,38 +332,55 @@ class RobotVisual(Layer):
                 "needs a geometry with visual shapes or a skin"
             )
         self._has_collision = spheres is not None or (
-            geometry is not None and any(attached.collision for attached in geometry.shapes)
+            geometry is not None
+            and any(attached.collision for attached in geometry.shapes)
         )
         self._collision = False
-        self._frames: bool | tuple[int, ...] = False  # what is shown now: every moving joint, or frame ids
-        self._triads: bool | tuple[int, ...] = False  # the last set shown: what the frames part draws once built
+        self._frames: bool | tuple[int, ...] = (
+            False  # what is shown now: every moving joint, or frame ids
+        )
+        self._triads: bool | tuple[int, ...] = (
+            False  # the last set shown: what the frames part draws once built
+        )
         self._hue, self._index = hue, None
         self._theme: Theme = LIGHT  # until the viewer applies its own
         self._scene: Any = None
         self._path = ""
         self._step = 0
-        self._parts: dict[str, tuple[Any, list[Layer]]] = {}  # part -> (its frame node, its layers)
+        self._parts: dict[
+            str, tuple[Any, list[Layer]]
+        ] = {}  # part -> (its frame node, its layers)
         self.joint_values: np.ndarray | None = None
         self.value_range = (0.0, 1.0)
         self.values_as: Literal["color", "size"] = "color"
-        self.set_joint_values(joint_values, value_range=value_range, values_as=values_as)
+        self.set_joint_values(
+            joint_values, value_range=value_range, values_as=values_as
+        )
         self.set_collision(collision)
         self.set_frames(frames)
 
     # ------------------------------------------------------------------ the configurations
 
-    def _solve(self, q: torch.Tensor | np.ndarray | None) -> tuple[torch.Tensor, np.ndarray]:
+    def _solve(
+        self, q: torch.Tensor | np.ndarray | None
+    ) -> tuple[torch.Tensor, np.ndarray]:
         """``q`` as a detached copy ``(T, nq)`` and the joint poses ``(T, njoints, 7)`` of one forward-kinematics
         pass."""
         model = self.model
         q = (
             model.q_neutral
             if q is None
-            else torch.as_tensor(q, dtype=model.q_neutral.dtype, device=model.q_neutral.device)
+            else torch.as_tensor(
+                q, dtype=model.q_neutral.dtype, device=model.q_neutral.device
+            )
         )
         if q.ndim not in (1, 2) or q.shape[-1] != model.nq:
-            raise ShapeError(f"q must be (nq,) or (T, nq) with nq = {model.nq}, got {tuple(q.shape)}")
-        q = (q[None] if q.ndim == 1 else q).detach().clone()  # neither the caller's tensor nor its graph
+            raise ShapeError(
+                f"q must be (nq,) or (T, nq) with nq = {model.nq}, got {tuple(q.shape)}"
+            )
+        q = (
+            (q[None] if q.ndim == 1 else q).detach().clone()
+        )  # neither the caller's tensor nor its graph
         with torch.no_grad():
             poses = forward_kinematics(model, q).joint_poses
         return q, np.ascontiguousarray(poses.cpu().numpy(), dtype=np.float32)
@@ -311,7 +389,9 @@ class RobotVisual(Layer):
         """Show the configurations ``q``, ``(T, nq)`` with the ``T`` the visual was made with or ``(nq,)`` for every
         step: one forward-kinematics pass, then the shown parts are redrawn. A clip of another length is a new visual
         (``Viewer.replace``)."""
-        every = np.ndim(q) == 1  # one configuration for every step, as joint_values (njoints,) is
+        every = (
+            np.ndim(q) == 1
+        )  # one configuration for every step, as joint_values (njoints,) is
         q, poses = self._solve(q)
         if every:
             q = q.expand(self.nsteps, -1).clone()
@@ -358,19 +438,35 @@ class RobotVisual(Layer):
         """
         if value_range is not None:
             if np.shape(value_range) != (2,):
-                raise ShapeError(f"value_range must be two numbers (low, high), got {value_range!r}")
+                raise ShapeError(
+                    f"value_range must be two numbers (low, high), got {value_range!r}"
+                )
             low, high = value_range
-            real = isinstance(low, Real) and isinstance(high, Real)  # float() would read a string
+            real = isinstance(low, Real) and isinstance(
+                high, Real
+            )  # float() would read a string
             if not (real and np.isfinite(low) and np.isfinite(high) and low < high):
-                raise ArgumentError(f"value_range must be two finite numbers, low below high, got {value_range!r}")
+                raise ArgumentError(
+                    f"value_range must be two finite numbers, low below high, got {value_range!r}"
+                )
             value_range = (float(low), float(high))
         if values is not None:
-            values = np.asarray(values.detach().cpu() if isinstance(values, torch.Tensor) else values)
+            values = np.asarray(
+                values.detach().cpu() if isinstance(values, torch.Tensor) else values
+            )
             if values.dtype.kind not in "biuf":  # numpy would read "0.5" as a number
-                raise ArgumentError(f"joint_values must be numbers, got {values.dtype} values")
+                raise ArgumentError(
+                    f"joint_values must be numbers, got {values.dtype} values"
+                )
             values = values.astype(np.float32, copy=False)
-            row = values.shape == (self.model.njoints,)  # one row for every step: a read-only view, not T copies
-            values = np.broadcast_to(values, (self.nsteps, values.shape[0])) if row else np.ascontiguousarray(values)
+            row = values.shape == (
+                self.model.njoints,
+            )  # one row for every step: a read-only view, not T copies
+            values = (
+                np.broadcast_to(values, (self.nsteps, values.shape[0]))
+                if row
+                else np.ascontiguousarray(values)
+            )
             if values.shape != (self.nsteps, self.model.njoints):
                 raise ShapeError(
                     f"joint_values must be (njoints,) = ({self.model.njoints},) for every step or (T, njoints) = "
@@ -396,7 +492,9 @@ class RobotVisual(Layer):
     def _show_values_as(self, values_as: Literal["color", "size"]) -> None:
         """Show the joint values as ``values_as``: a change drops the skeleton styles, built again when shown."""
         if values_as not in ("color", "size"):
-            raise ArgumentError(f"values_as must be 'color' or 'size', got {values_as!r}")
+            raise ArgumentError(
+                f"values_as must be 'color' or 'size', got {values_as!r}"
+            )
         if values_as != self.values_as:
             self.values_as = values_as
             for part in _SKELETONS:
@@ -409,7 +507,11 @@ class RobotVisual(Layer):
     # ------------------------------------------------------------------ the parts
 
     def _shown(self) -> tuple[str, ...]:
-        return (self.style, *(("collision",) if self._collision else ()), *(("frames",) if self._frames else ()))
+        return (
+            self.style,
+            *(("collision",) if self._collision else ()),
+            *(("frames",) if self._frames else ()),
+        )
 
     def _blocks(self, part: str) -> _Blocks:
         """The layer of the built skeleton style ``part``."""
@@ -470,26 +572,47 @@ class RobotVisual(Layer):
                     bone_poses=self._poses, color=self._theme.shade(self.hue, "body"), opacity=self.opacity,
                 )
             ]  # fmt: skip
-        if part == "frames":  # a triad reaches one glyph radius out of its joint's drum: a finger's is a finger's size
+        if (
+            part == "frames"
+        ):  # a triad reaches one glyph radius out of its joint's drum: a finger's is a finger's size
             joints = self._triad_joints()
             poses = np.zeros((self.nsteps, len(joints), 7), np.float32)
-            scales = self._skeleton("medium").radii[joints] * (_TRIAD_OVER_MESHES if self.style == "meshes" else 1.0)
-            layer = FramesLayer(part, poses, axes_length=_TRIAD[0], axes_radius=_TRIAD[1], scales=scales)
+            scales = self._skeleton("medium").radii[joints] * (
+                _TRIAD_OVER_MESHES if self.style == "meshes" else 1.0
+            )
+            layer = FramesLayer(
+                part, poses, axes_length=_TRIAD[0], axes_radius=_TRIAD[1], scales=scales
+            )
             return [self._derive(part, layer)]
         if part == "collision" and self.spheres is not None:
             radii = self.spheres.radii.detach().cpu().numpy()
             centers = np.zeros((self.nsteps, len(radii), 3), np.float32)
             theme = self._theme
-            layer = SpheresLayer(part, centers, radii=radii, colors=theme.collision, opacity=theme.collision_opacity)
+            layer = SpheresLayer(
+                part,
+                centers,
+                radii=radii,
+                colors=theme.collision,
+                opacity=theme.collision_opacity,
+            )
             return [self._derive(part, layer)]
         shapes = self.geometry.shapes if self.geometry is not None else ()
         collision = part == "collision"
-        color = self._theme.collision if collision else self._theme.shade(self.hue, "body")
+        color = (
+            self._theme.collision if collision else self._theme.shade(self.hue, "body")
+        )
         # viser has no depth offset: glass on a surface it shares with the meshes (the same file, or a hull that
         # meets it) would show stripes of each in turn, so it stands a little off along its normals
         margin = _GLASS * self._skeleton("medium").scale if collision else 0.0
         specs = [
-            _shape_spec(attached.body, attached.shape, self._mesh, color, own_colors=not collision, margin=margin)
+            _shape_spec(
+                attached.body,
+                attached.shape,
+                self._mesh,
+                color,
+                own_colors=not collision,
+                margin=margin,
+            )
             for attached in shapes
             if attached.collision == collision
         ]
@@ -503,7 +626,11 @@ class RobotVisual(Layer):
         return [self.model.frame_parent_joint_ids[f] for f in self._triads or ()]
 
     def _moving(self) -> list[int]:
-        return [j for j in range(1, self.model.njoints) if not isinstance(self.model.joints[j], JointFixed)]
+        return [
+            j
+            for j in range(1, self.model.njoints)
+            if not isinstance(self.model.joints[j], JointFixed)
+        ]
 
     def _derive(self, part: str, layer: Any) -> Any:
         """Fill the arrays of the ``frames`` or sphere ``collision`` layer from the joint poses."""
@@ -514,7 +641,9 @@ class RobotVisual(Layer):
             else:
                 ids = list(self._triads or ())
                 parents = self._triad_joints()
-                layer.poses[...] = se3.compose(poses[:, parents], model.frame_placements[ids].to(poses)).numpy()
+                layer.poses[...] = se3.compose(
+                    poses[:, parents], model.frame_placements[ids].to(poses)
+                ).numpy()
         elif self.spheres is not None:
             layer.centers[...] = _centers(model, self.spheres, poses)
         return layer
@@ -535,7 +664,9 @@ class RobotVisual(Layer):
         with self._lock():
             for part in self._shown() if self._visible else ():
                 if part not in self._parts:
-                    frame = self._scene.add_frame(f"{self._path}/{part}", show_axes=False)
+                    frame = self._scene.add_frame(
+                        f"{self._path}/{part}", show_axes=False
+                    )
                     layers = self._make(part)
                     for layer in layers:
                         layer.build(self._scene, f"{self._path}/{part}")
@@ -552,8 +683,12 @@ class RobotVisual(Layer):
     def set_style(self, style: Style) -> None:
         """Show the robot as ``style``; the first use of a style builds its nodes, later ones only show them."""
         if style not in self.styles:
-            raise ArgumentError(f"style must be one of {list(self.styles)} for robot {self.name!r}, got {style!r}")
-        with self._lock():  # the triads over the meshes are larger: another size is another node
+            raise ArgumentError(
+                f"style must be one of {list(self.styles)} for robot {self.name!r}, got {style!r}"
+            )
+        with (
+            self._lock()
+        ):  # the triads over the meshes are larger: another size is another node
             if (style == "meshes") != (self.style == "meshes"):
                 self._drop("frames")
             self.style = style
@@ -565,7 +700,9 @@ class RobotVisual(Layer):
         if not isinstance(visible, bool):
             raise ArgumentError(f"collision must be True or False, got {visible!r}")
         if visible and not self._has_collision:
-            raise ArgumentError(f"robot {self.name!r} has no spheres and no collision shapes to overlay")
+            raise ArgumentError(
+                f"robot {self.name!r} has no spheres and no collision shapes to overlay"
+            )
         self._collision = visible
         self._apply()
         self._show("Collision", visible)
@@ -573,10 +710,20 @@ class RobotVisual(Layer):
     def set_frames(self, frames: bool | Sequence[int | str]) -> None:  # noqa: FBT001 - the switch is the main operand
         """Draw a triad per moving joint (``True``), per frame of ``frames`` (ids or names), or none (``False``)."""
         if isinstance(frames, str):  # a string is a sequence of one-letter names
-            raise ArgumentError(f"frames must be True, False or a sequence of frame ids or names, got {frames!r}")
-        chosen = frames if isinstance(frames, bool) else tuple(self.model.frame_id(frame) for frame in frames)
-        with self._lock():  # the playback thread must not push a step to the node being dropped
-            if chosen and chosen != self._triads:  # another set of frames is another node
+            raise ArgumentError(
+                f"frames must be True, False or a sequence of frame ids or names, got {frames!r}"
+            )
+        chosen = (
+            frames
+            if isinstance(frames, bool)
+            else tuple(self.model.frame_id(frame) for frame in frames)
+        )
+        with (
+            self._lock()
+        ):  # the playback thread must not push a step to the node being dropped
+            if (
+                chosen and chosen != self._triads
+            ):  # another set of frames is another node
                 self._drop("frames")
                 self._triads = chosen
             self._frames = chosen
@@ -624,15 +771,26 @@ class RobotVisual(Layer):
 
     @override
     def build_gui(self, sidebar: Sidebar) -> None:
-        def style(value: str) -> None:  # the dropdown is shared: another robot may have a style this one lacks
+        def style(
+            value: str,
+        ) -> (
+            None
+        ):  # the dropdown is shared: another robot may have a style this one lacks
             if value in self.styles:
                 self.set_style(value)  # type: ignore[arg-type]
 
         # A robot that joins controls another robot made keeps its own state and moves them to it, as code does.
-        sidebar.dropdown("Robot", "Style", options=self.styles, value=self.style, on_change=style)
+        sidebar.dropdown(
+            "Robot", "Style", options=self.styles, value=self.style, on_change=style
+        )
         sidebar.set_value("Robot", "Style", value=self.style)
         if self._has_collision:
-            sidebar.checkbox("Robot", "Collision", value=self._collision, on_change=self.set_collision)
+            sidebar.checkbox(
+                "Robot",
+                "Collision",
+                value=self._collision,
+                on_change=self.set_collision,
+            )
             sidebar.set_value("Robot", "Collision", value=self._collision)
         sidebar.checkbox(
             "Robot",
@@ -644,12 +802,21 @@ class RobotVisual(Layer):
 
     @override
     def apply_theme(self, theme: Theme) -> None:
-        if self._index is None:  # the first hue no other robot has: a robot that replaces one takes its hue back
+        if (
+            self._index is None
+        ):  # the first hue no other robot has: a robot that replaces one takes its hue back
             others = self.viewer.layers if self.viewer is not None else ()
-            taken = {layer.hue for layer in others if isinstance(layer, RobotVisual) and layer is not self}
+            taken = {
+                layer.hue
+                for layer in others
+                if isinstance(layer, RobotVisual) and layer is not self
+            }
             free = [k for k in range(len(theme.hues)) if theme.hue(k) not in taken]
             self._index = free[0] if free else len(taken)
-        body, overlay = self._theme.shade(self.hue, "body"), (self._theme.collision, self._theme.collision_opacity)
+        body, overlay = (
+            self._theme.shade(self.hue, "body"),
+            (self._theme.collision, self._theme.collision_opacity),
+        )
         self._theme = theme
         for part in _SKELETONS:
             if part in self._parts:
@@ -673,31 +840,47 @@ class RobotVisual(Layer):
         """
         model, poses = self.model, torch.from_numpy(self._poses[step])
         fit = self._fit = self._fit or self._fitted()
-        joints = self._poses[step, min(1, model.njoints - 1) :, :3]  # not the universe, unless it is all there is
+        joints = self._poses[
+            step, min(1, model.njoints - 1) :, :3
+        ]  # not the universe, unless it is all there is
         lows, highs = [joints], [joints]
         if self.spheres is not None:
             centers = _centers(model, self.spheres, poses)
             lows.append(centers - fit.radii)
             highs.append(centers + fit.radii)
         if fit.bodies:
-            world = se3.compose(poses[fit.bodies], fit.placements.to(poses.dtype)).numpy()
+            world = se3.compose(
+                poses[fit.bodies], fit.placements.to(poses.dtype)
+            ).numpy()
             axes = _axes(world)
-            axis, sizes = axes[:, 2], fit.sizes.astype(world.dtype)  # each shape's own z
+            axis, sizes = (
+                axes[:, 2],
+                fit.sizes.astype(world.dtype),
+            )  # each shape's own z
             reach = np.einsum("nk,nkc->nc", sizes[:, :3], axes) + sizes[:, 3:4] * axis
-            reach += sizes[:, 4:5] * np.sqrt(np.clip(1.0 - axis**2, 0.0, None)) + sizes[:, 5:]
+            reach += (
+                sizes[:, 4:5] * np.sqrt(np.clip(1.0 - axis**2, 0.0, None))
+                + sizes[:, 5:]
+            )
             lows.append(world[:, :3] - reach)
             highs.append(world[:, :3] + reach)
         if len(fit.points):
-            points = se3.act(poses[fit.point_bodies], fit.points.to(poses.dtype)).numpy()
+            points = se3.act(
+                poses[fit.point_bodies], fit.points.to(poses.dtype)
+            ).numpy()
             lows.append(points)
             highs.append(points)
         for mesh, (world, scale) in fit.skeleton.place(self._poses[step]).items():
             keep = fit.keep[mesh]
-            reach = np.einsum("nk,nkc->nc", (scale * _HALF_EXTENT[mesh])[keep], _axes(world[keep]))  # its world box
+            reach = np.einsum(
+                "nk,nkc->nc", (scale * _HALF_EXTENT[mesh])[keep], _axes(world[keep])
+            )  # its world box
             lows.append(world[keep, :3] - reach)
             highs.append(world[keep, :3] + reach)
         if fit.skin is not None:
-            low, high = cast("Bounds", fit.skin.bounds(step))  # a skin's layer always has its boxes per bone
+            low, high = cast(
+                "Bounds", fit.skin.bounds(step)
+            )  # a skin's layer always has its boxes per bone
             lows.append(low)
             highs.append(high)
         return np.concatenate(lows), np.concatenate(highs)
@@ -709,24 +892,51 @@ class RobotVisual(Layer):
         model = self.model
         anchor = list(range(model.njoints))  # the joint each body is welded to
         for j in range(1, model.njoints):
-            anchor[j] = anchor[model.parent_joint_ids[j]] if isinstance(model.joints[j], JointFixed) else j
+            anchor[j] = (
+                anchor[model.parent_joint_ids[j]]
+                if isinstance(model.joints[j], JointFixed)
+                else j
+            )
         covered, radii = set(), np.zeros((0, 1))
         if self.spheres is not None:
             radii = self.spheres.radii.detach().cpu().numpy()[:, None]
-            covered |= {anchor[model.frame_parent_joint_ids[f]] for f in self.spheres.frame_ids.tolist()}
-        shapes = [shape for shape in self.geometry.shapes if shape.collision] if self.geometry is not None else []
-        points, point_bodies = [], []  # a mesh's vertices that reach furthest along _AROUND, in its body's frame
+            covered |= {
+                anchor[model.frame_parent_joint_ids[f]]
+                for f in self.spheres.frame_ids.tolist()
+            }
+        shapes = (
+            [shape for shape in self.geometry.shapes if shape.collision]
+            if self.geometry is not None
+            else []
+        )
+        points, point_bodies = (
+            [],
+            [],
+        )  # a mesh's vertices that reach furthest along _AROUND, in its body's frame
         for body, mesh in ((attached.body, attached.shape) for attached in shapes):
-            if isinstance(mesh, Mesh) and (found := self._vertices(body, mesh)) is not None:  # unread: it warned
+            if (
+                isinstance(mesh, Mesh)
+                and (found := self._vertices(body, mesh)) is not None
+            ):  # unread: it warned
                 found = found * mesh.scale
-                found = torch.from_numpy(found[np.unique((found @ _AROUND.T).argmax(axis=0))])
-                points.append(se3.act(torch.tensor(mesh.placement, dtype=found.dtype), found))
+                found = torch.from_numpy(
+                    found[np.unique((found @ _AROUND.T).argmax(axis=0))]
+                )
+                points.append(
+                    se3.act(torch.tensor(mesh.placement, dtype=found.dtype), found)
+                )
                 point_bodies += [body] * len(found)
-        shapes = [attached for attached in shapes if not isinstance(attached.shape, Mesh)]
-        covered |= {anchor[attached.body] for attached in shapes} | {anchor[body] for body in point_bodies}
+        shapes = [
+            attached for attached in shapes if not isinstance(attached.shape, Mesh)
+        ]
+        covered |= {anchor[attached.body] for attached in shapes} | {
+            anchor[body] for body in point_bodies
+        }
         skeleton = self._skeleton("medium")
         skin = None
-        if self.skin is not None:  # never built: its boxes per bone follow the joint poses that update writes
+        if (
+            self.skin is not None
+        ):  # never built: its boxes per bone follow the joint poses that update writes
             skin = SkinnedMeshLayer(
                 "skin", self.skin.vertices, faces=self.skin.faces, weights=self.skin.weights,
                 bind_poses=self._solve(self.skin.bind)[1][0], bone_poses=self._poses,
@@ -734,13 +944,21 @@ class RobotVisual(Layer):
         return _Fit(
             radii=radii,
             bodies=[attached.body for attached in shapes],
-            placements=torch.tensor([attached.shape.placement for attached in shapes], dtype=torch.float64),
-            sizes=np.array([_sizes(attached.shape) for attached in shapes], dtype=np.float64).reshape(-1, 6),
-            points=torch.cat(points) if points else torch.zeros(0, 3, dtype=torch.float64),
+            placements=torch.tensor(
+                [attached.shape.placement for attached in shapes], dtype=torch.float64
+            ),
+            sizes=np.array(
+                [_sizes(attached.shape) for attached in shapes], dtype=np.float64
+            ).reshape(-1, 6),
+            points=torch.cat(points)
+            if points
+            else torch.zeros(0, 3, dtype=torch.float64),
             point_bodies=point_bodies,
             skeleton=skeleton,
             keep={
-                mesh: np.array([anchor[body] not in covered for body in blocks.body], dtype=bool)
+                mesh: np.array(
+                    [anchor[body] not in covered for body in blocks.body], dtype=bool
+                )
                 for mesh, blocks in skeleton.blocks.items()
             },
             skin=skin,
@@ -765,7 +983,9 @@ class RobotVisual(Layer):
 # ------------------------------------------------------------------------------------------------ mesh files
 
 
-def load_meshes(geometry: Geometry, *, root: str | Path | None = None, collision: bool = False) -> list[MeshSpec]:
+def load_meshes(
+    geometry: Geometry, *, root: str | Path | None = None, collision: bool = False
+) -> list[MeshSpec]:
     """The display shapes of ``geometry``, or its collision shapes with ``collision=True``, as arrays: one
     ``MeshSpec`` per shape, in description order, for code that needs a robot's surface without a viewer.
 
@@ -778,7 +998,9 @@ def load_meshes(geometry: Geometry, *, root: str | Path | None = None, collision
     ``collision`` that is not a bool, ``ArgumentError``. ``RigidMeshLayer(name, specs, body_poses=)`` draws the result.
     """
     if not isinstance(geometry, Geometry):
-        raise ArgumentError(f"load_meshes takes a Geometry (io.load_geometry), got {type(geometry).__name__}")
+        raise ArgumentError(
+            f"load_meshes takes a Geometry (io.load_geometry), got {type(geometry).__name__}"
+        )
     if not isinstance(collision, bool):
         raise ArgumentError(f"collision must be True or False, got {collision!r}")
     folder = None if root is None else Path(root)
@@ -790,7 +1012,9 @@ def load_meshes(geometry: Geometry, *, root: str | Path | None = None, collision
         return read[mesh.uri]
 
     return [
-        _shape_spec(attached.body, attached.shape, load, MeshSpec.color, own_colors=True)
+        _shape_spec(
+            attached.body, attached.shape, load, MeshSpec.color, own_colors=True
+        )
         for attached in geometry.shapes
         if attached.collision == collision
     ]
@@ -818,8 +1042,19 @@ def _mesh_file(body: int, uri: str, root: Path | None) -> Path:
     path = Path(uri.removeprefix("package://"))
     if path.is_absolute():
         return path
-    relative = [path, *([Path(*path.parts[1:])] if uri.startswith("package://") and len(path.parts) > 1 else [])]
-    start = Path.cwd() if root is None else (root if root.is_dir() else root.parent).resolve()
+    relative = [
+        path,
+        *(
+            [Path(*path.parts[1:])]
+            if uri.startswith("package://") and len(path.parts) > 1
+            else []
+        ),
+    ]
+    start = (
+        Path.cwd()
+        if root is None
+        else (root if root.is_dir() else root.parent).resolve()
+    )
     folders = [start, *start.parents]
     for folder in folders:
         for candidate in relative:
@@ -840,14 +1075,21 @@ def _centers(model: Model, spheres: RobotSpheres, poses: torch.Tensor) -> np.nda
 
 def _axes(world: np.ndarray) -> np.ndarray:
     """``(N, 3, 3)``: row ``k`` holds the absolute world components of axis ``k`` of each pose of ``world (N, 7)``."""
-    rotations, eye = torch.from_numpy(world[:, None, 3:]), torch.from_numpy(np.eye(3, dtype=world.dtype))
+    rotations, eye = (
+        torch.from_numpy(world[:, None, 3:]),
+        torch.from_numpy(np.eye(3, dtype=world.dtype)),
+    )
     return np.abs(so3.act(rotations, eye).numpy())
 
 
 #: Per unit mesh, its half extent along x, y and z over its scale, read off the mesh.
 _HALF_EXTENT = {
     mesh: np.abs(unit()[0]).max(axis=0)
-    for mesh, unit in (("cylinders", unit_cylinder), ("balls", unit_ball), ("boxes", unit_box))
+    for mesh, unit in (
+        ("cylinders", unit_cylinder),
+        ("balls", unit_ball),
+        ("boxes", unit_box),
+    )
 }
 
 
@@ -860,11 +1102,17 @@ class _Fit:
     bodies: list[int]  # per collision shape that is not a mesh, the body it is on
     placements: torch.Tensor  # (P, 7): its placement on that body
     sizes: np.ndarray  # (P, 6): what its world box needs (``_sizes``)
-    points: torch.Tensor  # (K, 3): the extreme vertices of the collision meshes, each in its body's frame
+    points: (
+        torch.Tensor
+    )  # (K, 3): the extreme vertices of the collision meshes, each in its body's frame
     point_bodies: list[int]  # (K,): the body each is on
     skeleton: Skeleton  # the medium skeleton
-    keep: dict[str, np.ndarray]  # per unit mesh, (N,): whether a block is on a body that no sphere or shape covers
-    skin: SkinnedMeshLayer | None  # the skin's layer, never built, for its boxes per bone
+    keep: dict[
+        str, np.ndarray
+    ]  # per unit mesh, (N,): whether a block is on a body that no sphere or shape covers
+    skin: (
+        SkinnedMeshLayer | None
+    )  # the skin's layer, never built, for its boxes per bone
 
 
 def _sizes(shape: Any) -> list[float]:
@@ -876,11 +1124,24 @@ def _sizes(shape: Any) -> list[float]:
         return [0.0, 0.0, 0.0, 0.0, 0.0, shape.radius]
     if isinstance(shape, Cylinder):
         return [0.0, 0.0, 0.0, shape.length / 2.0, shape.radius, 0.0]
-    return [0.0, 0.0, 0.0, shape.length / 2.0, 0.0, shape.radius]  # a capsule: a ball swept along a segment
+    return [
+        0.0,
+        0.0,
+        0.0,
+        shape.length / 2.0,
+        0.0,
+        shape.radius,
+    ]  # a capsule: a ball swept along a segment
 
 
 def _shape_spec(
-    body: int, shape: Any, load: Callable[[int, Mesh], Any], color: RGB, *, own_colors: bool, margin: float = 0.0
+    body: int,
+    shape: Any,
+    load: Callable[[int, Mesh], Any],
+    color: RGB,
+    *,
+    own_colors: bool,
+    margin: float = 0.0,
 ) -> MeshSpec:
     """One shape as a ``MeshSpec``: a mesh file's trimesh from ``load`` (``RobotVisual._mesh``), a primitive
     tessellated by trimesh; each vertex moved ``margin`` metres out along its normal."""
@@ -890,13 +1151,25 @@ def _shape_spec(
 
     source = None
     if isinstance(shape, Mesh):
-        mesh = load(body, shape).copy()  # the loaded one stays unscaled for the next shape that names its file
+        mesh = load(
+            body, shape
+        ).copy()  # the loaded one stays unscaled for the next shape that names its file
         mesh.apply_scale(shape.scale)
         visual = mesh.visual  # a texture or more than one vertex or face colour: the mesh keeps its own look, but not
-        kind = None if visual is None else visual.kind  # trimesh's grey stand-in for a missing material file (black)
+        kind = (
+            None if visual is None else visual.kind
+        )  # trimesh's grey stand-in for a missing material file (black)
         textured = kind == "texture" and hash(visual.material) != hash(empty_material())
-        colors = visual.vertex_colors if kind == "vertex" else visual.face_colors if kind == "face" else None
-        varied = textured or (colors is not None and len(np.unique(np.asarray(colors), axis=0)) > 1)
+        colors = (
+            visual.vertex_colors
+            if kind == "vertex"
+            else visual.face_colors
+            if kind == "face"
+            else None
+        )
+        varied = textured or (
+            colors is not None and len(np.unique(np.asarray(colors), axis=0)) > 1
+        )
         source = mesh if own_colors and varied else None
     elif isinstance(shape, Box):
         mesh = trimesh.creation.box(extents=shape.size)

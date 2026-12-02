@@ -29,7 +29,11 @@ def imported_packages(src_root: Path, package: str) -> dict[str, set[str]]:
     """
     package_dir = src_root / package
     files = sorted(package_dir.rglob("*.py"))
-    units_of = {package: {_unit_of(path.relative_to(package_dir).parts, package) for path in files}}
+    units_of = {
+        package: {
+            _unit_of(path.relative_to(package_dir).parts, package) for path in files
+        }
+    }
     edges: dict[str, set[str]] = {unit: set() for unit in units_of[package]}
     for path in files:
         parts = path.relative_to(package_dir).parts
@@ -45,7 +49,13 @@ def imported_packages(src_root: Path, package: str) -> dict[str, set[str]]:
                     continue
                 if top not in units_of:
                     units_of[top] = _installed_units(top)
-                unit = module[1] if len(module) > 1 else name if name in units_of[top] else None
+                unit = (
+                    module[1]
+                    if len(module) > 1
+                    else name
+                    if name in units_of[top]
+                    else None
+                )
                 if top == package:
                     target = unit or package
                     if target != importer:
@@ -62,13 +72,19 @@ def _unit_of(parts: tuple[str, ...], package: str) -> str:
     return parts[0].removesuffix(".py")
 
 
-def _imports(node: ast.AST, own_package: tuple[str, ...]) -> list[tuple[tuple[str, ...], str | None]]:
+def _imports(
+    node: ast.AST, own_package: tuple[str, ...]
+) -> list[tuple[tuple[str, ...], str | None]]:
     """``(absolute module parts, imported name)`` of each import in ``node``; the name is ``None`` for ``import``."""
     if isinstance(node, ast.Import):
         return [(tuple(alias.name.split(".")), None) for alias in node.names]
     if isinstance(node, ast.Call) and _is_dynamic_import(node.func) and node.args:
         name = node.args[0]
-        if isinstance(name, ast.Constant) and isinstance(name.value, str) and not name.value.startswith("."):
+        if (
+            isinstance(name, ast.Constant)
+            and isinstance(name.value, str)
+            and not name.value.startswith(".")
+        ):
             return [(tuple(name.value.split(".")), None)]
         return []
     if not isinstance(node, ast.ImportFrom):
@@ -83,17 +99,23 @@ def _is_dynamic_import(function: ast.expr) -> bool:
     """``importlib.import_module``, ``import_module`` or ``__import__``."""
     if isinstance(function, ast.Attribute):
         return function.attr == "import_module"
-    return isinstance(function, ast.Name) and function.id in {"import_module", "__import__"}
+    return isinstance(function, ast.Name) and function.id in {
+        "import_module",
+        "__import__",
+    }
 
 
 def _installed_units(package: str) -> set[str]:
     """First-level subpackages and modules of an installed package, found without importing it."""
     spec = importlib.util.find_spec(package)
     if spec is None or spec.submodule_search_locations is None:
-        raise ModuleNotFoundError(f"{package} is imported but not installed as a package; install it to walk its edges")
+        raise ModuleNotFoundError(
+            f"{package} is imported but not installed as a package; install it to walk its edges"
+        )
     return {
         entry.name.removesuffix(".py")
         for location in spec.submodule_search_locations
         for entry in Path(location).iterdir()
-        if (entry.suffix == ".py" and entry.name != "__init__.py") or (entry / "__init__.py").is_file()
+        if (entry.suffix == ".py" and entry.name != "__init__.py")
+        or (entry / "__init__.py").is_file()
     }

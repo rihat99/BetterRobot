@@ -57,7 +57,9 @@ def _joint_map(model: Model) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]
 
 
 def world_transforms(
-    model: Model, q_full: torch.Tensor, joint_map: torch.Tensor | tuple[torch.Tensor, torch.Tensor]
+    model: Model,
+    q_full: torch.Tensor,
+    joint_map: torch.Tensor | tuple[torch.Tensor, torch.Tensor],
 ) -> torch.Tensor:
     """World ``[R | p]`` of every joint, ``(N, njoints, 3, 4)``, in joint order.
 
@@ -96,11 +98,17 @@ def world_transforms(
     if isinstance(joint_map, tuple):
         weight, bias = joint_map
         if fused_forms():
-            local = bias + small_matmul(gathered.unsqueeze(-2), weight.flatten(-2)).view(count, nj, 4, 4)
+            local = bias + small_matmul(
+                gathered.unsqueeze(-2), weight.flatten(-2)
+            ).view(count, nj, 4, 4)
         else:
             local = bias + torch.einsum("njf,jfab->njab", gathered, weight)
     else:
-        placements = joint_map if plan.inverse_order is None else joint_map.index_select(-3, plan.order)
+        placements = (
+            joint_map
+            if plan.inverse_order is None
+            else joint_map.index_select(-3, plan.order)
+        )
         joint = plan.bias + torch.einsum("njf,jfab->njab", gathered, plan.weight)
         for slot, joint_id, start, width in plan.fallbacks:
             pose = model.joints[joint_id].placement(q_full[:, start : start + width])
@@ -109,10 +117,16 @@ def world_transforms(
     first_start, first_stop = plan.level_slices[0]
     levels = [local[:, first_start:first_stop, :3]]
     for (start, stop), position in zip(plan.level_slices[1:], plan.parent_position):
-        parent = levels[-1] if position is None else levels[-1].index_select(1, position)
+        parent = (
+            levels[-1] if position is None else levels[-1].index_select(1, position)
+        )
         levels.append(small_matmul(parent, local[:, start:stop]))
     world = torch.cat(levels, dim=1)
-    return world if plan.inverse_order is None else world.index_select(1, plan.inverse_order)
+    return (
+        world
+        if plan.inverse_order is None
+        else world.index_select(1, plan.inverse_order)
+    )
 
 
 def world_frames(model: Model, joints: torch.Tensor) -> torch.Tensor:
@@ -120,10 +134,18 @@ def world_frames(model: Model, joints: torch.Tensor) -> torch.Tensor:
 
     ``B...`` already holds the model's value batch ``I...``, so batched frame placements broadcast.
     """
-    frames = model._value("frame_matrices", lambda m: se3.to_matrix_raw(m.frame_placements))  # memoised as joint_map
-    parents = joints.index_select(-3, fk_plan(model, dtype=joints.dtype, device=joints.device).frame_parents)
+    frames = model._value(
+        "frame_matrices", lambda m: se3.to_matrix_raw(m.frame_placements)
+    )  # memoised as joint_map
+    parents = joints.index_select(
+        -3, fk_plan(model, dtype=joints.dtype, device=joints.device).frame_parents
+    )
     # einsum is several times faster than a broadcast matmul on CPU when one side has no batch axis.
-    return torch.einsum("...fab,fbc->...fac", parents, frames) if frames.ndim == 3 else parents @ frames
+    return (
+        torch.einsum("...fab,fbc->...fac", parents, frames)
+        if frames.ndim == 3
+        else parents @ frames
+    )
 
 
 __all__ = ["joint_map", "world_frames", "world_transforms"]

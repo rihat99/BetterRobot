@@ -9,7 +9,12 @@ the third.
 from __future__ import annotations
 
 from .centroidal import center_of_mass, centroidal_map, centroidal_momentum
-from .joint_space import contact_wrenches, forward_dynamics, inverse_dynamics, mass_matrix
+from .joint_space import (
+    contact_wrenches,
+    forward_dynamics,
+    inverse_dynamics,
+    mass_matrix,
+)
 
 __all__ = [
     "center_of_mass",

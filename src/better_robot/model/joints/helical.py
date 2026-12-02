@@ -30,17 +30,24 @@ class JointHelical(JointModel):
     @override
     def placement(self, q: torch.Tensor) -> torch.Tensor:
         axis, angle = q.new_tensor(self.axis), q[..., 0]
-        return se3.compose_raw(se3.from_translation_raw(axis * (self.pitch * q)), se3.from_axis_angle_raw(axis, angle))
+        return se3.compose_raw(
+            se3.from_translation_raw(axis * (self.pitch * q)),
+            se3.from_axis_angle_raw(axis, angle),
+        )
 
     @override
     def motion_subspace(self, q: torch.Tensor) -> torch.Tensor:
         axis = q.new_tensor(self.axis)
-        return torch.cat((self.pitch * axis, axis)).expand(*q.shape[:-1], 6).unsqueeze(-1)
+        return (
+            torch.cat((self.pitch * axis, axis)).expand(*q.shape[:-1], 6).unsqueeze(-1)
+        )
 
     @override
     def neutral(self) -> torch.Tensor:
         return torch.zeros(1)
 
     @override
-    def random(self, generator: torch.Generator, *, lower: torch.Tensor, upper: torch.Tensor) -> torch.Tensor:
+    def random(
+        self, generator: torch.Generator, *, lower: torch.Tensor, upper: torch.Tensor
+    ) -> torch.Tensor:
         return _uniform(generator, lower, upper)

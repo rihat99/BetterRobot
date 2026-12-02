@@ -39,9 +39,27 @@ EXEMPT = {
 }
 VALUE_METHODS = {"item", "any", "all", "tolist", "allclose", "equal", "_assert_async"}
 # methods whose result is a tensor: testing its truth (alone or in a comparison) reads its values
-TENSOR_METHODS = {"abs", "amax", "amin", "count_nonzero", "det", "isfinite", "isinf", "isnan", "max", "mean", "min"}
+TENSOR_METHODS = {
+    "abs",
+    "amax",
+    "amin",
+    "count_nonzero",
+    "det",
+    "isfinite",
+    "isinf",
+    "isnan",
+    "max",
+    "mean",
+    "min",
+}
 TENSOR_METHODS |= {"norm", "prod", "sum", "eq", "ne", "gt", "ge", "lt", "le"}
-NOT_VALUES = {"is_tensor", "is_floating_point", "is_complex", "is_grad_enabled", "is_inference_mode_enabled"}
+NOT_VALUES = {
+    "is_tensor",
+    "is_floating_point",
+    "is_complex",
+    "is_grad_enabled",
+    "is_inference_mode_enabled",
+}
 
 
 def _root(node: ast.expr) -> ast.expr:
@@ -70,9 +88,15 @@ def _tests_tensor_truth(test: ast.expr) -> bool:
     if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
         return _tests_tensor_truth(test.operand)
     if isinstance(test, ast.Compare):
-        if all(isinstance(op, (ast.Is, ast.IsNot, ast.In, ast.NotIn)) for op in test.ops):
+        if all(
+            isinstance(op, (ast.Is, ast.IsNot, ast.In, ast.NotIn)) for op in test.ops
+        ):
             return False
-        return any(_is_tensor_call(sub) for operand in (test.left, *test.comparators) for sub in ast.walk(operand))
+        return any(
+            _is_tensor_call(sub)
+            for operand in (test.left, *test.comparators)
+            for sub in ast.walk(operand)
+        )
     return _is_tensor_call(test)
 
 
@@ -85,7 +109,10 @@ def _reads_values(node: ast.AST) -> bool:
             if sub.args and not isinstance(sub.args[0], ast.Constant):
                 return True
         if isinstance(function, ast.Attribute) and function.attr in VALUE_METHODS:
-            if not (isinstance(function.value, ast.Name) and function.value.id in {"np", "numpy"}):
+            if not (
+                isinstance(function.value, ast.Name)
+                and function.value.id in {"np", "numpy"}
+            ):
                 return True
     return False
 
@@ -108,28 +135,55 @@ def _is_value_check(node: ast.AST) -> bool:
         isinstance(node, ast.Expr)
         and isinstance(node.value, ast.Call)
         and _reads_values(node.value)
-        and (isinstance(node.value.func, ast.Attribute) and node.value.func.attr == "_assert_async")
+        and (
+            isinstance(node.value.func, ast.Attribute)
+            and node.value.func.attr == "_assert_async"
+        )
     )
 
 
-def _walk(node: ast.AST, scope: list[str], guarded: bool, found: dict[str, list[tuple[str, int, bool, str]]]) -> None:
+def _walk(
+    node: ast.AST,
+    scope: list[str],
+    guarded: bool,
+    found: dict[str, list[tuple[str, int, bool, str]]],
+) -> None:
     """Collect value checks (``"check"``) and calls (``"call:<name>"``) with their function and guard state."""
     for child in ast.iter_child_nodes(node):
         if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            _walk(child, [*scope, child.name], False if isinstance(child, ast.ClassDef) else guarded, found)
+            _walk(
+                child,
+                [*scope, child.name],
+                False if isinstance(child, ast.ClassDef) else guarded,
+                found,
+            )
             continue
         if _is_value_check(child):
-            found.setdefault(".".join(scope), []).append(("check", child.lineno, guarded, ""))
+            found.setdefault(".".join(scope), []).append(
+                ("check", child.lineno, guarded, "")
+            )
         if isinstance(child, ast.Call):
             function = child.func
-            name = function.attr if isinstance(function, ast.Attribute) else getattr(function, "id", "")
+            name = (
+                function.attr
+                if isinstance(function, ast.Attribute)
+                else getattr(function, "id", "")
+            )
             owner = (
                 function.value.id
-                if isinstance(function, ast.Attribute) and isinstance(function.value, ast.Name)
+                if isinstance(function, ast.Attribute)
+                and isinstance(function.value, ast.Name)
                 else ""
             )
-            found.setdefault(".".join(scope), []).append(("call", child.lineno, guarded, f"{owner}.{name}"))
-        _walk(child, scope, guarded or (isinstance(child, ast.If) and _is_guard(child.test)), found)
+            found.setdefault(".".join(scope), []).append(
+                ("call", child.lineno, guarded, f"{owner}.{name}")
+            )
+        _walk(
+            child,
+            scope,
+            guarded or (isinstance(child, ast.If) and _is_guard(child.test)),
+            found,
+        )
 
 
 def _unguarded() -> dict[str, list[int]]:
@@ -140,21 +194,31 @@ def _unguarded() -> dict[str, list[int]]:
         functions: dict[str, list[tuple[str, int, bool, str]]] = {}
         _walk(ast.parse(path.read_text()), [], False, functions)
         if relative in EXEMPT or relative.split("/")[0] in EXEMPT:
-            functions = {name: [item for item in items if item[0] == "call"] for name, items in functions.items()}
+            functions = {
+                name: [item for item in items if item[0] == "call"]
+                for name, items in functions.items()
+            }
         sites[f"src/better_robot/{relative}"] = functions
     helpers = {
         function.rsplit(".", 1)[-1]
         for functions in sites.values()
         for function, items in functions.items()
-        if function.rsplit(".", 1)[-1].startswith("_check_") and any(kind == "check" for kind, *_ in items)
+        if function.rsplit(".", 1)[-1].startswith("_check_")
+        and any(kind == "check" for kind, *_ in items)
     }
     offenders: dict[str, list[int]] = {}
     for path, functions in sites.items():
         for function, items in functions.items():
             for kind, line, guarded, callee in items:
                 owner, _, name = callee.rpartition(".")
-                bad = (kind == "check" and not guarded and not function.rsplit(".", 1)[-1].startswith("_check_")) or (
-                    kind == "call" and not guarded and (name in helpers or owner == "_internal_checks")
+                bad = (
+                    kind == "check"
+                    and not guarded
+                    and not function.rsplit(".", 1)[-1].startswith("_check_")
+                ) or (
+                    kind == "call"
+                    and not guarded
+                    and (name in helpers or owner == "_internal_checks")
                 )
                 if bad:
                     offenders.setdefault(f"{path}::{function}", []).append(line)
@@ -177,7 +241,9 @@ def test_the_switch_is_read_once_by_its_module(monkeypatch: pytest.MonkeyPatch) 
 
 def test_the_test_tiers_run_with_the_switch_on() -> None:
     """``tests/conftest.py`` turns the switch on before better_robot imports, unless the environment sets it."""
-    assert _internal_checks.ENABLED == (os.environ["BETTER_ROBOT_INTERNAL_CHECKS"] == "1")
+    assert _internal_checks.ENABLED == (
+        os.environ["BETTER_ROBOT_INTERNAL_CHECKS"] == "1"
+    )
 
 
 @pytest.mark.parametrize(
@@ -191,9 +257,14 @@ def test_the_test_tiers_run_with_the_switch_on() -> None:
         ("np.abs(points).max() > 1.0", False),
     ],
 )
-def test_a_value_check_is_found_however_it_reads_the_values(test: str, reads: bool) -> None:
+def test_a_value_check_is_found_however_it_reads_the_values(
+    test: str, reads: bool
+) -> None:
     """An implicit ``__bool__`` of a tensor and ``torch.equal`` read values; shape, Python and numpy tests do not."""
-    assert _is_value_check(ast.parse(f"if {test}:\n    raise ValueError\n").body[0]) == reads
+    assert (
+        _is_value_check(ast.parse(f"if {test}:\n    raise ValueError\n").body[0])
+        == reads
+    )
 
 
 def test_value_checks_sit_behind_the_switch_or_an_opt_in_argument() -> None:
@@ -206,9 +277,12 @@ def test_value_checks_sit_behind_the_switch_or_an_opt_in_argument() -> None:
 
 def test_value_check_ratchet_has_no_stale_entries() -> None:
     """An entry whose check is now guarded or gone leaves the ratchet with the fix."""
-    _, under = compare(RATCHET, {site: len(lines) for site, lines in _unguarded().items()})
-    assert not under, "lower these counts in tests/contract/ratchets/value_checks.json (drop an entry at 0):\n  " + (
-        "\n  ".join(under)
+    _, under = compare(
+        RATCHET, {site: len(lines) for site, lines in _unguarded().items()}
+    )
+    assert not under, (
+        "lower these counts in tests/contract/ratchets/value_checks.json (drop an entry at 0):\n  "
+        + ("\n  ".join(under))
     )
 
 
@@ -216,10 +290,20 @@ def test_a_quaternion_off_unit_norm_fails_and_a_non_finite_one_passes() -> None:
     """The invariant fires on the library's own bug, not on a caller's NaN."""
     poses = torch.tensor([[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]] * 2, dtype=torch.float64)
     check_unit_quaternions(poses, name="joint_placements")
-    with pytest.raises(AssertionError, match="joint_placements: a quaternion is 0.1 from unit norm"):
+    with pytest.raises(
+        AssertionError, match="joint_placements: a quaternion is 0.1 from unit norm"
+    ):
         check_unit_quaternions(poses * 1.1, name="joint_placements")
-    check_unit_quaternions(torch.full((2, 7), torch.nan, dtype=torch.float64), name="joint_placements")
-    check_unit_quaternions(torch.full((2, 7), torch.inf, dtype=torch.float64), name="joint_placements")
-    infinite = torch.cat((poses[:1], torch.full((1, 7), torch.inf, dtype=torch.float64), poses[:1] * 1.1))
-    with pytest.raises(AssertionError, match="a quaternion is 0.1 from unit norm"):  # the finite poses are still read
+    check_unit_quaternions(
+        torch.full((2, 7), torch.nan, dtype=torch.float64), name="joint_placements"
+    )
+    check_unit_quaternions(
+        torch.full((2, 7), torch.inf, dtype=torch.float64), name="joint_placements"
+    )
+    infinite = torch.cat(
+        (poses[:1], torch.full((1, 7), torch.inf, dtype=torch.float64), poses[:1] * 1.1)
+    )
+    with pytest.raises(
+        AssertionError, match="a quaternion is 0.1 from unit norm"
+    ):  # the finite poses are still read
         check_unit_quaternions(infinite, name="joint_placements")

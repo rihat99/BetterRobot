@@ -46,17 +46,32 @@ def test_finalize_emits_the_bodies_and_joints():
 def _add_base_link1_and_j1(b):
     b.add_body("base")
     b.add_body("link1")
-    b.add_joint("j1", kind=JointRevolute(axis=(0.0, 0.0, 1.0)), parent="base", child="link1", origin=se3.identity())
+    b.add_joint(
+        "j1",
+        kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
+        parent="base",
+        child="link1",
+        origin=se3.identity(),
+    )
 
 
 @pytest.mark.parametrize(
     ("setup", "action", "match"),
     [
-        pytest.param(lambda b: b.add_body("base"), lambda b: b.add_body("base"), "already exists", id="duplicate_body"),
+        pytest.param(
+            lambda b: b.add_body("base"),
+            lambda b: b.add_body("base"),
+            "already exists",
+            id="duplicate_body",
+        ),
         pytest.param(
             _add_base_link1_and_j1,
             lambda b: b.add_joint(
-                "j1", kind=JointRevolute(axis=(0.0, 0.0, 1.0)), parent="base", child="link1", origin=se3.identity()
+                "j1",
+                kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
+                parent="base",
+                child="link1",
+                origin=se3.identity(),
             ),
             "already exists",
             id="duplicate_joint",
@@ -81,7 +96,9 @@ def test_add_shape():
     b = ModelBuilder("x")
     b.add_body("base")
     b.add_body("link1")
-    b.add_joint("j1", kind=JointFixed(), parent="base", child="link1", origin=se3.identity())
+    b.add_joint(
+        "j1", kind=JointFixed(), parent="base", child="link1", origin=se3.identity()
+    )
     sphere = Sphere(radius=0.05, placement=(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0))
     b.add_shape("link1", sphere)
     b.add_shape("base", sphere, collision=False)

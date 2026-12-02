@@ -47,7 +47,9 @@ class JointModel(ABC):
         """The configuration ``(nq,)`` with the identity placement, float32 on the CPU."""
 
     @abstractmethod
-    def random(self, generator: torch.Generator, *, lower: torch.Tensor, upper: torch.Tensor) -> torch.Tensor:
+    def random(
+        self, generator: torch.Generator, *, lower: torch.Tensor, upper: torch.Tensor
+    ) -> torch.Tensor:
         """A configuration ``(nq,)`` in the limits' dtype, drawn on their device with ``generator`` (which lives
         there) inside ``lower, upper: (nq,)`` where the kind has limits; rotations and angles without finite limits
         are drawn uniformly over their full range."""
@@ -60,7 +62,8 @@ def check_axis(axis: object) -> None:
     and the Jacobian column it builds.
     """
     if not (isinstance(axis, tuple) and len(axis) == 3) or not all(
-        isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c) for c in axis
+        isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c)
+        for c in axis
     ):
         raise ArgumentError(
             f"axis must be a tuple of three finite floats, got {axis!r}; convert a list, array or tensor with "
@@ -68,7 +71,9 @@ def check_axis(axis: object) -> None:
         )
     norm = math.sqrt(sum(c * c for c in axis))
     if abs(norm - 1.0) > 1e-6:
-        raise ArgumentError(f"axis {axis!r} has norm {norm:.8g}; pass a unit axis (divide by its norm)")
+        raise ArgumentError(
+            f"axis {axis!r} has norm {norm:.8g}; pass a unit axis (divide by its norm)"
+        )
 
 
 def _axis_column(axis: torch.Tensor, batch: torch.Size, *, row: int) -> torch.Tensor:
@@ -78,7 +83,9 @@ def _axis_column(axis: torch.Tensor, batch: torch.Size, *, row: int) -> torch.Te
     return column.expand(*batch, 6).unsqueeze(-1)
 
 
-def _uniform(generator: torch.Generator, lower: torch.Tensor, upper: torch.Tensor) -> torch.Tensor:
+def _uniform(
+    generator: torch.Generator, lower: torch.Tensor, upper: torch.Tensor
+) -> torch.Tensor:
     """A draw uniform inside ``[lower, upper]``, of their shape and dtype, on their device."""
     return lower + (upper - lower) * torch.rand(
         lower.shape, generator=generator, dtype=lower.dtype, device=lower.device

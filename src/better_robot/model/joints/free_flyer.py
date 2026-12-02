@@ -38,8 +38,14 @@ class JointFreeFlyer(JointModel):
     def neutral(self) -> torch.Tensor:
         return torch.tensor([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0])
 
-    def random(self, generator: torch.Generator, *, lower: torch.Tensor, upper: torch.Tensor) -> torch.Tensor:
+    def random(
+        self, generator: torch.Generator, *, lower: torch.Tensor, upper: torch.Tensor
+    ) -> torch.Tensor:
         """A configuration ``(7,)``: unit Gaussian translation, uniformly random rotation; ``lower, upper: (7,)`` unread."""
-        translation = torch.randn(3, generator=generator, dtype=lower.dtype, device=lower.device)
-        quaternion = torch.randn(4, generator=generator, dtype=lower.dtype, device=lower.device)
+        translation = torch.randn(
+            3, generator=generator, dtype=lower.dtype, device=lower.device
+        )
+        quaternion = torch.randn(
+            4, generator=generator, dtype=lower.dtype, device=lower.device
+        )
         return torch.cat((translation, quaternion / quaternion.norm().clamp(min=1e-8)))

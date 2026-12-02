@@ -145,15 +145,37 @@ URDFS = {
 }
 ROBOTS = tuple(URDFS)
 FIXED_FINGERS = ("panda_finger_joint1", "panda_finger_joint2")  # fixed in panda7
-PANDA_HOME = (0.0, -math.pi / 6, 0.0, -3 * math.pi / 4, 0.0, 5 * math.pi / 9, 0.0)  # frax's Panda home pose
-G1_BASE_POSITION = (0.0, 0.0, 0.793)  # frax's G1 default: identity orientation, every joint at zero
+PANDA_HOME = (
+    0.0,
+    -math.pi / 6,
+    0.0,
+    -3 * math.pi / 4,
+    0.0,
+    5 * math.pi / 9,
+    0.0,
+)  # frax's Panda home pose
+G1_BASE_POSITION = (
+    0.0,
+    0.0,
+    0.793,
+)  # frax's G1 default: identity orientation, every joint at zero
 IK_FRAMES = {
     "panda": ("panda_hand",),
     "panda7": ("panda_hand",),
-    "g1": ("left_rubber_hand", "right_rubber_hand", "left_ankle_roll_link", "right_ankle_roll_link"),
+    "g1": (
+        "left_rubber_hand",
+        "right_rubber_hand",
+        "left_ankle_roll_link",
+        "right_ankle_roll_link",
+    ),
 }
 REFERENCE_ROBOTS = {("frax", "panda"): "panda7"}  # frax's Panda has its fingers fixed
-NOT_COMPARABLE = {("frax", "joint_jacobians"): "frax returns every joint's full Jacobian, 2 x (nv, 3, nv)"}
+NOT_COMPARABLE = {
+    (
+        "frax",
+        "joint_jacobians",
+    ): "frax returns every joint's full Jacobian, 2 x (nv, 3, nv)"
+}
 BATCHES = "1,64,1024,4096,16384,65536"
 CPU_HEADLINE_BATCH = 4096
 POOL = 1024
@@ -161,12 +183,18 @@ SAMPLE_S = 0.01
 MIN_SAMPLES = 3
 ROW_BUDGET_S = 1.0
 IK_POSITION_M, IK_ROTATION_RAD = 1e-3, 1e-2
-FIXED_MALLOC = {"MALLOC_MMAP_THRESHOLD_": "134217728", "MALLOC_TRIM_THRESHOLD_": "268435456"}
+FIXED_MALLOC = {
+    "MALLOC_MMAP_THRESHOLD_": "134217728",
+    "MALLOC_TRIM_THRESHOLD_": "268435456",
+}
 MODES = ("eager", "compile", "reduce-overhead")
 SOLVES = ("solve_ik", "solve_ik_multistart", "solve_ik_constrained")
 ADAPTERS = ("kinematics.compiled", "solve_ik(step=)")
 COMPILE_MODES = {"compile": "default", "reduce-overhead": "reduce-overhead"}
-MULTISTART = (32, 16)  # (seeds, iterations) of solve_ik_multistart: success 1.000 Panda, 0.991 G1 (I1 measurement)
+MULTISTART = (
+    32,
+    16,
+)  # (seeds, iterations) of solve_ik_multistart: success 1.000 Panda, 0.991 G1 (I1 measurement)
 
 
 def adapter(function: str) -> str:
@@ -174,7 +202,9 @@ def adapter(function: str) -> str:
     return ADAPTERS[1] if function in SOLVES else ADAPTERS[0]
 
 
-def adapt(fn: Callable[..., Any], mode: str, compiler: str = ADAPTERS[0]) -> Callable[..., Any]:
+def adapt(
+    fn: Callable[..., Any], mode: str, compiler: str = ADAPTERS[0]
+) -> Callable[..., Any]:
     """The callable of ``fn`` in ``mode``: itself, or ``fn`` compiled by ``compiler`` (``adapter``) in that mode; a
     ``solve_ik(step=)`` case compiled its step itself."""
     if mode == "eager" or compiler == ADAPTERS[1]:
@@ -182,28 +212,40 @@ def adapt(fn: Callable[..., Any], mode: str, compiler: str = ADAPTERS[0]) -> Cal
     return br.kinematics.compiled(fn, mode="default" if mode == "compile" else mode)
 
 
-def fk_frames(model: br.Model, frame: int, q: torch.Tensor, v: torch.Tensor, a: torch.Tensor) -> tuple:
+def fk_frames(
+    model: br.Model, frame: int, q: torch.Tensor, v: torch.Tensor, a: torch.Tensor
+) -> tuple:
     """The joint and the frame transforms of ``q``."""
     state = br.forward_kinematics(model, q)
     return state.joint_transforms, state.frame_transforms
 
 
 KINEMATICS: dict[str, Callable[..., torch.Tensor | tuple]] = {
-    "forward_kinematics": lambda model, frame, q, v, a: br.forward_kinematics(model, q).joint_transforms,
+    "forward_kinematics": lambda model, frame, q, v, a: (
+        br.forward_kinematics(model, q).joint_transforms
+    ),
     "forward_kinematics_frames": fk_frames,
-    "joint_poses": lambda model, frame, q, v, a: br.forward_kinematics(model, q).joint_poses,
+    "joint_poses": lambda model, frame, q, v, a: (
+        br.forward_kinematics(model, q).joint_poses
+    ),
     "frame_jacobian": lambda model, frame, q, v, a: br.frame_jacobian(
         model, br.forward_kinematics(model, q), frame=frame
     ),
-    "joint_jacobians": lambda model, frame, q, v, a: br.forward_kinematics(model, q).jacobian_columns,
+    "joint_jacobians": lambda model, frame, q, v, a: (
+        br.forward_kinematics(model, q).jacobian_columns
+    ),
     "inverse_dynamics": lambda model, frame, q, v, a: br.inverse_dynamics(
         model, br.forward_kinematics(model, q), v=v, a=a
     ),
-    "mass_matrix": lambda model, frame, q, v, a: br.mass_matrix(model, br.forward_kinematics(model, q)),
+    "mass_matrix": lambda model, frame, q, v, a: br.mass_matrix(
+        model, br.forward_kinematics(model, q)
+    ),
     "forward_dynamics": lambda model, frame, q, v, a: br.forward_dynamics(
         model, br.forward_kinematics(model, q), v=v, tau=a
     ),
-    "center_of_mass": lambda model, frame, q, v, a: br.center_of_mass(model, br.forward_kinematics(model, q)),
+    "center_of_mass": lambda model, frame, q, v, a: br.center_of_mass(
+        model, br.forward_kinematics(model, q)
+    ),
 }
 FUNCTIONS = (
     *KINEMATICS,
@@ -223,16 +265,27 @@ CLEARANCE = {
 }
 MARGIN_M = 0.02
 CONSTRAINED_ITERATIONS = 50
-SERIAL_REFERENCES = {"pinocchio"}  # one call per sample: its batch-1 time per sample holds at every batch
+SERIAL_REFERENCES = {
+    "pinocchio"
+}  # one call per sample: its batch-1 time per sample holds at every batch
 
 
 def load_model(robot: str, dtype: torch.dtype, device: torch.device) -> br.Model:
     """One of ``ROBOTS`` from the tracked URDFs (module docstring)."""
     ir = br.io.parse_urdf(URDFS[robot])
     if robot == "panda7":
-        fixed = {"joint": JointFixed(), "lower": None, "upper": None, "velocity_limit": None, "effort_limit": None}
+        fixed = {
+            "joint": JointFixed(),
+            "lower": None,
+            "upper": None,
+            "velocity_limit": None,
+            "effort_limit": None,
+        }
         fixed |= {"mimic_source": None}
-        ir.joints = [dataclasses.replace(j, **fixed) if j.name in FIXED_FINGERS else j for j in ir.joints]
+        ir.joints = [
+            dataclasses.replace(j, **fixed) if j.name in FIXED_FINGERS else j
+            for j in ir.joints
+        ]
     root_joint = br.JointFreeFlyer() if robot == "g1" else None
     return br.io.build_model(ir, root_joint=root_joint, dtype=dtype).to(device=device)
 
@@ -258,15 +311,24 @@ def clearance_rows(
     spheres, ignore = br.collision.load_spheres(br.collision.SPHERE_SETS / file, model)
     pairs = br.collision.self_collision_pairs(model, spheres, ignore=ignore)
     state = br.forward_kinematics(model, start)
-    pairs = pairs[br.collision.self_distances(spheres, state, pairs=pairs) >= MARGIN_M + 0.01]
-    centre, radius = torch.tensor(obstacle[:3], dtype=model.dtype, device=model.device), obstacle[3]
+    pairs = pairs[
+        br.collision.self_distances(spheres, state, pairs=pairs) >= MARGIN_M + 0.01
+    ]
+    centre, radius = (
+        torch.tensor(obstacle[:3], dtype=model.dtype, device=model.device),
+        obstacle[3],
+    )
 
     def to_obstacle(centers: torch.Tensor, radii: torch.Tensor) -> torch.Tensor:
         return (centers - centre).norm(dim=-1) - radii - radius
 
     def add(problem: br.optim.Problem) -> None:
-        avoid = br.terms.sphere_clearance(spheres, to_obstacle, margin=MARGIN_M, hinge=False)
-        apart = br.terms.self_clearance(spheres, pairs=pairs, margin=MARGIN_M, hinge=False, closest=closest)
+        avoid = br.terms.sphere_clearance(
+            spheres, to_obstacle, margin=MARGIN_M, hinge=False
+        )
+        apart = br.terms.self_clearance(
+            spheres, pairs=pairs, margin=MARGIN_M, hinge=False, closest=closest
+        )
         problem.inequality("obstacle", avoid, upper=0.0)
         problem.inequality("self", apart, upper=0.0)
 
@@ -274,22 +336,34 @@ def clearance_rows(
         state = br.forward_kinematics(model, q)
         distances = [to_obstacle(spheres.centers(state), spheres.radii)]
         distances.append(br.collision.self_distances(spheres, state, pairs=pairs))
-        limits = torch.maximum(model.lower_position_limit - q, q - model.upper_position_limit)
+        limits = torch.maximum(
+            model.lower_position_limit - q, q - model.upper_position_limit
+        )
         limits = limits[:, br.kinematics.euclidean_columns(model)[0]].amax(-1)
-        return torch.maximum((MARGIN_M - torch.cat(distances, dim=-1)).amax(-1), limits).clamp_min(0.0)
+        return torch.maximum(
+            (MARGIN_M - torch.cat(distances, dim=-1)).amax(-1), limits
+        ).clamp_min(0.0)
 
     return add, worst
 
 
 def ik_case(
-    function: str, robot: str, model: br.Model, q_target: torch.Tensor, start: torch.Tensor, mode: str = "eager"
+    function: str,
+    robot: str,
+    model: br.Model,
+    q_target: torch.Tensor,
+    start: torch.Tensor,
+    mode: str = "eager",
 ) -> tuple[Callable[..., Any], tuple[Any, ...], Callable[[Any], dict[str, Any]]]:
     """``(fn, args, report)`` of an IK row toward the ``IK_FRAMES`` poses at ``q_target: (B, nq)``, from ``start: (nq,)``;
     ``mode`` compiles a solve's step (``adapter``).
 
     ``fn(*args)`` returns ``(q, ...)``; ``report(output)`` gives the call's iterations and, for a solve, its accuracy.
     """
-    frames, frame_ids = IK_FRAMES[robot], [model.frame_id(name) for name in IK_FRAMES[robot]]
+    frames, frame_ids = (
+        IK_FRAMES[robot],
+        [model.frame_id(name) for name in IK_FRAMES[robot]],
+    )
     with torch.no_grad():
         reached = br.forward_kinematics(model, q_target)
         targets = reached.frame_transforms[:, frame_ids]  # (B, F, 3, 4)
@@ -297,32 +371,57 @@ def ik_case(
     q0 = start.expand(q_target.shape[0], model.nq).clone()
     constrained = function.endswith("_constrained")
     solver = SequentialQP() if constrained else LevenbergMarquardt()
-    add, worst = clearance_rows(robot, model, start) if constrained else (lambda problem: None, None)
+    add, worst = (
+        clearance_rows(robot, model, start)
+        if constrained
+        else (lambda problem: None, None)
+    )
     if function.startswith("track"):
-        problem = br.terms.ik_problem(model, dict(zip(frames, poses, strict=True)), q0=q0)
+        problem = br.terms.ik_problem(
+            model, dict(zip(frames, poses, strict=True)), q0=q0
+        )
         add(problem)
 
         def tick(q: torch.Tensor, warm: br.optim.QPSolution) -> tuple:
             x, solution = br.optim.track(problem, {"q": q}, warm=warm, step=0.005)
             return x["q"], solution.x, solution.dual
 
-        return tick, (q0, br.optim.track(problem, {"q": q0}, step=0.005)[1]), lambda output: {"iterations": 1}
+        return (
+            tick,
+            (q0, br.optim.track(problem, {"q": q0}, step=0.005)[1]),
+            lambda output: {"iterations": 1},
+        )
     if function in ("ik_step", "ik_step_constrained"):
-        problem = br.terms.ik_problem(model, dict(zip(frames, poses, strict=True)), q0=q0)
+        problem = br.terms.ik_problem(
+            model, dict(zip(frames, poses, strict=True)), q0=q0
+        )
         add(problem)
 
         def step(state: State) -> tuple:
             new = solver.step(problem, state)
             return new.x["q"], new.loss, new.done, new.extra["damping"]
 
-        return step, (solver.init(problem, {"q": q0}),), lambda output: {"iterations": 1}
+        return (
+            step,
+            (solver.init(problem, {"q": q0}),),
+            lambda output: {"iterations": 1},
+        )
     if worst is not None:
-        hook = br.kinematics.compiled(solver.step, mode=COMPILE_MODES[mode]) if mode != "eager" else None
+        hook = (
+            br.kinematics.compiled(solver.step, mode=COMPILE_MODES[mode])
+            if mode != "eager"
+            else None
+        )
 
         def held(q0: torch.Tensor, *poses: torch.Tensor) -> tuple[torch.Tensor, int]:
-            problem = br.terms.ik_problem(model, dict(zip(frames, poses, strict=True)), q0=q0)
+            problem = br.terms.ik_problem(
+                model, dict(zip(frames, poses, strict=True)), q0=q0
+            )
             add(problem)
-            result = br.optim.run(problem, [Phase(solver, CONSTRAINED_ITERATIONS, stop_every=0, step=hook)])
+            result = br.optim.run(
+                problem,
+                [Phase(solver, CONSTRAINED_ITERATIONS, stop_every=0, step=hook)],
+            )
             return result.x["q"], result.iterations
 
         def within(output: tuple[torch.Tensor, int]) -> dict[str, Any]:
@@ -331,27 +430,45 @@ def ik_case(
                 "max_violation_m": violation.max().item(),
                 "within_1e-4": (violation <= 1e-4).double().mean().item(),
             }
-            return {"iterations": output[1], "seeds": 1} | fields | ik_accuracy(robot, model, output[0], targets)
+            return (
+                {"iterations": output[1], "seeds": 1}
+                | fields
+                | ik_accuracy(robot, model, output[0], targets)
+            )
 
         return held, (q0, *poses), within
     seeds, iterations = MULTISTART if function == "solve_ik_multistart" else (1, None)
-    keywords: dict[str, Any] = {"seeds": seeds} | ({"iterations": iterations} if iterations else {})
+    keywords: dict[str, Any] = {"seeds": seeds} | (
+        {"iterations": iterations} if iterations else {}
+    )
     if mode != "eager":
         keywords["solver"] = solver
         keywords["step"] = br.kinematics.compiled(solver.step, mode=COMPILE_MODES[mode])
 
     def solve(q0: torch.Tensor, *poses: torch.Tensor) -> tuple[torch.Tensor, int]:
-        generator = torch.Generator(device=q0.device).manual_seed(1) if seeds > 1 else None
-        result = br.solve_ik(model, dict(zip(frames, poses, strict=True)), q0=q0, generator=generator, **keywords)
+        generator = (
+            torch.Generator(device=q0.device).manual_seed(1) if seeds > 1 else None
+        )
+        result = br.solve_ik(
+            model,
+            dict(zip(frames, poses, strict=True)),
+            q0=q0,
+            generator=generator,
+            **keywords,
+        )
         return result.x["q"], result.iterations
 
     def report(output: tuple[torch.Tensor, int]) -> dict[str, Any]:
-        return {"iterations": output[1], "seeds": seeds} | ik_accuracy(robot, model, output[0], targets)
+        return {"iterations": output[1], "seeds": seeds} | ik_accuracy(
+            robot, model, output[0], targets
+        )
 
     return solve, (q0, *poses), report
 
 
-def ik_accuracy(robot: str, model: br.Model, q: torch.Tensor, targets: torch.Tensor) -> dict[str, Any]:
+def ik_accuracy(
+    robot: str, model: br.Model, q: torch.Tensor, targets: torch.Tensor
+) -> dict[str, Any]:
     """Success rate and median worst-frame errors of ``q: (B, nq)`` against the IK frames' ``targets: (B, F, 3, 4)``."""
     frames = [model.frame_id(name) for name in IK_FRAMES[robot]]
     reached = br.forward_kinematics(model, q).frame_transforms[:, frames].double()
@@ -359,7 +476,12 @@ def ik_accuracy(robot: str, model: br.Model, q: torch.Tensor, targets: torch.Ten
     position = (reached[..., 3] - targets[..., 3]).norm(dim=-1)  # (B, F)
     relative = targets[..., :3].transpose(-1, -2) @ reached[..., :3]
     skew = relative - relative.transpose(-1, -2)  # 2 sin(angle) [axis]x
-    sine = torch.stack([skew[..., 2, 1], skew[..., 0, 2], skew[..., 1, 0]], dim=-1).norm(dim=-1) / 2
+    sine = (
+        torch.stack([skew[..., 2, 1], skew[..., 0, 2], skew[..., 1, 0]], dim=-1).norm(
+            dim=-1
+        )
+        / 2
+    )
     cosine = (relative.diagonal(dim1=-2, dim2=-1).sum(-1) - 1) / 2
     angle = torch.atan2(sine, cosine)
     success = ((position < IK_POSITION_M) & (angle < IK_ROTATION_RAD)).all(dim=-1)
@@ -371,7 +493,13 @@ def ik_accuracy(robot: str, model: br.Model, q: torch.Tensor, targets: torch.Ten
     }
 
 
-def pool_accuracy(function: str, robot: str, model: br.Model, q_target: torch.Tensor, start: torch.Tensor) -> dict:
+def pool_accuracy(
+    function: str,
+    robot: str,
+    model: br.Model,
+    q_target: torch.Tensor,
+    start: torch.Tensor,
+) -> dict:
     """The accuracy fields of one eager solve toward every target of ``q_target: (POOL, nq)``."""
     fn, args, report = ik_case(function, robot, model, q_target, start)
     with torch.no_grad():
@@ -380,7 +508,9 @@ def pool_accuracy(function: str, robot: str, model: br.Model, q_target: torch.Te
     return fields
 
 
-def time_call(call: Callable[[], object], sync: Callable[[], None], repeats: int) -> dict[str, Any]:
+def time_call(
+    call: Callable[[], object], sync: Callable[[], None], repeats: int
+) -> dict[str, Any]:
     """Median seconds per call over samples of ``calls_per_sample`` calls each (module docstring); call warmed up."""
     faults = resource.getrusage(resource.RUSAGE_SELF).ru_minflt
     sync()
@@ -390,7 +520,9 @@ def time_call(call: Callable[[], object], sync: Callable[[], None], repeats: int
     probe = time.perf_counter() - began
     inner = max(1, int(SAMPLE_S / max(probe, 1e-7)))
     samples: list[float] = []
-    while len(samples) < MIN_SAMPLES or (len(samples) < repeats and time.perf_counter() - began < ROW_BUDGET_S):
+    while len(samples) < MIN_SAMPLES or (
+        len(samples) < repeats and time.perf_counter() - began < ROW_BUDGET_S
+    ):
         sync()
         start = time.perf_counter()
         for _ in range(inner):
@@ -405,7 +537,8 @@ def time_call(call: Callable[[], object], sync: Callable[[], None], repeats: int
         "seconds_spread": (quartiles[2] - quartiles[0]) / median,
         "samples": len(samples),
         "calls_per_sample": inner,
-        "page_faults": (resource.getrusage(resource.RUSAGE_SELF).ru_minflt - faults) / (1 + inner * len(samples)),
+        "page_faults": (resource.getrusage(resource.RUSAGE_SELF).ru_minflt - faults)
+        / (1 + inner * len(samples)),
     }
 
 
@@ -419,15 +552,25 @@ def max_rel_diff(outputs: list[torch.Tensor], references: list[torch.Tensor]) ->
     """Largest ``max |output - reference| / max |reference|`` over pairs of tensors."""
     tiny = torch.finfo(torch.float64).tiny
     pairs = zip(outputs, references, strict=True)
-    return max(float((a.double() - b.double()).abs().max() / b.double().abs().max().clamp_min(tiny)) for a, b in pairs)
+    return max(
+        float(
+            (a.double() - b.double()).abs().max()
+            / b.double().abs().max().clamp_min(tiny)
+        )
+        for a, b in pairs
+    )
 
 
-def forward_backward(fn: Callable[..., Any], args: tuple[torch.Tensor, ...]) -> Callable[[], tuple]:
+def forward_backward(
+    fn: Callable[..., Any], args: tuple[torch.Tensor, ...]
+) -> Callable[[], tuple]:
     """A call of ``fn(q, *rest)`` and the gradient of the sum of its outputs with respect to ``q = args[0]``."""
     q = args[0].detach().requires_grad_(True)
 
     def call() -> tuple:
-        return torch.autograd.grad(sum(output.sum() for output in tensors(fn(q, *args[1:]))), q)
+        return torch.autograd.grad(
+            sum(output.sum() for output in tensors(fn(q, *args[1:]))), q
+        )
 
     return call
 
@@ -444,17 +587,30 @@ def measure(
 ) -> tuple[dict[str, Any], list[torch.Tensor]]:
     """Time ``adapt(fn, mode, compiler)(*args)`` of ``fn, args, report = case(mode)``, or its forward and backward
     (module docstring): the row's fields and the tensors of its output."""
-    sync = (lambda: torch.cuda.synchronize(device)) if device.type == "cuda" else (lambda: None)
+    sync = (
+        (lambda: torch.cuda.synchronize(device))
+        if device.type == "cuda"
+        else (lambda: None)
+    )
     fn, args, report = case(mode)
     row: dict[str, Any] = {}
     compiled = mode != "eager"
-    with fresh_cache() if compiled else contextlib.nullcontext(), contextlib.nullcontext() if grad else torch.no_grad():
+    with (
+        fresh_cache() if compiled else contextlib.nullcontext(),
+        contextlib.nullcontext() if grad else torch.no_grad(),
+    ):
         if compiled:
             torch.compiler.reset()
             dynamo_counters.clear()
-        call = forward_backward(adapt(fn, mode, compiler), args) if grad else partial(adapt(fn, mode, compiler), *args)
+        call = (
+            forward_backward(adapt(fn, mode, compiler), args)
+            if grad
+            else partial(adapt(fn, mode, compiler), *args)
+        )
         compile_seconds = 0.0
-        for _ in range((4 if compiler == ADAPTERS[0] else 3) if compiled else 1):  # the warm-up
+        for _ in range(
+            (4 if compiler == ADAPTERS[0] else 3) if compiled else 1
+        ):  # the warm-up
             graphs = dynamo_counters["stats"]["unique_graphs"]
             sync()
             start = time.perf_counter()
@@ -470,9 +626,13 @@ def measure(
             frames = dynamo_counters["frames"]["ok"]
             others = gpu_other_pids(device) if device.type == "cuda" else []
             row |= time_call(call, sync, repeats)
-            output = call()  # the replayed call: a CUDA graph overwrites the outputs of earlier ones
+            output = (
+                call()
+            )  # the replayed call: a CUDA graph overwrites the outputs of earlier ones
             if compiled and eager_output is not None:
-                row["max_rel_diff_vs_eager"] = max_rel_diff(tensors(output), eager_output)
+                row["max_rel_diff_vs_eager"] = max_rel_diff(
+                    tensors(output), eager_output
+                )
             recompiles = dynamo_counters["frames"]["ok"] - frames
         finally:
             gc.enable()
@@ -490,7 +650,8 @@ def measure(
 
 
 def row_fields(
-    measured: Callable[[], tuple[dict[str, Any], list[torch.Tensor]]], pool: Callable[[], dict[str, Any]] | None
+    measured: Callable[[], tuple[dict[str, Any], list[torch.Tensor]]],
+    pool: Callable[[], dict[str, Any]] | None,
 ) -> tuple[dict[str, Any], list[torch.Tensor] | None]:
     """The fields and output tensors of ``measured()``, or its ``error``; a solve row takes its accuracy from
     ``pool()`` when given."""
@@ -525,12 +686,20 @@ def nvidia_smi(device: torch.device, query: str) -> list[list[str]]:
 
 def gpu_other_pids(device: torch.device) -> list[int]:
     """Processes other than this one with a CUDA context on ``device``."""
-    return sorted({int(pid) for (pid,) in nvidia_smi(device, "compute-apps=gpu_uuid,pid") if int(pid) != os.getpid()})
+    return sorted(
+        {
+            int(pid)
+            for (pid,) in nvidia_smi(device, "compute-apps=gpu_uuid,pid")
+            if int(pid) != os.getpid()
+        }
+    )
 
 
 def gpu_state(device: torch.device) -> dict[str, Any]:
     """Utilization, memory used and other processes of ``device``."""
-    ((utilization, memory),) = nvidia_smi(device, "gpu=uuid,utilization.gpu,memory.used")
+    ((utilization, memory),) = nvidia_smi(
+        device, "gpu=uuid,utilization.gpu,memory.used"
+    )
     return {
         "utilization_percent": int(utilization),
         "memory_used_mib": int(memory),
@@ -542,7 +711,11 @@ def siblings_busy(cores: list[int], seconds: float = 1.0) -> dict[str, float]:
     """Busy fraction over ``seconds`` of each SMT sibling of ``cores`` outside them, from ``/proc/stat``."""
     siblings: set[int] = set()
     for core in cores:
-        text = Path(f"/sys/devices/system/cpu/cpu{core}/topology/thread_siblings_list").read_text().strip()
+        text = (
+            Path(f"/sys/devices/system/cpu/cpu{core}/topology/thread_siblings_list")
+            .read_text()
+            .strip()
+        )
         for part in text.split(","):
             first, _, last = part.partition("-")
             siblings |= set(range(int(first), int(last or first) + 1))
@@ -553,22 +726,40 @@ def siblings_busy(cores: list[int], seconds: float = 1.0) -> dict[str, float]:
             name, *fields = line.split()
             if name[3:].isdigit() and int(name[3:]) in siblings:
                 values = [int(field) for field in fields]
-                out[int(name[3:])] = (sum(values), values[3] + values[4])  # all, idle + iowait
+                out[int(name[3:])] = (
+                    sum(values),
+                    values[3] + values[4],
+                )  # all, idle + iowait
         return out
 
     siblings -= set(cores)
     before = times()
     time.sleep(seconds)
     after = times()
-    return {str(c): round(1 - (after[c][1] - before[c][1]) / max(after[c][0] - before[c][0], 1), 3) for c in after}
+    return {
+        str(c): round(
+            1 - (after[c][1] - before[c][1]) / max(after[c][0] - before[c][0], 1), 3
+        )
+        for c in after
+    }
 
 
 def kinematics_case(
-    function: str, robot: str, model: br.Model, q: torch.Tensor, v: torch.Tensor, a: torch.Tensor, mode: str = "eager"
+    function: str,
+    robot: str,
+    model: br.Model,
+    q: torch.Tensor,
+    v: torch.Tensor,
+    a: torch.Tensor,
+    mode: str = "eager",
 ) -> tuple[Callable[..., Any], tuple[torch.Tensor, ...], None]:
     """``(fn, args, None)`` of a ``KINEMATICS`` row at ``q, v, a: (B, nq), (B, nv), (B, nv)``; ``adapt`` compiles it
     for ``mode``."""
-    return partial(KINEMATICS[function], model, model.frame_id(IK_FRAMES[robot][0])), (q, v, a), None
+    return (
+        partial(KINEMATICS[function], model, model.frame_id(IK_FRAMES[robot][0])),
+        (q, v, a),
+        None,
+    )
 
 
 def make_case(
@@ -583,9 +774,13 @@ def make_case(
     """The case of a row at ``batch``: kinematics at the pool ``inputs = (q, v, a)`` tiled, IK toward the first
     ``batch`` targets ``ik_q: (N, nq)``."""
     if function in KINEMATICS:
-        q, v, a = (values[torch.arange(batch) % POOL].to(model.device) for values in inputs)
+        q, v, a = (
+            values[torch.arange(batch) % POOL].to(model.device) for values in inputs
+        )
         return partial(kinematics_case, function, robot, model, q, v, a)
-    return partial(ik_case, function, robot, model, ik_q[:batch].to(model.device), start)
+    return partial(
+        ik_case, function, robot, model, ik_q[:batch].to(model.device), start
+    )
 
 
 def warm_compiler(device: torch.device, modes: list[str]) -> None:
@@ -604,7 +799,10 @@ def warm_compiler(device: torch.device, modes: list[str]) -> None:
 
 
 def better_robot_rows(
-    args: argparse.Namespace, device: torch.device, rows: list[dict[str, Any]], save: Callable[[], None]
+    args: argparse.Namespace,
+    device: torch.device,
+    rows: list[dict[str, Any]],
+    save: Callable[[], None],
 ) -> None:
     """Append the rows of ``--robots`` x ``--functions`` x passes x ``--batches`` x ``--modes`` (module docstring),
     saving after each."""
@@ -612,26 +810,67 @@ def better_robot_rows(
     for robot in args.robots:
         model = load_model(robot, args.dtype, torch.device("cpu"))
         generator = torch.Generator().manual_seed(0)
-        pool_q = torch.stack([model.random_configuration(generator=generator) for _ in range(POOL)])
-        pool_v, pool_a = (torch.randn(POOL, model.nv, generator=generator, dtype=args.dtype) for _ in range(2))
+        pool_q = torch.stack(
+            [model.random_configuration(generator=generator) for _ in range(POOL)]
+        )
+        pool_v, pool_a = (
+            torch.randn(POOL, model.nv, generator=generator, dtype=args.dtype)
+            for _ in range(2)
+        )
         start = start_configuration(robot, model)
         draws = start.expand(max(POOL, *args.batches), model.nq).contiguous()
-        ik_q = br.terms.random_start(model, draws, generator=torch.Generator().manual_seed(2))  # starts draw seed 1
+        ik_q = br.terms.random_start(
+            model, draws, generator=torch.Generator().manual_seed(2)
+        )  # starts draw seed 1
         model, start = model.to(device=device), start.to(device)
-        stopped: dict[tuple[str, bool, str], str] = {}  # (function, grad, mode) -> why its larger batches are skipped
+        stopped: dict[
+            tuple[str, bool, str], str
+        ] = {}  # (function, grad, mode) -> why its larger batches are skipped
         for function in args.functions:
-            fn, warm_args, _ = make_case(function, robot, model, 1, (pool_q, pool_v, pool_a), ik_q, start)()
+            fn, warm_args, _ = make_case(
+                function, robot, model, 1, (pool_q, pool_v, pool_a), ik_q, start
+            )()
             with torch.no_grad():
-                fn(*warm_args)  # fills the model's memo: no compiled row traces its construction
-            pool_solve = cache(partial(pool_accuracy, function, robot, model, ik_q[:POOL].to(device), start))
-            for grad in (False, True) if args.grad and function in KINEMATICS else (False,):
+                fn(
+                    *warm_args
+                )  # fills the model's memo: no compiled row traces its construction
+            pool_solve = cache(
+                partial(
+                    pool_accuracy, function, robot, model, ik_q[:POOL].to(device), start
+                )
+            )
+            for grad in (
+                (False, True) if args.grad and function in KINEMATICS else (False,)
+            ):
                 for batch in args.batches:
-                    case = make_case(function, robot, model, batch, (pool_q, pool_v, pool_a), ik_q, start)
+                    case = make_case(
+                        function,
+                        robot,
+                        model,
+                        batch,
+                        (pool_q, pool_v, pool_a),
+                        ik_q,
+                        start,
+                    )
                     eager_output = output = None
                     for mode in args.modes:
-                        row: dict[str, Any] = {"library": "better_robot", "function": function, "robot": robot}
-                        row |= {"device": device.type, "dtype": str(args.dtype).removeprefix("torch."), "batch": batch}
-                        row |= {"mode": mode, "grad": grad, "nq": model.nq, "nv": model.nv, "loadavg": load_average()}
+                        row: dict[str, Any] = {
+                            "library": "better_robot",
+                            "function": function,
+                            "robot": robot,
+                        }
+                        row |= {
+                            "device": device.type,
+                            "dtype": str(args.dtype).removeprefix("torch."),
+                            "batch": batch,
+                        }
+                        row |= {
+                            "mode": mode,
+                            "grad": grad,
+                            "nq": model.nq,
+                            "nv": model.nv,
+                            "loadavg": load_average(),
+                        }
                         if (function, grad, mode) in stopped:
                             row["skipped"] = stopped[function, grad, mode]
                         else:
@@ -645,7 +884,9 @@ def better_robot_rows(
                                 grad=grad,
                                 compiler=adapter(function),
                             )
-                            fields, output = row_fields(measured, pool_solve if batch < POOL else None)
+                            fields, output = row_fields(
+                                measured, pool_solve if batch < POOL else None
+                            )
                             row |= fields
                             eager_output = output if mode == "eager" else eager_output
                             reason = stop_reason(row, args)
@@ -654,7 +895,9 @@ def better_robot_rows(
                         rows.append(row)
                         save()
                         print_row(row)
-                    eager_output = output = None  # free the batch's tensors before the next batch
+                    eager_output = output = (
+                        None  # free the batch's tensors before the next batch
+                    )
                     if device.type == "cuda":
                         torch.cuda.empty_cache()
 
@@ -678,8 +921,12 @@ def pinocchio_rows(args: argparse.Namespace) -> list[dict[str, Any]]:
         frame = model.getFrameId(IK_FRAMES[robot][0])
         calls = {
             "forward_kinematics": lambda: pin.forwardKinematics(model, data, q),
-            "forward_kinematics_frames": lambda: pin.framesForwardKinematics(model, data, q),
-            "frame_jacobian": lambda: pin.computeFrameJacobian(model, data, q, frame, pin.LOCAL_WORLD_ALIGNED),
+            "forward_kinematics_frames": lambda: pin.framesForwardKinematics(
+                model, data, q
+            ),
+            "frame_jacobian": lambda: pin.computeFrameJacobian(
+                model, data, q, frame, pin.LOCAL_WORLD_ALIGNED
+            ),
             "joint_jacobians": lambda: pin.computeJointJacobians(model, data, q),
             "inverse_dynamics": lambda: pin.rnea(model, data, q, v, a),
             "mass_matrix": lambda: pin.crba(model, data, q),
@@ -687,8 +934,20 @@ def pinocchio_rows(args: argparse.Namespace) -> list[dict[str, Any]]:
             "center_of_mass": lambda: pin.centerOfMass(model, data, q),
         }
         for function in (name for name in args.functions if name in calls):
-            row = {"library": "pinocchio", "function": function, "robot": robot, "device": "cpu", "dtype": "float64"}
-            row |= {"batch": 1, "mode": "c++", "nq": model.nq, "nv": model.nv, "loadavg": load_average()}
+            row = {
+                "library": "pinocchio",
+                "function": function,
+                "robot": robot,
+                "device": "cpu",
+                "dtype": "float64",
+            }
+            row |= {
+                "batch": 1,
+                "mode": "c++",
+                "nq": model.nq,
+                "nv": model.nv,
+                "loadavg": load_average(),
+            }
             calls[function]()
             rows.append(row | time_call(calls[function], lambda: None, args.repeats))
             print_row(rows[-1])
@@ -713,9 +972,13 @@ def print_row(row: dict[str, Any]) -> None:
 def run(args: argparse.Namespace) -> None:
     """Measure the rows and write the JSON (module docstring)."""
     if any(os.environ.get(name) != value for name, value in FIXED_MALLOC.items()):
-        os.execve(sys.executable, [sys.executable, *sys.argv], {**os.environ, **FIXED_MALLOC})
+        os.execve(
+            sys.executable, [sys.executable, *sys.argv], {**os.environ, **FIXED_MALLOC}
+        )
     if os.environ.get("BETTER_ROBOT_INTERNAL_CHECKS") == "1":
-        sys.exit("BETTER_ROBOT_INTERNAL_CHECKS=1 adds host syncs and operators: unset it to benchmark")
+        sys.exit(
+            "BETTER_ROBOT_INTERNAL_CHECKS=1 adds host syncs and operators: unset it to benchmark"
+        )
     torch.set_num_threads(args.threads)  # noqa: TID251 - a benchmark pins its threads so rows compare; C-DEP-3 binds the library
     device = torch.device(args.device)
     src_root = Path(br.__file__).resolve().parents[2]
@@ -725,7 +988,9 @@ def run(args: argparse.Namespace) -> None:
         "dirty": bool(git(REPO_ROOT, "status", "--porcelain", "--", "benchmarks")),
         "src_root": str(src_root),
         "src_commit": git(src_root, "rev-parse", "HEAD"),
-        "src_tree": git(src_root, "rev-parse", "HEAD:src"),  # equal trees: the same library
+        "src_tree": git(
+            src_root, "rev-parse", "HEAD:src"
+        ),  # equal trees: the same library
         "src_dirty": bool(git(src_root, "status", "--porcelain", "--", "src")),
         "command": shlex.join(sys.argv),
         "torch": torch.__version__,
@@ -745,7 +1010,13 @@ def run(args: argparse.Namespace) -> None:
     }
     if device.type == "cuda":
         meta["gpu_start"] = gpu_state(device)
-    out = args.out or REPO_ROOT / "benchmarks" / "results" / f"speed_{meta['commit'][:7]}_{args.device}.json"
+    out = (
+        args.out
+        or REPO_ROOT
+        / "benchmarks"
+        / "results"
+        / f"speed_{meta['commit'][:7]}_{args.device}.json"
+    )
     out.parent.mkdir(parents=True, exist_ok=True)
     rows: list[dict[str, Any]] = []
 
@@ -770,7 +1041,11 @@ def run(args: argparse.Namespace) -> None:
 
 def per_sample_us(row: dict[str, Any]) -> float | None:
     """Microseconds per sample of a timed row."""
-    return 1e6 * row["seconds_per_call"] / row["batch"] if "seconds_per_call" in row else None
+    return (
+        1e6 * row["seconds_per_call"] / row["batch"]
+        if "seconds_per_call" in row
+        else None
+    )
 
 
 def spread(row: dict[str, Any]) -> float | None:
@@ -778,7 +1053,9 @@ def spread(row: dict[str, Any]) -> float | None:
     if row.get("seconds_spread") is not None:
         return row["seconds_spread"]
     if "seconds_per_call_q75" in row:
-        return (row["seconds_per_call_q75"] - row["seconds_per_call_q25"]) / row["seconds_per_call"]
+        return (row["seconds_per_call_q75"] - row["seconds_per_call_q25"]) / row[
+            "seconds_per_call"
+        ]
     return None
 
 
@@ -788,38 +1065,67 @@ def ratio(numerator: dict[str, Any], denominator: dict[str, Any]) -> str:
     value = per_sample_us(numerator) / per_sample_us(denominator)
     spreads = [spread(numerator), spread(denominator)]
     mark = "?" if None in spreads else "~" if abs(value - 1) <= sum(spreads) else ""
-    return f"{value:.3g}x{mark}{'*' if numerator['dtype'] != denominator['dtype'] else ''}"
+    return (
+        f"{value:.3g}x{mark}{'*' if numerator['dtype'] != denominator['dtype'] else ''}"
+    )
 
 
 def row_key(row: dict[str, Any]) -> tuple:
     """What makes a row of a run the same row of another run."""
-    return row["function"], row["robot"], row["device"], row["dtype"], row["batch"], row["mode"], bool(row.get("grad"))
+    return (
+        row["function"],
+        row["robot"],
+        row["device"],
+        row["dtype"],
+        row["batch"],
+        row["mode"],
+        bool(row.get("grad")),
+    )
 
 
-def match_reference(candidates: list[dict[str, Any]], library: str, row: dict[str, Any]) -> dict[str, Any] | None:
+def match_reference(
+    candidates: list[dict[str, Any]], library: str, row: dict[str, Any]
+) -> dict[str, Any] | None:
     """The row of ``library`` among ``candidates`` that ``row`` compares with (module docstring), if any."""
     serial = library in SERIAL_REFERENCES
     matches = [
         candidate
         for candidate in candidates
-        if (candidate["function"], REFERENCE_ROBOTS.get((library, candidate["robot"]), candidate["robot"]))
+        if (
+            candidate["function"],
+            REFERENCE_ROBOTS.get((library, candidate["robot"]), candidate["robot"]),
+        )
         == (row["function"], row["robot"])
-        and (serial or (candidate["device"], candidate["batch"]) == (row["device"], row["batch"]))
+        and (
+            serial
+            or (candidate["device"], candidate["batch"])
+            == (row["device"], row["batch"])
+        )
         and not row.get("grad")
     ]
-    return min(matches, key=lambda candidate: candidate["dtype"] != row["dtype"], default=None)
+    return min(
+        matches, key=lambda candidate: candidate["dtype"] != row["dtype"], default=None
+    )
 
 
-def reference_cells(library: str, match: dict[str, Any] | None, row: dict[str, Any], *, ik: bool) -> list[str]:
+def reference_cells(
+    library: str, match: dict[str, Any] | None, row: dict[str, Any], *, ik: bool
+) -> list[str]:
     """The cells of one reference library for ``row``: time per sample, run, IK cells, ratio; then the note."""
     run_cell = f"{match['dtype']} {match['mode']}" if match else "-"
     if match and match.get("nv") not in (None, row.get("nv")):
         run_cell += f" nv {match['nv']}"
-    cells = [number(per_sample_us(match) if match else None), run_cell] + (ik_cells(match) if ik else [])
+    cells = [number(per_sample_us(match) if match else None), run_cell] + (
+        ik_cells(match) if ik else []
+    )
     not_comparable = NOT_COMPARABLE.get((library, row["function"])) if match else None
     if not_comparable:
         return [*cells, "n/c", f"{library}: {not_comparable}"]
-    return [*cells, ratio(row, match) if match and "seconds_per_call" in row else "-", ""]
+    return [
+        *cells,
+        ratio(row, match) if match and "seconds_per_call" in row else "-",
+        "",
+    ]
 
 
 def table(args: argparse.Namespace) -> None:
@@ -844,34 +1150,73 @@ def table(args: argparse.Namespace) -> None:
             row["batch"],
         )
     )
-    old_rows = [row for path in args.before for row in json.loads(path.read_text())["rows"]]
-    before = {row_key(row): row for row in old_rows if row["library"] == "better_robot" and "seconds_per_call" in row}
+    old_rows = [
+        row for path in args.before for row in json.loads(path.read_text())["rows"]
+    ]
+    before = {
+        row_key(row): row
+        for row in old_rows
+        if row["library"] == "better_robot" and "seconds_per_call" in row
+    }
     references: dict[str, list[dict[str, Any]]] = {}
-    for row in runs + [row for path in args.reference for row in json.loads(path.read_text())["rows"]]:
+    for row in runs + [
+        row for path in args.reference for row in json.loads(path.read_text())["rows"]
+    ]:
         if row["library"] != "better_robot" and "seconds_per_call" in row:
             references.setdefault(row["library"], []).append(row)
     for ik in (False, True):
         section = [row for row in ours if (row["function"] in KINEMATICS) != ik]
         libraries = [
-            name for name, rows in references.items() if any((r["function"] in KINEMATICS) != ik for r in rows)
+            name
+            for name, rows in references.items()
+            if any((r["function"] in KINEMATICS) != ik for r in rows)
         ]
         if not section:
             continue
-        header = ["function", "robot", "device", "dtype", "batch", "mode"] + ([] if ik else ["pass"])
-        header += ["us/sample", "spread", "n", "compile s"] + (["iterations", "us/iteration", "success"] if ik else [])
+        header = ["function", "robot", "device", "dtype", "batch", "mode"] + (
+            [] if ik else ["pass"]
+        )
+        header += ["us/sample", "spread", "n", "compile s"] + (
+            ["iterations", "us/iteration", "success"] if ik else []
+        )
         header += [] if ik else ["faults/call"]
-        header += ["before us/sample", "before/after"] + (["before success"] if ik else []) if args.before else []
+        header += (
+            ["before us/sample", "before/after"] + (["before success"] if ik else [])
+            if args.before
+            else []
+        )
         for library in libraries:
             header += [f"{library} us/sample", f"{library} run"]
-            header += [f"{library} iterations", f"{library} us/iteration", f"{library} success"] if ik else []
+            header += (
+                [
+                    f"{library} iterations",
+                    f"{library} us/iteration",
+                    f"{library} success",
+                ]
+                if ik
+                else []
+            )
             header += [f"ours/{library}"]
         print("| " + " | ".join([*header, "note"]) + " |")
         print("|" + "---|" * (len(header) + 1))
         for row in section:
-            cells = [row["function"], row["robot"], row["device"], row["dtype"], str(row["batch"]), row["mode"]]
+            cells = [
+                row["function"],
+                row["robot"],
+                row["device"],
+                row["dtype"],
+                str(row["batch"]),
+                row["mode"],
+            ]
             cells += [] if ik else ["fwd+bwd" if row.get("grad") else "fwd"]
-            cells += [number(per_sample_us(row)), percent(spread(row)), str(row.get("samples", "-"))]
-            cells += [number(row.get("compile_seconds"))] + (ik_cells(row) if ik else [number(row.get("page_faults"))])
+            cells += [
+                number(per_sample_us(row)),
+                percent(spread(row)),
+                str(row.get("samples", "-")),
+            ]
+            cells += [number(row.get("compile_seconds"))] + (
+                ik_cells(row) if ik else [number(row.get("page_faults"))]
+            )
             notes = [str(row.get("error") or row.get("skipped") or "")[:60]]
             notes.append("GPU shared" if row.get("gpu_other_pids") else "")
             large = row["device"] == "cpu" and row["batch"] > CPU_HEADLINE_BATCH
@@ -880,13 +1225,19 @@ def table(args: argparse.Namespace) -> None:
                 old = before.get(row_key(row))
                 cells += [number(per_sample_us(old) if old else None)]
                 cells += [ratio(old, row) if old and "seconds_per_call" in row else "-"]
-                cells += [number(old.get("success_rate") if old else None)] if ik else []
+                cells += (
+                    [number(old.get("success_rate") if old else None)] if ik else []
+                )
             for library in libraries:
                 match = match_reference(references[library], library, row)
                 *reference, note = reference_cells(library, match, row, ik=ik)
                 cells += reference
                 notes.append(note)
-            print("| " + " | ".join([*cells, "; ".join(note for note in notes if note)]) + " |")
+            print(
+                "| "
+                + " | ".join([*cells, "; ".join(note for note in notes if note)])
+                + " |"
+            )
         print()
 
 
@@ -919,15 +1270,37 @@ def parse_args() -> argparse.Namespace:
         command.add_argument("--functions", default=",".join(FUNCTIONS))
         command.add_argument("--robots", default=",".join(ROBOTS))
         command.add_argument("--batches", default=BATCHES)
-        command.add_argument("--modes", default=None, help="default: eager,compile on cpu, and reduce-overhead on cuda")
+        command.add_argument(
+            "--modes",
+            default=None,
+            help="default: eager,compile on cpu, and reduce-overhead on cuda",
+        )
     run_parser, table_parser = commands.choices["run"], commands.choices["table"]
     run_parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
-    run_parser.add_argument("--dtype", choices=("float32", "float64"), default="float32")
-    run_parser.add_argument("--grad", action="store_true", help="add forward-and-backward rows of the kinematics")
-    run_parser.add_argument("--repeats", type=int, default=15, help="most samples per row")
+    run_parser.add_argument(
+        "--dtype", choices=("float32", "float64"), default="float32"
+    )
+    run_parser.add_argument(
+        "--grad",
+        action="store_true",
+        help="add forward-and-backward rows of the kinematics",
+    )
+    run_parser.add_argument(
+        "--repeats", type=int, default=15, help="most samples per row"
+    )
     run_parser.add_argument("--threads", type=int, default=1)
-    run_parser.add_argument("--max-call-s", type=float, default=5.0, help="skip larger batches past this call time")
-    run_parser.add_argument("--max-compile-s", type=float, default=300.0, help="skip larger batches past this compile")
+    run_parser.add_argument(
+        "--max-call-s",
+        type=float,
+        default=5.0,
+        help="skip larger batches past this call time",
+    )
+    run_parser.add_argument(
+        "--max-compile-s",
+        type=float,
+        default=300.0,
+        help="skip larger batches past this compile",
+    )
     run_parser.add_argument("--out", type=Path, default=None)
     table_parser.add_argument("run", type=Path, nargs="+")
     table_parser.add_argument("--before", type=Path, nargs="*", default=[])
@@ -938,15 +1311,23 @@ def parse_args() -> argparse.Namespace:
     args.batches = [int(batch) for batch in args.batches.split(",")]
     unknown = (set(args.functions) - set(FUNCTIONS)) | (set(args.robots) - set(ROBOTS))
     if unknown:
-        parser.error(f"unknown functions or robots {sorted(unknown)}: use {','.join(FUNCTIONS)} and {','.join(ROBOTS)}")
+        parser.error(
+            f"unknown functions or robots {sorted(unknown)}: use {','.join(FUNCTIONS)} and {','.join(ROBOTS)}"
+        )
     if args.command == "run":
         args.dtype = getattr(torch, args.dtype)
-        default_modes = "eager,compile,reduce-overhead" if args.device == "cuda" else "eager,compile"
+        default_modes = (
+            "eager,compile,reduce-overhead"
+            if args.device == "cuda"
+            else "eager,compile"
+        )
         args.modes = (args.modes or default_modes).split(",")
     else:
         args.modes = (args.modes or ",".join(MODES)).split(",")
     if set(args.modes) - set(MODES):
-        parser.error(f"unknown modes {sorted(set(args.modes) - set(MODES))}: use {','.join(MODES)}")
+        parser.error(
+            f"unknown modes {sorted(set(args.modes) - set(MODES))}: use {','.join(MODES)}"
+        )
     return args
 
 

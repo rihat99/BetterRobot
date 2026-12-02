@@ -39,19 +39,27 @@ class CameraFrustum:
     def __post_init__(self) -> None:
         """Raise ``ShapeError`` unless ``pose`` is ``(7,)``."""
         if np.shape(self.pose) != (7,):
-            raise ShapeError(f"pose must be (7,) = [x, y, z, qx, qy, qz, qw], got {np.shape(self.pose)}")
+            raise ShapeError(
+                f"pose must be (7,) = [x, y, z, qx, qy, qz, qw], got {np.shape(self.pose)}"
+            )
 
     @override
     def __repr__(self) -> str:
         pose = np.round(np.asarray(self.pose, dtype=np.float64), 3).tolist()
-        return f"CameraFrustum(pose={pose}, fov={self.fov:.3f}, aspect={self.aspect:.3f})"
+        return (
+            f"CameraFrustum(pose={pose}, fov={self.fov:.3f}, aspect={self.aspect:.3f})"
+        )
 
     @classmethod
     def from_camera(cls, camera: Any) -> CameraFrustum:
         """The frustum of a ``viser.CameraHandle`` (``client.camera``) now, its scalar-first ``wxyz`` reordered."""
         wxyz = np.asarray(camera.wxyz, dtype=np.float64)
         position = np.asarray(camera.position, dtype=np.float64)
-        return cls(np.concatenate([position, wxyz[[1, 2, 3, 0]]]), fov=float(camera.fov), aspect=float(camera.aspect))
+        return cls(
+            np.concatenate([position, wxyz[[1, 2, 3, 0]]]),
+            fov=float(camera.fov),
+            aspect=float(camera.aspect),
+        )
 
 
 def _world(vertices: np.ndarray, pose: np.ndarray | None) -> np.ndarray:
@@ -60,8 +68,12 @@ def _world(vertices: np.ndarray, pose: np.ndarray | None) -> np.ndarray:
         return vertices
     pose = np.asarray(pose, dtype=np.float64)
     if pose.shape != (7,):
-        raise ShapeError(f"pose must be (7,) = [x, y, z, qx, qy, qz, qw] or None, got {pose.shape}")
-    return se3.act(torch.from_numpy(pose), torch.from_numpy(np.asarray(vertices, dtype=np.float64))).numpy()
+        raise ShapeError(
+            f"pose must be (7,) = [x, y, z, qx, qy, qz, qw] or None, got {pose.shape}"
+        )
+    return se3.act(
+        torch.from_numpy(pose), torch.from_numpy(np.asarray(vertices, dtype=np.float64))
+    ).numpy()
 
 
 def ray_hit(
@@ -86,7 +98,11 @@ def ray_hit(
     det = (edge1 * pvec).sum(-1)
     # det is |direction| |edge1| |edge2| times two sines (ray to plane, corner angle): an absolute floor of 1e-8 dropped
     # every triangle with edges under 1e-4 m; "<=" still drops a zero-area triangle.
-    scale = np.linalg.norm(direction) * np.linalg.norm(edge1, axis=-1) * np.linalg.norm(edge2, axis=-1)
+    scale = (
+        np.linalg.norm(direction)
+        * np.linalg.norm(edge1, axis=-1)
+        * np.linalg.norm(edge2, axis=-1)
+    )
     parallel = np.abs(det) <= 1e-8 * scale
     inv_det = 1.0 / np.where(parallel, 1.0, det)
     tvec = origin - v0
@@ -103,7 +119,12 @@ def ray_hit(
 
 
 def nearest_on_ray(
-    points: np.ndarray, origin: np.ndarray, *, direction: np.ndarray, radius: float, pose: np.ndarray | None = None
+    points: np.ndarray,
+    origin: np.ndarray,
+    *,
+    direction: np.ndarray,
+    radius: float,
+    pose: np.ndarray | None = None,
 ) -> int | None:
     """Index of the point of ``points (N, 3)`` within ``radius`` of the ray from ``origin (3,)`` that lies nearest
     ``origin`` along it, or ``None``.
@@ -120,11 +141,17 @@ def nearest_on_ray(
 
 
 def vertices_in_sphere(
-    vertices: np.ndarray, center: np.ndarray, *, radius: float, pose: np.ndarray | None = None
+    vertices: np.ndarray,
+    center: np.ndarray,
+    *,
+    radius: float,
+    pose: np.ndarray | None = None,
 ) -> np.ndarray:
     """Indices ``(K,)`` of ``vertices (V, 3)`` within ``radius`` of ``center (3,)``; ``pose (7,)`` places vertices
     given in a tag's frame."""
-    distance_squared = ((np.asarray(_world(vertices, pose)) - np.asarray(center)) ** 2).sum(-1)
+    distance_squared = (
+        (np.asarray(_world(vertices, pose)) - np.asarray(center)) ** 2
+    ).sum(-1)
     return np.nonzero(distance_squared <= radius * radius)[0]
 
 
@@ -154,7 +181,9 @@ def project(
     ``+z`` (positive in front of it). ``pose (7,)`` places vertices given in a tag's frame."""
     view = np.asarray(camera.pose, dtype=np.float64)
     xyzw = view[3:] / max(float(np.linalg.norm(view[3:])), 1e-8)
-    world = torch.from_numpy(np.asarray(_world(vertices, pose), dtype=np.float64) - view[:3])
+    world = torch.from_numpy(
+        np.asarray(_world(vertices, pose), dtype=np.float64) - view[:3]
+    )
     camera_space = so3.act(so3.inverse(torch.from_numpy(xyzw)), world).numpy()
     depth = camera_space[..., 2]
     safe_depth = np.where(depth > 0, depth, 1.0)

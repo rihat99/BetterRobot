@@ -97,7 +97,9 @@ def test_xfail_call():
     [(SKIPS, {"failed": 5, "errors": 3}), (XFAILS, {"failed": 4})],
     ids=["skips", "xfails"],
 )
-def test_every_skip_or_xfail_spelling_fails(pytester: pytest.Pytester, planted: str, outcomes: dict[str, int]) -> None:
+def test_every_skip_or_xfail_spelling_fails(
+    pytester: pytest.Pytester, planted: str, outcomes: dict[str, int]
+) -> None:
     """Every planted test fails and pytest exits nonzero; the three that skip in setup (two marks, a fixture) report
     as errors. The xfails run alone, as pytest's exit code ignores a failed report that still carries ``wasxfail``
     (a strict xpass fails without the plugin, so it is not planted)."""
@@ -111,7 +113,9 @@ def test_every_skip_or_xfail_spelling_fails(pytester: pytest.Pytester, planted: 
 def test_a_module_skipped_at_collection_fails(pytester: pytest.Pytester) -> None:
     """A module-level ``importorskip`` is a collection error, not a skipped module."""
     pytester.makeconftest(CONFTEST)
-    pytester.makepyfile(test_planted='import pytest\n\npytest.importorskip("a_module_that_does_not_exist")\n')
+    pytester.makepyfile(
+        test_planted='import pytest\n\npytest.importorskip("a_module_that_does_not_exist")\n'
+    )
     result = pytester.runpytest("-p", "no:cacheprovider")
     assert result.parseoutcomes() == {"errors": 1}, result.outlines
     assert result.ret == pytest.ExitCode.INTERRUPTED, result.outlines
@@ -121,7 +125,11 @@ def _tier_drops(path: str, source: str) -> list[str]:
     """``collect_ignore`` named in a conftest, in ``source``."""
     found = []
     for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Name) and node.id in COLLECT_IGNORE and path.endswith("conftest.py"):
+        if (
+            isinstance(node, ast.Name)
+            and node.id in COLLECT_IGNORE
+            and path.endswith("conftest.py")
+        ):
             found.append(f"{path}: {node.id}")
     return found
 
@@ -129,7 +137,11 @@ def _tier_drops(path: str, source: str) -> list[str]:
 def test_no_test_is_dropped_from_every_tier() -> None:
     """Every Python file under ``tests/``, committed or not, as pytest collects it."""
     files = sorted((REPO / "tests").rglob("*.py"))
-    assert [drop for file in files for drop in _tier_drops(file.relative_to(REPO).as_posix(), file.read_text())] == []
+    assert [
+        drop
+        for file in files
+        for drop in _tier_drops(file.relative_to(REPO).as_posix(), file.read_text())
+    ] == []
 
 
 @pytest.mark.parametrize(

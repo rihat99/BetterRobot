@@ -23,7 +23,9 @@ class JointFixed(JointModel):
 
     @override
     def placement(self, q: torch.Tensor) -> torch.Tensor:
-        return q.new_tensor([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]).expand(*q.shape[:-1], 7)
+        return q.new_tensor([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]).expand(
+            *q.shape[:-1], 7
+        )
 
     @override
     def motion_subspace(self, q: torch.Tensor) -> torch.Tensor:
@@ -34,5 +36,7 @@ class JointFixed(JointModel):
         return torch.zeros(0)
 
     @override
-    def random(self, generator: torch.Generator, *, lower: torch.Tensor, upper: torch.Tensor) -> torch.Tensor:
+    def random(
+        self, generator: torch.Generator, *, lower: torch.Tensor, upper: torch.Tensor
+    ) -> torch.Tensor:
         return torch.zeros(0, dtype=lower.dtype, device=lower.device)

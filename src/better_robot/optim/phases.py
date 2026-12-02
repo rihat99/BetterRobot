@@ -45,7 +45,11 @@ class Phase:
     weights: Mapping[str, float] | None = None
     free: Mapping[str, torch.Tensor] | None = None
     on_start: (
-        Callable[[Problem, dict[str, torch.Tensor]], tuple[Mapping[str, torch.Tensor], Mapping[str, Any]]] | None
+        Callable[
+            [Problem, dict[str, torch.Tensor]],
+            tuple[Mapping[str, torch.Tensor], Mapping[str, Any]],
+        ]
+        | None
     ) = None
     on_step: Callable[[Problem, State], None] | None = None
     stop_every: int = 1
@@ -63,14 +67,24 @@ class Result:
     """Outcome of ``run``: the solved variables ``x`` (``result.x["q"]``), their loss and the solve's record."""
 
     x: dict[str, torch.Tensor] = field(repr=False)
-    loss: torch.Tensor = field(repr=False)  #: ``(B,)`` final loss under the last phase's weights.
+    loss: torch.Tensor = field(
+        repr=False
+    )  #: ``(B,)`` final loss under the last phase's weights.
     _: KW_ONLY
-    done: torch.Tensor = field(repr=False)  #: ``(B,)`` convergence flag of the last phase.
+    done: torch.Tensor = field(
+        repr=False
+    )  #: ``(B,)`` convergence flag of the last phase.
     iterations: int  #: total steps taken.
-    history: dict[str, torch.Tensor] = field(default_factory=dict, repr=False)  #: ``{phase: (steps, B)}`` losses.
+    history: dict[str, torch.Tensor] = field(
+        default_factory=dict, repr=False
+    )  #: ``{phase: (steps, B)}`` losses.
     #: ``{phase: {key: (steps, B)}}`` per-step solver diagnostics (key set: ``State`` docstring).
-    diagnostics: dict[str, dict[str, torch.Tensor]] = field(default_factory=dict, repr=False)
-    state: State | None = None  #: final solver state of the last phase; pass as ``state=`` to warm-start.
+    diagnostics: dict[str, dict[str, torch.Tensor]] = field(
+        default_factory=dict, repr=False
+    )
+    state: State | None = (
+        None  #: final solver state of the last phase; pass as ``state=`` to warm-start.
+    )
 
 
 def run(
@@ -90,9 +104,13 @@ def run(
     ``ArgumentError`` or ``ShapeError`` otherwise).
     """
     if state is not None and not isinstance(state, State):
-        raise ArgumentError(f"state must be a solver State (e.g. Result.state), got {type(state).__name__}")
+        raise ArgumentError(
+            f"state must be a solver State (e.g. Result.state), got {type(state).__name__}"
+        )
     start = x if x is not None else state.x if state is not None else problem.variables
-    current = {name: value.detach() for name, value in checked_values(problem, start).items()}
+    current = {
+        name: value.detach() for name, value in checked_values(problem, start).items()
+    }
     history: dict[str, torch.Tensor] = {}
     diagnostics: dict[str, dict[str, torch.Tensor]] = {}
     total, view, warm, state = 0, problem, state, None
@@ -124,24 +142,41 @@ def run(
             state = (
                 phase.solver.step(view, state)
                 if phase.step is None
-                else replace(phase.step(view, replace(state, iteration=0)), iteration=state.iteration + 1)
+                else replace(
+                    phase.step(view, replace(state, iteration=0)),
+                    iteration=state.iteration + 1,
+                )
             )
             losses.append(state.loss)
-            steps.append({key: state.extra[key] for key in DIAGNOSTICS if key in state.extra})
+            steps.append(
+                {key: state.extra[key] for key in DIAGNOSTICS if key in state.extra}
+            )
             if phase.on_step is not None:
                 phase.on_step(view, state)
-            if phase.stop_every and (iteration + 1) % phase.stop_every == 0 and bool(state.done.all()):
+            if (
+                phase.stop_every
+                and (iteration + 1) % phase.stop_every == 0
+                and bool(state.done.all())
+            ):
                 break
         total += state.iteration
         current = {name: value.detach() for name, value in state.x.items()}
         if losses:
             history[phase.name] = torch.stack(losses)
-            diagnostics[phase.name] = {key: torch.stack([step[key] for step in steps]) for key in steps[0]}
+            diagnostics[phase.name] = {
+                key: torch.stack([step[key] for step in steps]) for key in steps[0]
+            }
     with torch.no_grad():
         loss = view.loss(current)
     done = state.done if state is not None else torch.zeros_like(loss, dtype=torch.bool)
     return Result(
-        x=current, loss=loss, done=done, iterations=total, history=history, diagnostics=diagnostics, state=state
+        x=current,
+        loss=loss,
+        done=done,
+        iterations=total,
+        history=history,
+        diagnostics=diagnostics,
+        state=state,
     )
 
 
@@ -157,7 +192,12 @@ def solve(
     """Run one solver for at most ``iterations`` steps; ``state`` warm-starts it (see ``run``), ``step`` replaces
     ``solver.step`` (see ``Phase``) and is that same solver's step, such as
     ``kinematics.compiled(lambda problem, state: solver.step(problem, state))`` of the ``solver`` passed here."""
-    return run(problem, [Phase(solver=solver, iterations=iterations, step=step)], x=x, state=state)
+    return run(
+        problem,
+        [Phase(solver=solver, iterations=iterations, step=step)],
+        x=x,
+        state=state,
+    )
 
 
 def solve_layer(
@@ -184,7 +224,9 @@ def solve_layer(
         raise ArgumentError(f"damping must be at least 0, got {damping}")
     others = [term.name for term in active_terms(problem) if term.kind != "residual"]
     if others:
-        raise ArgumentError(f"solve_layer supports residual terms only; active scalar or constraint terms: {others}")
+        raise ArgumentError(
+            f"solve_layer supports residual terms only; active scalar or constraint terms: {others}"
+        )
     result = solve(problem, solver, iterations=iterations, x=x)
     normal, _ = problem.linearize(result.x)
     _, g, _ = problem.gradient(result.x, create_graph=True)
@@ -195,7 +237,10 @@ def solve_layer(
     step = normal.solve(damping, g=g)
     # The unclamped retract: x* itself, carrying the derivative of the step (an active bound has none).
     slices, zero = problem.slices(), step - step.detach()
-    attached = {name: problem.manifolds[name].retract(value, zero[:, slices[name]]) for name, value in result.x.items()}
+    attached = {
+        name: problem.manifolds[name].retract(value, zero[:, slices[name]])
+        for name, value in result.x.items()
+    }
     return replace(result, x=attached)
 
 

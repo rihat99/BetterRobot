@@ -11,14 +11,25 @@ import torch
 
 from ..kinematics import KinematicState
 from ..kinematics.forward import check_state
-from ..kinematics.configuration import full_tangent, reduced_columns, reduced_mass_matrix
+from ..kinematics.configuration import (
+    full_tangent,
+    reduced_columns,
+    reduced_mass_matrix,
+)
 from ..lie.checks import check_tensor
 from ..model._checks import expand_batch
 from ..model.model import Model
-from ._world import WorldKinematics, inverse_dynamics_full, mass_matrix_full, world_kinematics
+from ._world import (
+    WorldKinematics,
+    inverse_dynamics_full,
+    mass_matrix_full,
+    world_kinematics,
+)
 
 
-def _full_tangent(model: Model, batch: tuple[int, ...], value: torch.Tensor, name: str) -> torch.Tensor:
+def _full_tangent(
+    model: Model, batch: tuple[int, ...], value: torch.Tensor, name: str
+) -> torch.Tensor:
     """A checked ``(..., nv)`` tangent broadcast to the state's batch, flattened to ``(N, nv_full)``."""
     check_tensor(name, value, shape=(model.nv,), dtype=model.dtype, device=model.device)
     value = expand_batch(name, value, batch, (model.nv,))
@@ -45,22 +56,35 @@ def inverse_dynamics(
     """
     check_state(model, state)
     kin = world_kinematics(model, state)
-    v_full, a_full = _full_tangent(model, kin.batch, v, "v"), _full_tangent(model, kin.batch, a, "a")
+    v_full, a_full = (
+        _full_tangent(model, kin.batch, v, "v"),
+        _full_tangent(model, kin.batch, a, "a"),
+    )
     forces = _external_forces(model, kin.batch, external_forces)
     return _torques(model, kin, v_full, a_full, forces) + model.armature * a
 
 
-def _external_forces(model: Model, batch: tuple[int, ...], forces: torch.Tensor | None) -> torch.Tensor | None:
+def _external_forces(
+    model: Model, batch: tuple[int, ...], forces: torch.Tensor | None
+) -> torch.Tensor | None:
     """Checked ``external_forces (B..., njoints, 6)`` broadcast to the state's batch, flattened to ``(N, njoints, 6)``."""
     if forces is None:
         return None
     event = (model.njoints, 6)
-    check_tensor("external_forces", forces, shape=event, dtype=model.dtype, device=model.device)
-    return expand_batch("external_forces", forces, batch, event).reshape(math.prod(batch), *event)
+    check_tensor(
+        "external_forces", forces, shape=event, dtype=model.dtype, device=model.device
+    )
+    return expand_batch("external_forces", forces, batch, event).reshape(
+        math.prod(batch), *event
+    )
 
 
 def _torques(
-    model: Model, kin: WorldKinematics, v_full: torch.Tensor, a_full: torch.Tensor, forces: torch.Tensor | None
+    model: Model,
+    kin: WorldKinematics,
+    v_full: torch.Tensor,
+    a_full: torch.Tensor,
+    forces: torch.Tensor | None,
 ) -> torch.Tensor:
     """RNEA torques ``(B..., nv)`` without the armature term, from checked, flattened ``(N, nv_full)`` inputs."""
     gravity = model.gravity.broadcast_to(*kin.batch, 6).reshape(math.prod(kin.batch), 6)
@@ -104,19 +128,31 @@ def forward_dynamics(
     check_state(model, state)
     kin = world_kinematics(model, state)
     v_full = _full_tangent(model, kin.batch, v, "v")
-    bias = _torques(model, kin, v_full, torch.zeros_like(v_full), _external_forces(model, kin.batch, external_forces))
+    bias = _torques(
+        model,
+        kin,
+        v_full,
+        torch.zeros_like(v_full),
+        _external_forces(model, kin.batch, external_forces),
+    )
     check_tensor("tau", tau, shape=(model.nv,), dtype=model.dtype, device=model.device)
     tau = expand_batch("tau", tau, kin.batch, (model.nv,))
     # cholesky_ex and two triangular solves leave the check to us (torch.cholesky_solve reads its own back to the
     # host): no host sync, so the call can be captured in a CUDA graph.
     factor, info = torch.linalg.cholesky_ex(_mass_matrix(model, kin))
-    half = torch.linalg.solve_triangular(factor, (tau - bias).unsqueeze(-1), upper=False)
+    half = torch.linalg.solve_triangular(
+        factor, (tau - bias).unsqueeze(-1), upper=False
+    )
     ddq = torch.linalg.solve_triangular(factor.mT, half, upper=True).squeeze(-1)
     return torch.where((info == 0).unsqueeze(-1), ddq, torch.nan)
 
 
 def contact_wrenches(
-    model: Model, state: KinematicState, *, forces: torch.Tensor, frames: Sequence[int | str]
+    model: Model,
+    state: KinematicState,
+    *,
+    forces: torch.Tensor,
+    frames: Sequence[int | str],
 ) -> torch.Tensor:
     """``external_forces (B..., njoints, 6)`` of world ``forces (B..., C, 3)`` pushing at the origins of the ``C``
     frames ``frames`` (ids or names), for `inverse_dynamics` and `forward_dynamics`.
@@ -132,7 +168,11 @@ def contact_wrenches(
     forces = expand_batch("forces", forces, batch, event)
     ids = [model.frame_id(frame) for frame in frames]
     frame_ids = torch.as_tensor(ids, dtype=torch.long, device=forces.device)
-    parents = torch.as_tensor([model.frame_parent_joint_ids[i] for i in ids], dtype=torch.long, device=forces.device)
+    parents = torch.as_tensor(
+        [model.frame_parent_joint_ids[i] for i in ids],
+        dtype=torch.long,
+        device=forces.device,
+    )
     joint = state.joint_transforms[..., parents, :, :]  # (B..., C, 3, 4)
     lever = state.frame_translations[..., frame_ids, :] - joint[..., 3]
     rotation = joint[..., :3]

@@ -42,7 +42,9 @@ def read(page: Path | None = None) -> tuple[set[str], list[str]]:
             section = line
         elif line.startswith("| **"):
             cell = line.split("|")[1].strip().removeprefix("**").removesuffix("**")
-            terms |= {re.sub(r"[^a-z\d]", "", alias.lower()) for alias in cell.split(",")}
+            terms |= {
+                re.sub(r"[^a-z\d]", "", alias.lower()) for alias in cell.split(",")
+            }
         elif section == _EVERYDAY_SECTION and _EVERYDAY_LINE.fullmatch(line):
             everyday += line.removesuffix(",").split(", ")
     return terms, everyday
@@ -53,7 +55,9 @@ def _page() -> Traversable:
     this module is imported from (an editable install or ``src`` on the path)."""
     packaged = resources.files(__package__).joinpath("glossary.md")
     return (
-        packaged if packaged.is_file() else Path(__file__).resolve().parents[3] / "docs" / "reference" / "glossary.md"
+        packaged
+        if packaged.is_file()
+        else Path(__file__).resolve().parents[3] / "docs" / "reference" / "glossary.md"
     )
 
 
@@ -93,13 +97,19 @@ def unknown_words(package: str, vocabulary: set[str]) -> list[str]:
         name_words = words(name)
         if spelling(name_words, vocabulary) is None:
             spans = [
-                range(start, end) for start in range(len(name_words)) for end in range(start + 1, len(name_words) + 1)
+                range(start, end)
+                for start in range(len(name_words))
+                for end in range(start + 1, len(name_words) + 1)
             ]
             known = {
-                i for span in spans if entry("".join(name_words[span.start : span.stop]), vocabulary) for i in span
+                i
+                for span in spans
+                if entry("".join(name_words[span.start : span.stop]), vocabulary)
+                for i in span
             }
             missing.append(
-                f"{name} ({path}): " + ", ".join(word for i, word in enumerate(name_words) if i not in known)
+                f"{name} ({path}): "
+                + ", ".join(word for i, word in enumerate(name_words) if i not in known)
             )
     return missing
 
@@ -107,7 +117,11 @@ def unknown_words(package: str, vocabulary: set[str]) -> list[str]:
 def used_entries(package: str, vocabulary: set[str]) -> set[str]:
     """The entries of ``vocabulary`` that spell the public names of ``package``; an everyday word outside them is
     listed for nothing."""
-    return {found for name in _public_names(package) for found in spelling(words(name), vocabulary) or ()}
+    return {
+        found
+        for name in _public_names(package)
+        for found in spelling(words(name), vocabulary) or ()
+    }
 
 
 def _public_names(package: str) -> dict[str, str]:
@@ -115,9 +129,13 @@ def _public_names(package: str) -> dict[str, str]:
     names: dict[str, str] = {}
     for path, value in public_objects(package).items():
         names.setdefault(path.rsplit(".", 1)[-1], path)
-        function = value.__func__ if isinstance(value, staticmethod | classmethod) else value
+        function = (
+            value.__func__ if isinstance(value, staticmethod | classmethod) else value
+        )
         # A class whose constructor is a builtin's (an exception, a Protocol) has no parameters of its own.
-        if inspect.isfunction(function) or (inspect.isclass(function) and inspect.isfunction(function.__init__)):
+        if inspect.isfunction(function) or (
+            inspect.isclass(function) and inspect.isfunction(function.__init__)
+        ):
             for parameter in inspect.signature(function).parameters:
                 if parameter not in ("self", "cls") and not parameter.startswith("_"):
                     names.setdefault(parameter, f"{path}({parameter}=)")

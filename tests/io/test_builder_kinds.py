@@ -50,15 +50,27 @@ class _Slider(JointModel):
     axis: ClassVar[None] = None
 
     def placement(self, q: torch.Tensor) -> torch.Tensor:
-        return se3.from_translation(torch.cat((q.new_zeros(*q.shape[:-1], 2), -q), dim=-1))
+        return se3.from_translation(
+            torch.cat((q.new_zeros(*q.shape[:-1], 2), -q), dim=-1)
+        )
 
     def motion_subspace(self, q: torch.Tensor) -> torch.Tensor:
-        return q.new_tensor([0.0, 0.0, -1.0, 0.0, 0.0, 0.0]).expand(*q.shape[:-1], 6).unsqueeze(-1)
+        return (
+            q.new_tensor([0.0, 0.0, -1.0, 0.0, 0.0, 0.0])
+            .expand(*q.shape[:-1], 6)
+            .unsqueeze(-1)
+        )
 
     def neutral(self) -> torch.Tensor:
         return torch.zeros(1)
 
-    def random(self, generator: torch.Generator | None, *, lower: torch.Tensor, upper: torch.Tensor) -> torch.Tensor:
+    def random(
+        self,
+        generator: torch.Generator | None,
+        *,
+        lower: torch.Tensor,
+        upper: torch.Tensor,
+    ) -> torch.Tensor:
         return lower + (upper - lower) * torch.rand(1, generator=generator)
 
 
@@ -67,13 +79,17 @@ class _Slider(JointModel):
     [
         pytest.param(JointFixed, id="fixed"),
         pytest.param(lambda: JointRevolute(axis=(0.6, 0.8, 0.0)), id="revolute"),
-        pytest.param(lambda: JointRevoluteUnbounded(axis=(0.0, 0.0, 1.0)), id="continuous"),
+        pytest.param(
+            lambda: JointRevoluteUnbounded(axis=(0.0, 0.0, 1.0)), id="continuous"
+        ),
         pytest.param(lambda: JointPrismatic(axis=(0.6, 0.8, 0.0)), id="prismatic"),
         pytest.param(JointSpherical, id="spherical"),
         pytest.param(JointFreeFlyer, id="free_flyer"),
         pytest.param(JointPlanar, id="planar"),
         pytest.param(JointTranslation, id="translation"),
-        pytest.param(lambda: JointHelical(axis=(0.0, 0.0, 1.0), pitch=0.25), id="helical"),
+        pytest.param(
+            lambda: JointHelical(axis=(0.0, 0.0, 1.0), pitch=0.25), id="helical"
+        ),
         pytest.param(_Slider, id="custom"),
     ],
 )

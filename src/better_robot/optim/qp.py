@@ -21,16 +21,20 @@ import torch
 from ..exceptions import ArgumentError, ShapeError
 from .linear import factored_solve, unit_diagonal
 
-_FLOOR = (
-    1e-9  # added to the unit-diagonal H, as Normal.solve does: a variable the objective does not see stays solvable
-)
+_FLOOR = 1e-9  # added to the unit-diagonal H, as Normal.solve does: a variable the objective does not see stays solvable
 _RELAXATION = 1.6  # over-relaxation of each step (the default of OSQP)
 _PENALTIES = (1e-6, 1e6)  # range of the cold penalty, in unit-diagonal variables
 _RANGE = 1e3  # a penalty stays within this factor of the cold one of the problem it is used on
-_RETUNE = 10.0  # largest factor by which one solve changes the penalty it hands to the next
+_RETUNE = (
+    10.0  # largest factor by which one solve changes the penalty it hands to the next
+)
 _SETTLED = 1e-10  # relative residual under which a side counts as converged when the penalty is retuned
-_STIFFNESS = 1e6  # weight of an active row in the active-set step, in units of the cold penalty
-_UPDATES = 2  # multiplier updates of the active-set step: the active rows hold to rounding
+_STIFFNESS = (
+    1e6  # weight of an active row in the active-set step, in units of the cold penalty
+)
+_UPDATES = (
+    2  # multiplier updates of the active-set step: the active rows hold to rounding
+)
 _EXACT = 1e-6  # relative size of both residuals under which the active-set step counts as the solution
 
 
@@ -45,7 +49,9 @@ class QPSolution:
     #: ``(B...,)`` largest distance of a row from where its multiplier holds it, in that row's unit: from ``upper``
     #: where ``dual > 0``, from ``lower`` where ``dual < 0``, from the bounds where ``dual == 0`` (the violation).
     primal_residual: torch.Tensor
-    dual_residual: torch.Tensor  #: ``(B...,)`` largest entry of ``H x + g + rowsᵀ dual``.
+    dual_residual: (
+        torch.Tensor
+    )  #: ``(B...,)`` largest entry of ``H x + g + rowsᵀ dual``.
     penalty: torch.Tensor  #: ``(B...,)`` weight of the rows against ``H`` that the next warm solve starts with.
     #: ``(B...,)`` bool: ``x`` and ``dual`` are the active-set point, the minimiser of the elastic problem. Where
     #: rows give way, ``primal_residual`` stays positive at the minimiser, and small residuals do not place a step
@@ -55,7 +61,11 @@ class QPSolution:
     @override
     def __repr__(self) -> str:
         dtype = str(self.x.dtype).removeprefix("torch.")
-        batch, size, count = tuple(self.x.shape[:-1]), self.x.shape[-1], self.dual.shape[-1]
+        batch, size, count = (
+            tuple(self.x.shape[:-1]),
+            self.x.shape[-1],
+            self.dual.shape[-1],
+        )
         return f"QPSolution(B={batch}, N={size}, M={count}, {dtype}, {self.x.device})"
 
 
@@ -78,23 +88,39 @@ class _Scaled:
         """The rows at ``y: (B, 1, N)``: ``(B, M)``."""
         return torch.bmm(y, self.A.mT).squeeze(-2)
 
-    def measure(self, y: torch.Tensor, value: torch.Tensor, dual: torch.Tensor) -> tuple[torch.Tensor, ...]:
+    def measure(
+        self, y: torch.Tensor, value: torch.Tensor, dual: torch.Tensor
+    ) -> tuple[torch.Tensor, ...]:
         """How far each row value is from where ``dual`` holds it ``(B, M)``, the gradient ``(B, 1, N)``, its relative size.
 
         A positive multiplier holds its row on ``upper``, a negative one on ``lower``, a zero one between the bounds:
         the distance is the row's violation, or how far a row that is pressed on sits off its bound.
         """
         inside = torch.clamp(value, self.lower, self.upper)
-        gap = value - torch.where(dual > 0, self.upper, torch.where(dual < 0, self.lower, inside))
+        gap = value - torch.where(
+            dual > 0, self.upper, torch.where(dual < 0, self.lower, inside)
+        )
         curve = torch.bmm(y, self.H)
         back = torch.bmm(dual.unsqueeze(-2), self.A)
         gradient = curve + self.c + back
-        parts = torch.maximum(torch.maximum(curve.abs().amax(-1), back.abs().amax(-1)), self.c.abs().amax(-1))
-        return gap, gradient, (gradient.abs().amax(-1) / parts.clamp_min(1e-300)).squeeze(-1)
+        parts = torch.maximum(
+            torch.maximum(curve.abs().amax(-1), back.abs().amax(-1)),
+            self.c.abs().amax(-1),
+        )
+        return (
+            gap,
+            gradient,
+            (gradient.abs().amax(-1) / parts.clamp_min(1e-300)).squeeze(-1),
+        )
 
 
 def _active_set_step(
-    problem: _Scaled, v: torch.Tensor, dual: torch.Tensor, yields: torch.Tensor, cold: torch.Tensor, cap: torch.Tensor
+    problem: _Scaled,
+    v: torch.Tensor,
+    dual: torch.Tensor,
+    yields: torch.Tensor,
+    cold: torch.Tensor,
+    cap: torch.Tensor,
 ) -> tuple[torch.Tensor, ...]:
     """The rows that ``v: (B, M)`` puts on a bound solved as equalities: ``y: (B, 1, N)``, ``dual``, where it is exact.
 
@@ -112,22 +138,36 @@ def _active_set_step(
     weighted = (problem.A * stiff.unsqueeze(-1)).mT
     factor, info = torch.linalg.cholesky_ex(problem.H + torch.bmm(weighted, problem.A))
     pull, force = stiff * bound, dual
-    y = factored_solve(factor, (torch.bmm((pull - force).unsqueeze(-2), problem.A) - problem.c).mT).mT
+    y = factored_solve(
+        factor, (torch.bmm((pull - force).unsqueeze(-2), problem.A) - problem.c).mT
+    ).mT
     value = problem.values(y)
     for _ in range(_UPDATES):
         force = force + stiff * (value - bound)
-        y = factored_solve(factor, (torch.bmm((pull - force).unsqueeze(-2), problem.A) - problem.c).mT).mT
+        y = factored_solve(
+            factor, (torch.bmm((pull - force).unsqueeze(-2), problem.A) - problem.c).mT
+        ).mT
         value = problem.values(y)
     nothing = torch.zeros_like(v)
-    lowest, highest = torch.where(below, -cap, nothing), torch.where(above, cap, nothing)
+    lowest, highest = (
+        torch.where(below, -cap, nothing),
+        torch.where(above, cap, nothing),
+    )
     asked = force + stiff * (value - bound)
     force = torch.clamp(asked, lowest, highest)
     gap, slope, ahead = problem.measure(y, value, force)
     strict = torch.where(yields & (gap * dual > 0), nothing, gap)
     # A row value is as precise as the products it sums: rows held at 0 have values of rounding size.
-    reach = torch.bmm(y.abs(), problem.A.abs().mT).amax((-2, -1))  # largest Σⱼ |A_ij y_j|
+    reach = torch.bmm(y.abs(), problem.A.abs().mT).amax(
+        (-2, -1)
+    )  # largest Σⱼ |A_ij y_j|
     allowed = ((asked == force) | (stiff == 0)).all(-1)
-    exact = (info == 0) & allowed & (strict.abs().amax(-1) <= _EXACT * reach) & (ahead <= _EXACT)
+    exact = (
+        (info == 0)
+        & allowed
+        & (strict.abs().amax(-1) <= _EXACT * reach)
+        & (ahead <= _EXACT)
+    )
     return y, force, gap, slope, exact
 
 
@@ -141,10 +181,20 @@ def _checked(
     warm: QPSolution | None,
 ) -> tuple[torch.Size, int, int]:
     """The batch shape, ``N`` and ``M`` of inputs that fit each other: the one check at the boundary, shapes and types only."""
-    if isinstance(weight, bool) or not isinstance(weight, int | float) or not weight > 0:
-        raise ArgumentError(f"solve_qp takes a positive Python number as weight, got {weight!r}")
+    if (
+        isinstance(weight, bool)
+        or not isinstance(weight, int | float)
+        or not weight > 0
+    ):
+        raise ArgumentError(
+            f"solve_qp takes a positive Python number as weight, got {weight!r}"
+        )
     batch, size, count = gradient.shape[:-1], gradient.shape[-1], lower.shape[-1]
-    if hessian.shape != (*batch, size, size) or rows.shape != (*batch, count, size) or upper.shape != (*batch, count):
+    if (
+        hessian.shape != (*batch, size, size)
+        or rows.shape != (*batch, count, size)
+        or upper.shape != (*batch, count)
+    ):
         raise ShapeError(
             f"solve_qp takes hessian (B..., N, N), gradient (B..., N), rows (B..., M, N) and lower, upper (B..., M); got "
             f"{tuple(hessian.shape)}, {tuple(gradient.shape)}, {tuple(rows.shape)}, {tuple(lower.shape)}, {tuple(upper.shape)}"
@@ -153,7 +203,11 @@ def _checked(
         raise ShapeError(
             "solve_qp needs at least one row; without rows the minimiser is Normal(hessian, gradient).solve()"
         )
-    if warm is not None and (warm.x.shape, warm.dual.shape, warm.penalty.shape) != (gradient.shape, lower.shape, batch):
+    if warm is not None and (warm.x.shape, warm.dual.shape, warm.penalty.shape) != (
+        gradient.shape,
+        lower.shape,
+        batch,
+    ):
         raise ShapeError(
             f"solve_qp takes a warm start of the same problem layout: x {tuple(gradient.shape)}, dual "
             f"{tuple(lower.shape)}, penalty {tuple(batch)}; got {tuple(warm.x.shape)}, {tuple(warm.dual.shape)}, "
@@ -229,12 +283,16 @@ def solve_qp(
     )
     gram = torch.bmm(problem.A.mT, problem.A)
     # The rows weigh as much as the objective: trace(cold · gram) = trace(unit-diagonal H) = N.
-    cold = (size / gram.diagonal(dim1=-2, dim2=-1).sum(-1).clamp_min(1e-300)).clamp(*_PENALTIES)
+    cold = (size / gram.diagonal(dim1=-2, dim2=-1).sum(-1).clamp_min(1e-300)).clamp(
+        *_PENALTIES
+    )
     if warm is None:
         penalty = cold
         y, dual = torch.zeros_like(problem.c), torch.zeros_like(problem.lower)
     else:
-        penalty = torch.clamp(warm.penalty.detach().double().reshape(-1), cold / _RANGE, cold * _RANGE)
+        penalty = torch.clamp(
+            warm.penalty.detach().double().reshape(-1), cold / _RANGE, cold * _RANGE
+        )
         y = (warm.x.detach().double().reshape(-1, size) / scale).unsqueeze(-2)
         dual = torch.clamp(warm.dual.detach().double().reshape(-1, count), -cap, cap)
     rho = penalty.unsqueeze(-1)
@@ -255,7 +313,9 @@ def solve_qp(
         y = torch.baddbmm(free, torch.bmm((z - give).unsqueeze(-2), problem.A), spread)
         value = problem.values(y)
         v = torch.add(v, value - z, alpha=_RELAXATION)
-        give = torch.clamp(v - torch.clamp(v, problem.lower, problem.upper), -most, most)
+        give = torch.clamp(
+            v - torch.clamp(v, problem.lower, problem.upper), -most, most
+        )
         z = v - give
     dual = rho * give
     gap, slope, ahead = problem.measure(y, value, dual)
@@ -263,11 +323,19 @@ def solve_qp(
     # the residuals of the elastic problem: they vanish at its minimiser even when the rows cannot all hold, so a
     # long stretch of such problems leaves a penalty the next problem can use. Both sides are floored at `_SETTLED`:
     # a pair that has converged keeps its penalty instead of following rounding.
-    behind = (value - z).abs().amax(-1) / torch.maximum(value.abs().amax(-1), z.abs().amax(-1)).clamp_min(1e-300)
-    change = (behind.clamp_min(_SETTLED) / ahead.clamp_min(_SETTLED)).sqrt().clamp(1.0 / _RETUNE, _RETUNE)
+    behind = (value - z).abs().amax(-1) / torch.maximum(
+        value.abs().amax(-1), z.abs().amax(-1)
+    ).clamp_min(1e-300)
+    change = (
+        (behind.clamp_min(_SETTLED) / ahead.clamp_min(_SETTLED))
+        .sqrt()
+        .clamp(1.0 / _RETUNE, _RETUNE)
+    )
     penalty = torch.clamp(penalty * change, cold / _RANGE, cold * _RANGE)
 
-    held, force, held_gap, held_slope, exact = _active_set_step(problem, v, dual, give.abs() >= most, cold, cap)
+    held, force, held_gap, held_slope, exact = _active_set_step(
+        problem, v, dual, give.abs() >= most, cold, cap
+    )
     exact = exact.unsqueeze(-1)
     y = torch.where(exact, held.squeeze(-2), y.squeeze(-2))
     dual = torch.where(exact, force, dual)
@@ -275,15 +343,27 @@ def solve_qp(
     slope = torch.where(exact, held_slope.squeeze(-2), slope.squeeze(-2))
 
     x = y * scale
-    stationarity = ((slope - _FLOOR * y) / scale).abs().amax(-1)  # of the caller's H, without the floor
+    stationarity = (
+        ((slope - _FLOOR * y) / scale).abs().amax(-1)
+    )  # of the caller's H, without the floor
     ok = (info == 0) & torch.isfinite(x).all(-1) & torch.isfinite(dual).all(-1)
     failed = torch.full_like(primal, float("inf"))
     return QPSolution(
-        x=torch.where(ok.unsqueeze(-1), x, torch.zeros_like(x)).to(gradient.dtype).reshape(*batch, size),
-        dual=torch.where(ok.unsqueeze(-1), dual, torch.zeros_like(dual)).to(gradient.dtype).reshape(*batch, count),
-        primal_residual=torch.where(ok, primal, failed).to(gradient.dtype).reshape(batch),
-        dual_residual=torch.where(ok, stationarity, failed).to(gradient.dtype).reshape(batch),
-        penalty=torch.where(ok, penalty, torch.ones_like(penalty)).to(gradient.dtype).reshape(batch),
+        x=torch.where(ok.unsqueeze(-1), x, torch.zeros_like(x))
+        .to(gradient.dtype)
+        .reshape(*batch, size),
+        dual=torch.where(ok.unsqueeze(-1), dual, torch.zeros_like(dual))
+        .to(gradient.dtype)
+        .reshape(*batch, count),
+        primal_residual=torch.where(ok, primal, failed)
+        .to(gradient.dtype)
+        .reshape(batch),
+        dual_residual=torch.where(ok, stationarity, failed)
+        .to(gradient.dtype)
+        .reshape(batch),
+        penalty=torch.where(ok, penalty, torch.ones_like(penalty))
+        .to(gradient.dtype)
+        .reshape(batch),
         exact=(exact.squeeze(-1) & ok).reshape(batch),
     )
 

@@ -30,9 +30,14 @@ def test_model_random_configuration():
     assert (q <= model.upper_position_limit).all()
 
 
-@pytest.mark.parametrize("dtype", [torch.int64, torch.float16, torch.complex64, "float64"], ids=str)
+@pytest.mark.parametrize(
+    "dtype", [torch.int64, torch.float16, torch.complex64, "float64"], ids=str
+)
 def test_model_to_refuses_a_dtype_other_than_float32_or_float64(dtype):
-    with pytest.raises(DtypeMismatchError, match="is not float32 or float64; pass torch.float32 or torch.float64"):
+    with pytest.raises(
+        DtypeMismatchError,
+        match="is not float32 or float64; pass torch.float32 or torch.float64",
+    ):
         two_link_arm(torch.float32).to(dtype=dtype)
 
 
@@ -48,22 +53,34 @@ def _make_floating_model(dtype: torch.dtype) -> Model:
     root = builder.add_body("root")
     link = builder.add_body("link")
     builder.add_joint("root_joint", kind=JointFreeFlyer(), parent="world", child=root)
-    builder.add_joint("spin", kind=JointRevolute(axis=(0.0, 0.0, 1.0)), parent=root, child=link)
+    builder.add_joint(
+        "spin", kind=JointRevolute(axis=(0.0, 0.0, 1.0)), parent=root, child=link
+    )
     return build_model(builder.finalize()).to(dtype=dtype)
 
 
 def test_random_configuration_follows_model_dtype():
     builder = ModelBuilder("root_only")
-    builder.add_joint("root_joint", kind=JointFreeFlyer(), parent="world", child=builder.add_body("root"))
+    builder.add_joint(
+        "root_joint",
+        kind=JointFreeFlyer(),
+        parent="world",
+        child=builder.add_body("root"),
+    )
     model = build_model(builder.finalize()).to(dtype=torch.float64)
-    assert model.random_configuration(generator=torch.Generator().manual_seed(0)).dtype == torch.float64
+    assert (
+        model.random_configuration(generator=torch.Generator().manual_seed(0)).dtype
+        == torch.float64
+    )
 
 
 def test_random_configuration_is_finite_for_unlimited_revolute():
     model = _make_floating_model(torch.float64)
     assert not torch.isfinite(model.lower_position_limit[-1])
     generator = torch.Generator().manual_seed(0)
-    samples = torch.stack([model.random_configuration(generator=generator) for _ in range(32)])
+    samples = torch.stack(
+        [model.random_configuration(generator=generator) for _ in range(32)]
+    )
     assert torch.isfinite(samples).all()
     assert (samples[:, -1].abs() <= torch.pi).all()
 
@@ -88,7 +105,10 @@ def _every_kind_model() -> Model:
         builder.add_joint(f"joint{index}", kind=kind, parent=parent, child=child)
         parent = child
     model = build_model(builder.finalize())
-    lower, upper = model.lower_position_limit.clamp(min=-0.5), model.upper_position_limit.clamp(max=0.5)
+    lower, upper = (
+        model.lower_position_limit.clamp(min=-0.5),
+        model.upper_position_limit.clamp(max=0.5),
+    )
     return model.with_values(lower_position_limit=lower, upper_position_limit=upper)
 
 
@@ -101,7 +121,9 @@ def test_random_configuration_of_a_meta_model_reads_no_values():
 @pytest.mark.cuda
 def test_random_configuration_draws_on_the_model_device():
     model = _every_kind_model().to(device="cuda")
-    q = model.random_configuration(generator=torch.Generator(device="cuda").manual_seed(0))
+    q = model.random_configuration(
+        generator=torch.Generator(device="cuda").manual_seed(0)
+    )
     assert q.device == model.device and q.shape == (model.nq,)
     assert bool(torch.isfinite(q).all())
 
@@ -116,7 +138,9 @@ def test_random_configuration_rejects_unlimited_prismatic():
     builder = ModelBuilder("slider")
     base = builder.add_body("base")
     link = builder.add_body("link")
-    builder.add_joint("slide", kind=JointPrismatic(axis=(0.0, 0.0, 1.0)), parent=base, child=link)
+    builder.add_joint(
+        "slide", kind=JointPrismatic(axis=(0.0, 0.0, 1.0)), parent=base, child=link
+    )
     model = build_model(builder.finalize())
     with pytest.raises(ModelError, match="slide"):
         model.random_configuration(generator=torch.Generator().manual_seed(0))

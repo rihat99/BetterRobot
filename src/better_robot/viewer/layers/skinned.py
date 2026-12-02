@@ -41,11 +41,15 @@ class SkinnedMeshLayer(Layer):
         super().__init__(name, self.bone_poses.shape[0])
         self.vertices = np.ascontiguousarray(vertices, dtype=np.float32)
         if self.vertices.ndim != 2 or self.vertices.shape[1] != 3:
-            raise ShapeError(f"vertices must be (V, 3) bind-pose positions, got {self.vertices.shape}")
+            raise ShapeError(
+                f"vertices must be (V, 3) bind-pose positions, got {self.vertices.shape}"
+            )
         self.faces = as_triangles(faces, vertices=len(self.vertices))
         self.bind_poses = np.ascontiguousarray(bind_poses, dtype=np.float32)
         if self.bind_poses.ndim != 2 or self.bind_poses.shape[1] != 7:
-            raise ShapeError(f"bind_poses must be (J, 7) world bone poses (xyzw), got {self.bind_poses.shape}")
+            raise ShapeError(
+                f"bind_poses must be (J, 7) world bone poses (xyzw), got {self.bind_poses.shape}"
+            )
         n_bones = self.bind_poses.shape[0]
         if self.bone_poses.shape[1:] != (n_bones, 7):
             raise ShapeError(
@@ -66,12 +70,18 @@ class SkinnedMeshLayer(Layer):
             so3.inverse(torch.from_numpy(self.bind_poses[bones, 3:])),
             torch.from_numpy(self.vertices[rows] - self.bind_poses[bones, :3]),
         ).numpy()
-        low, high = np.full((n_bones, 3), np.inf, np.float32), np.full((n_bones, 3), -np.inf, np.float32)
+        low, high = (
+            np.full((n_bones, 3), np.inf, np.float32),
+            np.full((n_bones, 3), -np.inf, np.float32),
+        )
         np.minimum.at(low, bones, local)
         np.maximum.at(high, bones, local)
         self._carriers = np.unique(bones)  # (B,) the bones that carry a vertex
         low, high = low[self._carriers], high[self._carriers]
-        self._boxes = (low + high) / 2.0, (high - low) / 2.0  # centre and half extent (B, 3)
+        self._boxes = (
+            (low + high) / 2.0,
+            (high - low) / 2.0,
+        )  # centre and half extent (B, 3)
         self.color = color
         self._store_opacity(opacity)
         self._mesh: Any = None
@@ -99,7 +109,9 @@ class SkinnedMeshLayer(Layer):
     def set_step(self, step: int) -> None:
         poses = self.bone_poses[step]
         wxyz = poses[:, [6, 3, 4, 5]]
-        for handle, rotation, pose in zip(self._mesh.bones, wxyz, poses):  # padded bones stay at the origin
+        for handle, rotation, pose in zip(
+            self._mesh.bones, wxyz, poses
+        ):  # padded bones stay at the origin
             handle.wxyz = rotation
             handle.position = pose[:3]
 
@@ -118,13 +130,20 @@ class SkinnedMeshLayer(Layer):
         turn = so3.to_matrix(torch.from_numpy(poses[:, 3:])).numpy()  # (B, 3, 3)
         centre, half = self._boxes
         middle = poses[:, :3] + np.einsum("bij,bj->bi", turn, centre)
-        reach = np.einsum("bij,bj->bi", np.abs(turn), half)  # the half extent of the turned box along the world axes
+        reach = np.einsum(
+            "bij,bj->bi", np.abs(turn), half
+        )  # the half extent of the turned box along the world axes
         return middle - reach, middle + reach
 
     def skin(self, step: int) -> np.ndarray:
         """Posed vertices ``(V, 3)`` of ``step`` by linear blend skinning (CPU, numpy)."""
-        bind, posed = torch.from_numpy(self.bind_poses), torch.from_numpy(self.bone_poses[step])
-        local = torch.from_numpy(self.vertices)[:, None] - bind[None, :, :3]  # (V, J, 3)
+        bind, posed = (
+            torch.from_numpy(self.bind_poses),
+            torch.from_numpy(self.bone_poses[step]),
+        )
+        local = (
+            torch.from_numpy(self.vertices)[:, None] - bind[None, :, :3]
+        )  # (V, J, 3)
         local = so3.act(so3.inverse(bind[None, :, 3:]), local)
         world = (so3.act(posed[None, :, 3:], local) + posed[None, :, :3]).numpy()
         return np.einsum("vj,vjk->vk", self.weights, world).astype(np.float32)

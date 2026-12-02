@@ -38,13 +38,24 @@ class TorchOptim(Solver):
     @override
     def init(self, problem: Problem, x: dict[str, torch.Tensor]) -> State:
         cost_only(problem, self)
-        params = {name: value.detach().clone().requires_grad_(True) for name, value in x.items()}
+        params = {
+            name: value.detach().clone().requires_grad_(True)
+            for name, value in x.items()
+        }
         optimizer = self.factory(list(params.values()))
-        loss = next(iter(x.values())).new_full((next(iter(x.values())).shape[0],), float("inf"))
+        loss = next(iter(x.values())).new_full(
+            (next(iter(x.values())).shape[0],), float("inf")
+        )
         extra = {"params": params, "optimizer": optimizer}
         if self.scheduler is not None:
             extra["scheduler"] = self.scheduler(optimizer)
-        return State(x=params, loss=loss, done=torch.zeros_like(loss, dtype=torch.bool), solver=type(self), extra=extra)
+        return State(
+            x=params,
+            loss=loss,
+            done=torch.zeros_like(loss, dtype=torch.bool),
+            solver=type(self),
+            extra=extra,
+        )
 
     @override
     def step(self, problem: Problem, state: State) -> State:
@@ -57,7 +68,11 @@ class TorchOptim(Solver):
             total = loss.sum()
             total.backward()
             self._mask_gradients(problem, params)
-            last.update(loss=loss.detach(), terms={name: value.detach() for name, value in terms.items()}, info=info)
+            last.update(
+                loss=loss.detach(),
+                terms={name: value.detach() for name, value in terms.items()},
+                info=info,
+            )
             return total
 
         optimizer.step(closure)
@@ -69,7 +84,12 @@ class TorchOptim(Solver):
         current = {name: value.detach().clone() for name, value in params.items()}
         extra = {**state.extra, "terms": last["terms"], "info": last["info"]}
         return State(
-            x=current, loss=last["loss"], done=state.done, solver=type(self), iteration=state.iteration + 1, extra=extra
+            x=current,
+            loss=last["loss"],
+            done=state.done,
+            solver=type(self),
+            iteration=state.iteration + 1,
+            extra=extra,
         )
 
     @staticmethod

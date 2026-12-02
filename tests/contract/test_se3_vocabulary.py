@@ -35,7 +35,9 @@ def _parameters(value: object) -> list[str]:
         value = value.__func__
     elif inspect.isclass(value):
         value = value.__init__
-    return list(inspect.signature(value).parameters) if inspect.isfunction(value) else []
+    return (
+        list(inspect.signature(value).parameters) if inspect.isfunction(value) else []
+    )
 
 
 def _public_names() -> set[tuple[str, str]]:
@@ -46,25 +48,41 @@ def _public_names() -> set[tuple[str, str]]:
         names.update((path, parameter) for parameter in _parameters(value))
         if inspect.isclass(value):
             for klass in value.__mro__[:-1]:
-                names.update((path, field) for field in inspect.get_annotations(klass) if not field.startswith("_"))
+                names.update(
+                    (path, field)
+                    for field in inspect.get_annotations(klass)
+                    if not field.startswith("_")
+                )
                 if klass.__module__.startswith("better_robot"):
                     for member, item in vars(klass).items():
                         if not member.startswith("_"):
                             names.add((path, member))
-                            names.update((f"{path}.{member}", parameter) for parameter in _parameters(item))
+                            names.update(
+                                (f"{path}.{member}", parameter)
+                                for parameter in _parameters(item)
+                            )
     return names
 
 
 def test_public_names_follow_se3_vocabulary() -> None:
-    offenders = sorted(f"{owner}: {name}" for owner, name in _public_names() if _FORBIDDEN.search(name))
-    assert not offenders, "names break C-NAME-5 (SE(3) vocabulary):\n" + "\n".join(offenders)
+    offenders = sorted(
+        f"{owner}: {name}" for owner, name in _public_names() if _FORBIDDEN.search(name)
+    )
+    assert not offenders, "names break C-NAME-5 (SE(3) vocabulary):\n" + "\n".join(
+        offenders
+    )
 
 
-@pytest.mark.parametrize("bad", ["frame_tf", "pose_matrix", "world_placement", "joint_xform", "placement_matrices"])
+@pytest.mark.parametrize(
+    "bad",
+    ["frame_tf", "pose_matrix", "world_placement", "joint_xform", "placement_matrices"],
+)
 def test_regex_rejects_known_bad_names(bad: str) -> None:
     assert _FORBIDDEN.search(bad)
 
 
-@pytest.mark.parametrize("good", ["joint_placements", "frame_pose", "frame_transform", "joint_pose_world"])
+@pytest.mark.parametrize(
+    "good", ["joint_placements", "frame_pose", "frame_transform", "joint_pose_world"]
+)
 def test_regex_accepts_vocabulary_names(good: str) -> None:
     assert not _FORBIDDEN.search(good)

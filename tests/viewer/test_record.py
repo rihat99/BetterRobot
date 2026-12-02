@@ -42,8 +42,13 @@ from better_robot.viewer.theme import rgb_uint8
 from tests.support.ports import free_port
 
 # Six steps, six colours whose bright channels tell the step apart even after lighting and compression.
-_STEP_COLORS = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1]], dtype=np.float32)
-_CAMERA = (np.array([0.0, -3.0, 0.0]), np.zeros(3))  # the ball at the origin fills the frame's centre
+_STEP_COLORS = np.array(
+    [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1]], dtype=np.float32
+)
+_CAMERA = (
+    np.array([0.0, -3.0, 0.0]),
+    np.zeros(3),
+)  # the ball at the origin fills the frame's centre
 
 
 class FakePage:
@@ -51,8 +56,23 @@ class FakePage:
 
     calls: list[dict] = []
 
-    def __init__(self, viewer: Viewer, size: tuple[int, int], camera: tuple, fov: float, gpu: int | None) -> None:
-        FakePage.calls.append(dict(size=size, camera=camera, fov=fov, gpu=gpu, playing=viewer.timeline.playing))
+    def __init__(
+        self,
+        viewer: Viewer,
+        size: tuple[int, int],
+        camera: tuple,
+        fov: float,
+        gpu: int | None,
+    ) -> None:
+        FakePage.calls.append(
+            dict(
+                size=size,
+                camera=camera,
+                fov=fov,
+                gpu=gpu,
+                playing=viewer.timeline.playing,
+            )
+        )
 
     def __enter__(self) -> FakePage:
         return self
@@ -60,7 +80,9 @@ class FakePage:
     def __exit__(self, *exc: object) -> None:
         pass
 
-    def record(self, steps: list[int], *, codecs: list[str], fps: float, bitrate: float) -> tuple[bytes, str]:
+    def record(
+        self, steps: list[int], *, codecs: list[str], fps: float, bitrate: float
+    ) -> tuple[bytes, str]:
         FakePage.calls[-1].update(steps=steps, codecs=codecs, fps=fps, bitrate=bitrate)
         return b"frames", (codecs or ["png"])[0]
 
@@ -81,18 +103,35 @@ def test_record_refuses_bad_paths_steps_sizes_and_cameras_before_a_browser_start
         (dict(path=tmp_path / "a.gif"), "writes .mp4, .webm or .png"),
         (dict(path=tmp_path / "a.webm", steps=[]), "at least one step"),
         (dict(path=tmp_path / "a.webm", steps=[0, 3]), r"steps must lie in \[0, 3\)"),
-        (dict(path=tmp_path / "a.webm", steps=[0, 1.9]), r"steps must be integers, got \[0, 1.9\]"),
+        (
+            dict(path=tmp_path / "a.webm", steps=[0, 1.9]),
+            r"steps must be integers, got \[0, 1.9\]",
+        ),
         (dict(path=tmp_path / "a.png", steps=[0, 1]), "one step"),
         (dict(path=tmp_path / "a.webm", size=(641, 360)), "both even"),
-        (dict(path=tmp_path / "a.webm", camera=(np.zeros((2, 3)), np.zeros((2, 3)))), r"\(3, 3\) per step"),
         (
-            dict(path=tmp_path / "a.webm", camera=(np.zeros(3), np.zeros(3), np.zeros(3))),
+            dict(path=tmp_path / "a.webm", camera=(np.zeros((2, 3)), np.zeros((2, 3)))),
+            r"\(3, 3\) per step",
+        ),
+        (
+            dict(
+                path=tmp_path / "a.webm", camera=(np.zeros(3), np.zeros(3), np.zeros(3))
+            ),
             r"a pair \(position, look_at\), got 3 items",
         ),
-        (dict(path=tmp_path / "a.webm", fps=0.0), r"fps must be positive \(None: the timeline's\), got 0.0"),
+        (
+            dict(path=tmp_path / "a.webm", fps=0.0),
+            r"fps must be positive \(None: the timeline's\), got 0.0",
+        ),
         (dict(path=tmp_path / "a.webm", fps=-5.0), "fps must be positive"),
-        (dict(path=tmp_path / "a.webm", bitrate=-1.0), r"bitrate must be positive \(None: .*\), got -1.0"),
-        (dict(path=tmp_path / "a.webm", fov=0.0), r"fov must lie in \(0, pi\) radians, got 0.0"),
+        (
+            dict(path=tmp_path / "a.webm", bitrate=-1.0),
+            r"bitrate must be positive \(None: .*\), got -1.0",
+        ),
+        (
+            dict(path=tmp_path / "a.webm", fov=0.0),
+            r"fov must lie in \(0, pi\) radians, got 0.0",
+        ),
         (dict(path=tmp_path / "a.png", fov=math.pi), r"fov must lie in \(0, pi\)"),
     ]
     for kwargs, message in cases:
@@ -111,9 +150,14 @@ def test_record_without_a_camera_leaves_the_live_cameras_and_auto_aim_alone(
     FakePage.calls = []
     viewer = _viewer()
     viewer.add(SpheresLayer("ball", np.zeros((3, 1, 3)), radii=np.array([0.5])))
-    framed = np.asarray(viewer.server.initial_camera.position)  # where add aimed the cameras: the view of aim()
+    framed = np.asarray(
+        viewer.server.initial_camera.position
+    )  # where add aimed the cameras: the view of aim()
     viewer.server.clients[0] = FakeClient()
-    user = ((4.0, 5.0, 6.0), (1.0, 1.0, 1.0))  # where a user turned the browser's camera
+    user = (
+        (4.0, 5.0, 6.0),
+        (1.0, 1.0, 1.0),
+    )  # where a user turned the browser's camera
     cameras = (viewer.server.initial_camera, viewer.server.clients[0].camera)
     for camera in cameras:
         camera.position, camera.look_at = user
@@ -123,20 +167,31 @@ def test_record_without_a_camera_leaves_the_live_cameras_and_auto_aim_alone(
     np.testing.assert_allclose(FakePage.calls[-1]["camera"][0], framed)
     viewer.add(SpheresLayer("far", np.full((1, 1, 3), 5.0), radii=np.array([0.5])))
     moved = np.asarray(viewer.server.clients[0].camera.position)
-    np.testing.assert_allclose(moved, viewer.aim()[0])  # add still aims the cameras: record did not call aim
+    np.testing.assert_allclose(
+        moved, viewer.aim()[0]
+    )  # add still aims the cameras: record did not call aim
 
 
-def test_a_failing_ffmpeg_keeps_the_encoded_video_and_names_it(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_a_failing_ffmpeg_keeps_the_encoded_video_and_names_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.setattr(recorder, "_Page", FakePage)
     monkeypatch.setenv("BETTER_ROBOT_FFMPEG", "/opt/ffmpeg")
-    failed = SimpleNamespace(returncode=1, stderr=b"pipe:0: Invalid data found when processing input\n")
+    failed = SimpleNamespace(
+        returncode=1, stderr=b"pipe:0: Invalid data found when processing input\n"
+    )
     monkeypatch.setattr(subprocess, "run", lambda command, **kwargs: failed)
-    with pytest.raises(OptionalDependencyError, match=r"exited with code 1: pipe:0: Invalid data.*clip\.h264"):
+    with pytest.raises(
+        OptionalDependencyError,
+        match=r"exited with code 1: pipe:0: Invalid data.*clip\.h264",
+    ):
         _viewer().record(tmp_path / "clip.mp4", camera=_CAMERA)
     assert (tmp_path / "clip.h264").read_bytes() == b"frames"
 
 
-def test_mp4_needs_ffmpeg_and_copies_the_pages_h264_stream(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_mp4_needs_ffmpeg_and_copies_the_pages_h264_stream(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.delenv("BETTER_ROBOT_FFMPEG", raising=False)
     monkeypatch.setattr(shutil, "which", lambda name: None)
     monkeypatch.setattr(recorder, "_Page", FakePage)
@@ -151,15 +206,25 @@ def test_mp4_needs_ffmpeg_and_copies_the_pages_h264_stream(monkeypatch: pytest.M
     monkeypatch.setattr(
         subprocess,
         "run",
-        lambda command, **kwargs: commands.append((command, kwargs["input"])) or SimpleNamespace(returncode=0),
+        lambda command, **kwargs: (
+            commands.append((command, kwargs["input"])) or SimpleNamespace(returncode=0)
+        ),
     )
-    assert viewer.record(tmp_path / "clip", camera=_CAMERA, fps=25.0) == tmp_path / "clip.mp4"
+    assert (
+        viewer.record(tmp_path / "clip", camera=_CAMERA, fps=25.0)
+        == tmp_path / "clip.mp4"
+    )
     ((command, data),) = commands
     assert FakePage.calls[-1]["codecs"][0].startswith("avc1") and data == b"frames"
-    assert command[command.index("-r") + 1] == "25" and command[command.index("-c") + 1] == "copy"
+    assert (
+        command[command.index("-r") + 1] == "25"
+        and command[command.index("-c") + 1] == "copy"
+    )
 
 
-def test_record_pauses_playback_and_restores_the_step(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_record_pauses_playback_and_restores_the_step(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.setattr(recorder, "_Page", FakePage)
     FakePage.calls = []
     viewer = _viewer(nsteps=5)
@@ -172,29 +237,47 @@ def test_record_pauses_playback_and_restores_the_step(monkeypatch: pytest.Monkey
     finally:
         viewer.timeline.pause()
     clip, still = FakePage.calls
-    assert not clip["playing"] and clip["steps"] == [0, 1, 2, 3, 4] and clip["size"] == (640, 360)
-    assert clip["fps"] == viewer.timeline.fps and clip["bitrate"] == pytest.approx(8e6 / 9)
+    assert (
+        not clip["playing"]
+        and clip["steps"] == [0, 1, 2, 3, 4]
+        and clip["size"] == (640, 360)
+    )
+    assert clip["fps"] == viewer.timeline.fps and clip["bitrate"] == pytest.approx(
+        8e6 / 9
+    )
     assert clip["codecs"] == ["vp09.00.51.08", "vp8"]
-    assert still["steps"] == [viewer.timeline.step] and still["codecs"] == [] and still["fov"] == math.radians(30.0)
+    assert (
+        still["steps"] == [viewer.timeline.step]
+        and still["codecs"] == []
+        and still["fov"] == math.radians(30.0)
+    )
 
 
-def test_a_sidebar_button_records_while_playing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_a_sidebar_button_records_while_playing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.setattr(recorder, "_Page", FakePage)
     FakePage.calls = []
     viewer = _viewer(nsteps=300)
 
     def on_click() -> None:
         time.sleep(0.1)  # work under the lock: the playback thread comes to wait for it
-        viewer.record(tmp_path / "clip.webm", camera=_CAMERA)  # pauses playback, which waits for the thread
+        viewer.record(
+            tmp_path / "clip.webm", camera=_CAMERA
+        )  # pauses playback, which waits for the thread
 
     viewer.sidebar.button("Scene", "Record", on_click=on_click)
     viewer.timeline.play()
     time.sleep(0.2)
-    click = threading.Thread(target=viewer.server.gui.control("Record").fire, daemon=True)
+    click = threading.Thread(
+        target=viewer.server.gui.control("Record").fire, daemon=True
+    )
     click.start()
     click.join(1.0)
     try:
-        assert not click.is_alive(), "the callback waits for the playback thread, which waits for the callback's lock"
+        assert not click.is_alive(), (
+            "the callback waits for the playback thread, which waits for the callback's lock"
+        )
         assert not FakePage.calls[-1]["playing"] and viewer.timeline.playing
     finally:
         viewer.timeline._halt()  # never join: after a deadlock the thread would never end
@@ -210,27 +293,36 @@ def test_the_page_reaches_a_server_bound_to_every_interface_through_loopback() -
     }
     for host, (url, origin) in cases.items():
         viewer = Viewer(server=FakeServer(port=8123))
-        viewer.host = host  # where a real server would listen; the stand-in is always on loopback
+        viewer.host = (
+            host  # where a real server would listen; the stand-in is always on loopback
+        )
         page = recorder._Page(viewer, (320, 180), _CAMERA, 0.7, None)
         page.__exit__()  # removes the browser profile; no browser started
         assert (viewer.url, page.origin) == (url, origin)
 
 
 @pytest.mark.slow
-def test_a_page_that_does_not_load_names_its_address_not_the_viser_version(tmp_path: Path) -> None:
+def test_a_page_that_does_not_load_names_its_address_not_the_viser_version(
+    tmp_path: Path,
+) -> None:
     """The unbracketed IPv6 address made Chromium show an error page, and record blamed the client internals of the
     viser version after a minute."""
     port = free_port()  # nothing listens on it
     viewer = Viewer(server=FakeServer(port=port), ground=False)
     viewer.add(PointsLayer("p", np.zeros((1, 3))))
     started = time.monotonic()
-    with pytest.raises(ArgumentError, match=rf"could not load the viewer's page from http://127.0.0.1:{port}"):
+    with pytest.raises(
+        ArgumentError,
+        match=rf"could not load the viewer's page from http://127.0.0.1:{port}",
+    ):
         viewer.record(tmp_path / "still.png", size=(64, 64), camera=_CAMERA)
     assert time.monotonic() - started < 30.0
 
 
 @pytest.mark.slow
-def test_a_page_between_two_documents_is_polled_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_page_between_two_documents_is_polled_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """While Chromium moves to its error page DevTools refuses to evaluate (no execution context); on a loaded host
     the full tier met that refusal instead of the address. The wait polls again and still names the address."""
     send, refused = recorder._Page._send, []
@@ -238,14 +330,19 @@ def test_a_page_between_two_documents_is_polled_again(tmp_path: Path, monkeypatc
     def refuse_once(page: object, method: str, **params: object) -> dict:
         if method == "Runtime.evaluate" and not refused:
             refused.append(method)
-            raise ArgumentError("Runtime.evaluate: Cannot find default execution context")
+            raise ArgumentError(
+                "Runtime.evaluate: Cannot find default execution context"
+            )
         return send(page, method, **params)
 
     monkeypatch.setattr(recorder._Page, "_send", refuse_once)
     port = free_port()  # nothing listens on it
     viewer = Viewer(server=FakeServer(port=port), ground=False)
     viewer.add(PointsLayer("p", np.zeros((1, 3))))
-    with pytest.raises(ArgumentError, match=rf"could not load the viewer's page from http://127.0.0.1:{port}"):
+    with pytest.raises(
+        ArgumentError,
+        match=rf"could not load the viewer's page from http://127.0.0.1:{port}",
+    ):
         viewer.record(tmp_path / "still.png", size=(64, 64), camera=_CAMERA)
     assert refused
 
@@ -265,11 +362,18 @@ def test_a_page_devtools_keeps_refusing_names_devtools_answer_not_the_viser_vers
 
     clock = iter(range(1_000_000))  # a second per reading: the wait's 60 s pass at once
     monkeypatch.setattr(recorder._Page, "_send", refuse)
-    monkeypatch.setattr(recorder, "time", SimpleNamespace(monotonic=lambda: float(next(clock)), sleep=lambda _: None))
+    monkeypatch.setattr(
+        recorder,
+        "time",
+        SimpleNamespace(monotonic=lambda: float(next(clock)), sleep=lambda _: None),
+    )
     port = free_port()  # nothing listens on it
     viewer = Viewer(server=FakeServer(port=port), ground=False)
     viewer.add(PointsLayer("p", np.zeros((1, 3))))
-    with pytest.raises(ArgumentError, match="evaluated for 60 s: Runtime.evaluate: Session with given id") as error:
+    with pytest.raises(
+        ArgumentError,
+        match="evaluated for 60 s: Runtime.evaluate: Session with given id",
+    ) as error:
         viewer.record(tmp_path / "still.png", size=(64, 64), camera=_CAMERA)
     assert "viser" not in str(error.value)
 
@@ -278,10 +382,20 @@ class _Attached(Exception):
     """Ends a stand-in DevTools session where the recorder attaches to a target; carries the target's id."""
 
 
-def test_a_page_the_browser_lists_late_is_awaited(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_page_the_browser_lists_late_is_awaited(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Chrome 153, unlike its headless shell, answers the first ``Target.getTargets`` with no target and lists its
     page about 0.2 s later beside its own ``browser_ui`` targets; the recorder raised ``StopIteration``."""
-    answers = iter([[], [{"type": "browser_ui", "targetId": "ui"}, {"type": "page", "targetId": "page"}]])
+    answers = iter(
+        [
+            [],
+            [
+                {"type": "browser_ui", "targetId": "ui"},
+                {"type": "page", "targetId": "page"},
+            ],
+        ]
+    )
 
     def devtools(method: str, **params: object) -> dict:
         if method == "Target.attachToTarget":
@@ -295,11 +409,21 @@ def test_a_page_the_browser_lists_late_is_awaited(monkeypatch: pytest.MonkeyPatc
     page.__exit__()
 
 
-def test_a_browser_that_lists_no_page_says_so_at_the_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_browser_that_lists_no_page_says_so_at_the_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     clock = iter(range(1_000_000))  # a second per reading: the wait's 60 s pass at once
-    monkeypatch.setattr(recorder, "time", SimpleNamespace(monotonic=lambda: float(next(clock)), sleep=lambda _: None))
+    monkeypatch.setattr(
+        recorder,
+        "time",
+        SimpleNamespace(monotonic=lambda: float(next(clock)), sleep=lambda _: None),
+    )
     page = recorder._Page(Viewer(server=FakeServer()), (64, 64), _CAMERA, 0.7, None)
-    monkeypatch.setattr(page, "_send", lambda method, **params: {"targetInfos": [{"type": "browser_ui"}]})
+    monkeypatch.setattr(
+        page,
+        "_send",
+        lambda method, **params: {"targetInfos": [{"type": "browser_ui"}]},
+    )
     with pytest.raises(OptionalDependencyError, match="listed no page for 60 s"):
         page._open()
     page.__exit__()
@@ -312,7 +436,9 @@ def test_closing_the_page_ends_the_browsers_helpers_before_it_removes_the_profil
     """Chrome 153's helper processes outlive its main process by a moment and write into the profile: removing the
     profile failed with "Directory not empty" after every still a full Chrome recorded. A main process that has
     already exited (a crash) leaves its helpers too: closing kills the group either way."""
-    browser = tmp_path / "browser"  # a stand-in whose helper writes into the profile until it is killed
+    browser = (
+        tmp_path / "browser"
+    )  # a stand-in whose helper writes into the profile until it is killed
     browser.write_text(
         "#!/bin/sh\nfor arg; do case $arg in --user-data-dir=*) profile=${arg#*=};; esac; done\n"
         f'(for i in $(seq 500); do mkdir -p "$profile" && touch "$profile/helper"; sleep 0.01; done) &\n{main}\n'
@@ -320,18 +446,26 @@ def test_closing_the_page_ends_the_browsers_helpers_before_it_removes_the_profil
     browser.chmod(0o755)
     monkeypatch.setenv("BETTER_ROBOT_CHROME", str(browser))
     monkeypatch.setattr(recorder._Page, "_open", lambda page: None)
-    with recorder._Page(Viewer(server=FakeServer()), (64, 64), _CAMERA, 0.7, None) as page:
+    with recorder._Page(
+        Viewer(server=FakeServer()), (64, 64), _CAMERA, 0.7, None
+    ) as page:
         profile = Path(page._profile.name)
         for _ in range(500):
-            if (profile / "helper").exists() and (main != "exit 0" or page._process.poll() is not None):
+            if (profile / "helper").exists() and (
+                main != "exit 0" or page._process.poll() is not None
+            ):
                 break
             time.sleep(0.01)
     time.sleep(0.1)  # ten of the helper's periods
     assert not profile.exists()
 
 
-def test_gpu_index_maps_to_its_pci_bus_and_the_browser_is_found_on_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(recorder, "glob", lambda pattern: ["VkLayer_MESA_device_select.json"])
+def test_gpu_index_maps_to_its_pci_bus_and_the_browser_is_found_on_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        recorder, "glob", lambda pattern: ["VkLayer_MESA_device_select.json"]
+    )
     monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/nvidia-smi")
     # The process list: this test's process (a child of its parent, the stand-in browser) on GPU 4 only.
     listing = f"GPU 00000000:25:00.0\n    Process ID : 1\nGPU 00000000:A5:00.0\n    Process ID : {os.getpid()}\n"
@@ -340,14 +474,21 @@ def test_gpu_index_maps_to_its_pci_bus_and_the_browser_is_found_on_it(monkeypatc
         "PIDS": SimpleNamespace(returncode=0, stdout=listing, stderr=""),
     }
     missing = SimpleNamespace(returncode=6, stdout="No devices were found", stderr="")
-    monkeypatch.setattr(subprocess, "run", lambda command, **kwargs: answers.get(command[-1], missing))
+    monkeypatch.setattr(
+        subprocess, "run", lambda command, **kwargs: answers.get(command[-1], missing)
+    )
     assert recorder._dri_prime(4) == "pci-0000_a5_00_0"
-    with pytest.raises(ArgumentError, match="gpu=9 is not reachable: No devices were found; pass gpu=None"):
+    with pytest.raises(
+        ArgumentError,
+        match="gpu=9 is not reachable: No devices were found; pass gpu=None",
+    ):
         recorder._dri_prime(9)
     assert recorder._gpus_of(os.getppid()) == {"pci-0000_a5_00_0"}
 
 
-def test_a_missing_chromium_reports_how_to_install(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_missing_chromium_reports_how_to_install(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.delenv("BETTER_ROBOT_CHROME", raising=False)
     monkeypatch.setattr(shutil, "which", lambda name: None)
     with pytest.raises(OptionalDependencyError, match="BETTER_ROBOT_CHROME"):
@@ -382,7 +523,17 @@ def _ball_viewer(theme: Theme) -> Viewer:
     """A real viewer whose ball at the origin takes the colour of the step (a per-step property, not a pose)."""
     viewer = Viewer(port=free_port(), theme=theme)
     colors = _STEP_COLORS[:, None, :]  # (T, 1, 3)
-    viewer.add([SpheresLayer("ball", np.zeros((6, 1, 3)), radii=np.array([0.6]), colors=colors, opacity=1.0)])
+    viewer.add(
+        [
+            SpheresLayer(
+                "ball",
+                np.zeros((6, 1, 3)),
+                radii=np.array([0.6]),
+                colors=colors,
+                opacity=1.0,
+            )
+        ]
+    )
     return viewer
 
 
@@ -398,16 +549,26 @@ def _backdrop_top(theme: Theme) -> np.ndarray:
 
 
 @pytest.mark.slow
-def test_the_viser_client_still_has_what_the_recorder_drives_and_a_clip_shows_each_step_once() -> None:
+def test_the_viser_client_still_has_what_the_recorder_drives_and_a_clip_shows_each_step_once() -> (
+    None
+):
     viewer = _ball_viewer(DARK)
     try:
-        with recorder._Page(viewer, (320, 180), _CAMERA, math.radians(40.0), None) as page:
+        with recorder._Page(
+            viewer, (320, 180), _CAMERA, math.radians(40.0), None
+        ) as page:
             missing = page.eval(recorder.PROBE)
-            clip, _ = page.record(list(range(6)), codecs=list(recorder._CODECS), fps=10.0, bitrate=1e6)
-            decoded = page.eval(f"{_DECODE}({json.dumps(base64.b64encode(clip).decode())}, 6, 10)")
+            clip, _ = page.record(
+                list(range(6)), codecs=list(recorder._CODECS), fps=10.0, bitrate=1e6
+            )
+            decoded = page.eval(
+                f"{_DECODE}({json.dumps(base64.b64encode(clip).decode())}, 6, 10)"
+            )
     finally:
         viewer.server.stop()
-    assert missing == [], f"viser {version('viser')} changed the client internals Viewer.record drives: {missing}"
+    assert missing == [], (
+        f"viser {version('viser')} changed the client internals Viewer.record drives: {missing}"
+    )
     assert (decoded["width"], decoded["height"]) == (320, 180)
     assert round(decoded["duration"] * 10) == 6
     assert [_step_of(rgb) for rgb in decoded["centre"]] == list(range(6))
@@ -415,7 +576,9 @@ def test_the_viser_client_still_has_what_the_recorder_drives_and_a_clip_shows_ea
 
 
 @pytest.mark.slow
-def test_a_still_has_the_exact_size_the_step_and_the_light_backdrop(tmp_path: Path) -> None:
+def test_a_still_has_the_exact_size_the_step_and_the_light_backdrop(
+    tmp_path: Path,
+) -> None:
     viewer = _ball_viewer(LIGHT)
     try:
         viewer.show(4)
@@ -455,17 +618,36 @@ def test_every_primitive_draws_the_srgb_colour_it_was_given(tmp_path: Path) -> N
 
     color = (0.2, 0.45, 0.85)
     viewer = Viewer(port=free_port(), ground=False)
-    quad = np.array([[-0.3, 0, -0.3], [0.3, 0, -0.3], [0.3, 0, 0.3], [-0.3, 0, 0.3]], dtype=np.float32)
+    quad = np.array(
+        [[-0.3, 0, -0.3], [0.3, 0, -0.3], [0.3, 0, 0.3], [-0.3, 0, 0.3]],
+        dtype=np.float32,
+    )
     faces = np.array([[0, 1, 2], [0, 2, 3]])
     ball = trimesh.creation.icosphere(subdivisions=4, radius=0.3)
     names = ["quad", "glb", "ball", "sphere", "arrow", "line", "point"]
-    at = {name: np.array([0.8 * k, 0.0, 0.0], dtype=np.float32) for k, name in enumerate(names)}
+    at = {
+        name: np.array([0.8 * k, 0.0, 0.0], dtype=np.float32)
+        for k, name in enumerate(names)
+    }
     viewer.add(
         [
             MeshLayer("quad", quad + at["quad"], faces=faces, color=color),
-            MeshLayer("glb", quad + at["glb"], faces=faces, colors=np.tile(color, (4, 1))),
-            MeshLayer("ball", ball.vertices.astype(np.float32) + at["ball"], faces=ball.faces, color=color),
-            SpheresLayer("sphere", at["sphere"][None], radii=np.array([0.3]), colors=color, opacity=1.0),
+            MeshLayer(
+                "glb", quad + at["glb"], faces=faces, colors=np.tile(color, (4, 1))
+            ),
+            MeshLayer(
+                "ball",
+                ball.vertices.astype(np.float32) + at["ball"],
+                faces=ball.faces,
+                color=color,
+            ),
+            SpheresLayer(
+                "sphere",
+                at["sphere"][None],
+                radii=np.array([0.3]),
+                colors=color,
+                opacity=1.0,
+            ),
             ArrowsLayer(
                 "arrow",
                 at["arrow"][None] - (0.0, 0.0, 0.4),
@@ -476,15 +658,27 @@ def test_every_primitive_draws_the_srgb_colour_it_was_given(tmp_path: Path) -> N
                 head_length=0.2,
             ),
             LinesLayer(
-                "line", np.stack([at["line"] - (0.3, 0, 0), at["line"] + (0.3, 0, 0)])[None], colors=color, width=40.0
+                "line",
+                np.stack([at["line"] - (0.3, 0, 0), at["line"] + (0.3, 0, 0)])[None],
+                colors=color,
+                width=40.0,
             ),
-            PointsLayer("point", at["point"][None], colors=color, point_size=0.5, point_shape="square"),
+            PointsLayer(
+                "point",
+                at["point"][None],
+                colors=color,
+                point_size=0.5,
+                point_shape="square",
+            ),
         ]
     )
     width, height, fov = 800, 250, math.radians(2.6)
     try:
         path = viewer.record(
-            tmp_path / "patches.png", size=(width, height), camera=((2.4, -40.0, 0.0), (2.4, 0.0, 0.0)), fov=fov
+            tmp_path / "patches.png",
+            size=(width, height),
+            camera=((2.4, -40.0, 0.0), (2.4, 0.0, 0.0)),
+            fov=fov,
         )
     finally:
         viewer.server.stop()
@@ -493,7 +687,9 @@ def test_every_primitive_draws_the_srgb_colour_it_was_given(tmp_path: Path) -> N
     drawn = {}
     for name, place in at.items():
         column, row = round(width / 2 + (place[0] - 2.4) * per_metre), height // 2
-        drawn[name] = np.median(image[row - 2 : row + 3, column - 2 : column + 3].reshape(-1, 3), axis=0)
+        drawn[name] = np.median(
+            image[row - 2 : row + 3, column - 2 : column + 3].reshape(-1, 3), axis=0
+        )
     given = rgb_uint8(color)
     np.testing.assert_allclose(drawn["glb"], drawn["quad"], atol=6)
     np.testing.assert_allclose(drawn["sphere"], drawn["ball"], atol=6)

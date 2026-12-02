@@ -39,5 +39,7 @@ class JointPrismatic(JointModel):
         return torch.zeros(1)
 
     @override
-    def random(self, generator: torch.Generator, *, lower: torch.Tensor, upper: torch.Tensor) -> torch.Tensor:
+    def random(
+        self, generator: torch.Generator, *, lower: torch.Tensor, upper: torch.Tensor
+    ) -> torch.Tensor:
         return _uniform(generator, lower, upper)

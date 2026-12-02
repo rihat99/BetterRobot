@@ -67,12 +67,18 @@ def test_a_refused_add_changes_nothing() -> None:
     viewer.add([timed], times=[0.0, 0.1, 0.2])
     with pytest.raises(ArgumentError, match="already has a layer"):
         viewer.add([_Recorder("timed", 3)], times=[0.0, 0.5, 1.0])
-    assert viewer.timeline.nsteps == 3  # a refused add with later times does not stretch the timeline
+    assert (
+        viewer.timeline.nsteps == 3
+    )  # a refused add with later times does not stretch the timeline
     first, clash = _Recorder("first", 3), _Recorder("first", 3)
     with pytest.raises(ArgumentError, match="already has a layer named 'first'"):
-        viewer.add([first, clash], tags="pair")  # a refused call adds none of its layers
+        viewer.add(
+            [first, clash], tags="pair"
+        )  # a refused call adds none of its layers
     assert first not in viewer.layers
-    assert viewer.add(first) is first  # one layer needs no list, and comes back for ``robot = viewer.add(...)``
+    assert (
+        viewer.add(first) is first
+    )  # one layer needs no list, and comes back for ``robot = viewer.add(...)``
 
 
 def test_the_same_layer_object_is_never_added_twice() -> None:
@@ -85,11 +91,20 @@ def test_the_same_layer_object_is_never_added_twice() -> None:
     with pytest.raises(ArgumentError, match="'c' is already in this viewer"):
         twice = _Recorder("c", 3)
         viewer.add([twice, twice], tags="pair")
-    with pytest.raises(ArgumentError, match="'b' is already in this viewer; replace takes a new layer object"):
+    with pytest.raises(
+        ArgumentError,
+        match="'b' is already in this viewer; replace takes a new layer object",
+    ):
         viewer.replace(layer, other)
-    with pytest.raises(ArgumentError, match="'a' is already in this viewer; replace takes a new layer object"):
+    with pytest.raises(
+        ArgumentError,
+        match="'a' is already in this viewer; replace takes a new layer object",
+    ):
         viewer.replace(layer, layer)
-    assert [(entry.name, id(entry)) for entry in viewer.layers[1:]] == [("a", id(layer)), ("b", id(other))]
+    assert [(entry.name, id(entry)) for entry in viewer.layers[1:]] == [
+        ("a", id(layer)),
+        ("b", id(other)),
+    ]
 
 
 def test_on_pointer_holds_one_scene_pointer_callback() -> None:
@@ -98,8 +113,12 @@ def test_on_pointer_holds_one_scene_pointer_callback() -> None:
     clicks: list[object] = []
     viewer.on_pointer("click", clicks.append)
     assert server.scene.pointers == [("click", clicks.append)]
-    with pytest.raises(ArgumentError, match="already holds a 'click' callback; call clear_pointer"):
-        viewer.on_pointer("rect-select", clicks.append)  # never replaces the held callback silently
+    with pytest.raises(
+        ArgumentError, match="already holds a 'click' callback; call clear_pointer"
+    ):
+        viewer.on_pointer(
+            "rect-select", clicks.append
+        )  # never replaces the held callback silently
     assert server.scene.pointers == [("click", clicks.append)]
     viewer.clear_pointer()
     viewer.on_pointer("rect-select", clicks.append)
@@ -115,7 +134,9 @@ def test_on_pointer_holds_one_scene_pointer_callback() -> None:
 
 
 def test_nearest_on_ray_picks_the_closest_point_in_front_of_the_origin() -> None:
-    points = np.array([[0.0, 0.0, 2.0], [0.0, 0.05, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.5]])
+    points = np.array(
+        [[0.0, 0.0, 2.0], [0.0, 0.05, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.5]]
+    )
     origin, direction = np.zeros(3), np.array([0.0, 0.0, 3.0])
     assert nearest_on_ray(points, origin, direction=direction, radius=0.1) == 1
     assert nearest_on_ray(points, origin, direction=direction, radius=0.01) == 0
@@ -129,9 +150,14 @@ def test_valid_hides_a_layer_on_invalid_samples_without_touching_its_switch() ->
     valid = np.array([True, True, False, False, True])
     layer = PointsLayer("person", np.zeros((5, 4, 3)))
     viewer.add([layer], valid=valid)
-    frame, cloud = server.scene.nodes["/person/person"], server.scene.nodes["/person/person/points"]
+    frame, cloud = (
+        server.scene.nodes["/person/person"],
+        server.scene.nodes["/person/person/points"],
+    )
     viewer.show(2)
-    assert frame.visible is False and cloud.visible and layer.visible  # the layer's frame hides the sample
+    assert (
+        frame.visible is False and cloud.visible and layer.visible
+    )  # the layer's frame hides the sample
     viewer.show(3)
     assert frame.writes.count("visible") == 1  # still invalid: no second write
     viewer.show(4)
@@ -139,24 +165,38 @@ def test_valid_hides_a_layer_on_invalid_samples_without_touching_its_switch() ->
     viewer.set_visible(layer, False)
     assert cloud.visible is False and not layer.visible
     viewer.show(2)
-    viewer.set_visible(layer, True)  # switched on again on an invalid sample: its frame keeps it hidden
+    viewer.set_visible(
+        layer, True
+    )  # switched on again on an invalid sample: its frame keeps it hidden
     assert frame.visible is False and cloud.visible and layer.visible
     valid[2] = True  # kept by reference: edit in place and re-push
     viewer.show()
     assert frame.visible is True
     with pytest.raises(ShapeError, match="valid must have shape"):
-        viewer.add([PointsLayer("bad", np.zeros((5, 4, 3)))], valid=np.ones((5, 4), bool))  # points: whole layer only
+        viewer.add(
+            [PointsLayer("bad", np.zeros((5, 4, 3)))], valid=np.ones((5, 4), bool)
+        )  # points: whole layer only
 
 
 def test_valid_per_element_hides_single_spheres_and_arrows() -> None:
     server = FakeServer()
     viewer = Viewer(server=server)
     keep = np.array([[True, False], [False, True]])
-    contacts = viewer.add(SpheresLayer("contacts", np.ones((2, 2, 3)), radii=np.array([0.1, 0.2])), valid=keep)
-    forces = viewer.add(ArrowsLayer("forces", np.zeros((2, 2, 3)), vectors=np.ones((2, 2, 3))), valid=keep)
+    contacts = viewer.add(
+        SpheresLayer("contacts", np.ones((2, 2, 3)), radii=np.array([0.1, 0.2])),
+        valid=keep,
+    )
+    forces = viewer.add(
+        ArrowsLayer("forces", np.zeros((2, 2, 3)), vectors=np.ones((2, 2, 3))),
+        valid=keep,
+    )
     viewer.show(1)
-    np.testing.assert_allclose(server.scene.nodes["/contacts/contacts/spheres"].batched_scales, [0.0, 0.2])
-    np.testing.assert_allclose(server.scene.nodes["/forces/forces/arrows"].points, [[[0.0] * 3, [1.0] * 3]])  # 2nd
+    np.testing.assert_allclose(
+        server.scene.nodes["/contacts/contacts/spheres"].batched_scales, [0.0, 0.2]
+    )
+    np.testing.assert_allclose(
+        server.scene.nodes["/forces/forces/arrows"].points, [[[0.0] * 3, [1.0] * 3]]
+    )  # 2nd
     # The camera's framing reads only the valid elements: the second sphere, the second arrow (origin to tip).
     np.testing.assert_allclose(contacts.bounds(1), [[0.8] * 3, [1.2] * 3])
     np.testing.assert_allclose(forces.bounds(1), [[0.0] * 3, [1.0] * 3])
@@ -187,7 +227,11 @@ def test_set_fps_changes_the_rate_and_remaps_timed_layers() -> None:
     assert viewer.timeline.nsteps == 28
     viewer.show(6)
     viewer.set_fps(10.0)  # step = frame of a 10 fps clip
-    assert viewer.timeline.fps == 10.0 and viewer.timeline.nsteps == 12 and viewer.timeline.step == 6
+    assert (
+        viewer.timeline.fps == 10.0
+        and viewer.timeline.nsteps == 12
+        and viewer.timeline.step == 6
+    )
     assert video.shown[-1] == 6 and clip.shown[-1] == 6
     viewer.timeline.play()
     viewer.set_fps(60.0)

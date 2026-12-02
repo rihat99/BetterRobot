@@ -45,11 +45,29 @@ class RobotCapsules:
         """Check the four tables' types, dtypes, devices and shapes (one id, two end points and a radius per capsule)."""
         check_index_tensor("frame_ids", self.frame_ids, shape=("C",))
         count = self.frame_ids.shape[0]
-        check_tensor("starts", self.starts, shape=(count, 3), device=self.frame_ids.device, owner="frame_ids")
-        for name, table, shape in (("ends", self.ends, (count, 3)), ("radii", self.radii, (count,))):
-            check_tensor(name, table, shape=shape, dtype=self.starts.dtype, device=self.starts.device, owner="starts")
+        check_tensor(
+            "starts",
+            self.starts,
+            shape=(count, 3),
+            device=self.frame_ids.device,
+            owner="frame_ids",
+        )
+        for name, table, shape in (
+            ("ends", self.ends, (count, 3)),
+            ("radii", self.radii, (count,)),
+        ):
+            check_tensor(
+                name,
+                table,
+                shape=shape,
+                dtype=self.starts.dtype,
+                device=self.starts.device,
+                owner="starts",
+            )
         if self.radii.ndim != 1:
-            raise ShapeError(f"radii must have shape ({count},), one radius per capsule, got {tuple(self.radii.shape)}")
+            raise ShapeError(
+                f"radii must have shape ({count},), one radius per capsule, got {tuple(self.radii.shape)}"
+            )
 
     @override
     def __repr__(self) -> str:
@@ -58,7 +76,11 @@ class RobotCapsules:
 
     @classmethod
     def from_frames(
-        cls, model: Model, capsules: Mapping[str | int, Sequence[tuple[Sequence[float], Sequence[float], float]]]
+        cls,
+        model: Model,
+        capsules: Mapping[
+            str | int, Sequence[tuple[Sequence[float], Sequence[float], float]]
+        ],
     ) -> RobotCapsules:
         """Build from ``{frame name or id: [(start xyz, end xyz, radius), ...]}``, in the model's dtype and device.
 
@@ -74,12 +96,21 @@ class RobotCapsules:
                 radii.append(radius)
         return cls(
             frame_ids=torch.tensor(frame_ids, dtype=torch.long, device=model.device),
-            starts=torch.tensor(starts, dtype=model.dtype, device=model.device).reshape(-1, 3),
-            ends=torch.tensor(ends, dtype=model.dtype, device=model.device).reshape(-1, 3),
+            starts=torch.tensor(starts, dtype=model.dtype, device=model.device).reshape(
+                -1, 3
+            ),
+            ends=torch.tensor(ends, dtype=model.dtype, device=model.device).reshape(
+                -1, 3
+            ),
             radii=torch.tensor(radii, dtype=model.dtype, device=model.device),
         )
 
-    def to(self, *, device: torch.device | str | None = None, dtype: torch.dtype | None = None) -> RobotCapsules:
+    def to(
+        self,
+        *,
+        device: torch.device | str | None = None,
+        dtype: torch.dtype | None = None,
+    ) -> RobotCapsules:
         """Return the capsules on ``device``, floating ``starts``/``ends``/``radii`` in ``dtype``.
 
         ``frame_ids`` stay ``long``. As ``Tensor.to``, a tensor already on that device in that dtype is shared, not
@@ -105,12 +136,20 @@ class RobotCapsules:
         return starts, translation + (rotation * self.ends[..., None, :]).sum(-1)
 
 
-def self_capsule_distances(capsules: RobotCapsules, state: KinematicState, *, pairs: torch.Tensor) -> torch.Tensor:
+def self_capsule_distances(
+    capsules: RobotCapsules, state: KinematicState, *, pairs: torch.Tensor
+) -> torch.Tensor:
     """Signed distances ``(B..., P)`` between the capsule pairs ``pairs: (P, 2)`` (see ``self_collision_pairs``).
 
     Raises as `self_distances`.
     """
-    check_index_tensor("pairs", pairs, shape=("P", 2), device=capsules.frame_ids.device, owner="capsules")
+    check_index_tensor(
+        "pairs",
+        pairs,
+        shape=("P", 2),
+        device=capsules.frame_ids.device,
+        owner="capsules",
+    )
     starts, ends = capsules.segments(state)
     first, second = pairs[:, 0], pairs[:, 1]
     return capsule_capsule_raw(

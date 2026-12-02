@@ -28,10 +28,14 @@ def _shifted(term: Term, shift_name: str, *, inequality: bool) -> Term:
     jacobian = None
     if term.jacobian is not None and not inequality:
         jacobian = lambda *args: term.jacobian(*args[:-1])  # noqa: E731 - the shift is constant
-    return dataclasses.replace(term, fn=fn, reads=(*term.reads, shift_name), jacobian=jacobian, kernel=None)
+    return dataclasses.replace(
+        term, fn=fn, reads=(*term.reads, shift_name), jacobian=jacobian, kernel=None
+    )
 
 
-def _augmented(problem: Problem, terms: Mapping[str, Term], shifts: Mapping[str, torch.Tensor]) -> Problem:
+def _augmented(
+    problem: Problem, terms: Mapping[str, Term], shifts: Mapping[str, torch.Tensor]
+) -> Problem:
     """``problem`` with ``terms`` in place of the terms of their names and ``shifts`` added to its data, sealed.
 
     Built from the public fields: the same variables, cached values and terms in the same order, and the same
@@ -69,7 +73,9 @@ def _augmented(problem: Problem, terms: Mapping[str, Term], shifts: Mapping[str,
                 jacobian=term.jacobian,
                 window=term.window,
             )
-    weights = {name: weight for name, weight in problem.weights.items() if name in out.terms}
+    weights = {
+        name: weight for name, weight in problem.weights.items() if name in out.terms
+    }
     return out.with_(weights=weights, free=problem.free)
 
 
@@ -107,21 +113,33 @@ def solve_constrained(
     """
     names = [*equalities, *inequalities]
     if not names:
-        raise ArgumentError("solve_constrained needs at least one equality or inequality")
-    residuals = [name for name, term in problem.terms.items() if term.kind == "residual"]
+        raise ArgumentError(
+            "solve_constrained needs at least one equality or inequality"
+        )
+    residuals = [
+        name for name, term in problem.terms.items() if term.kind == "residual"
+    ]
     for name in names:
         if name not in residuals:
             raise UnknownNameError("residual term", name, valid=residuals)
     if outer < 1:
         raise ArgumentError(f"outer must be at least 1, got {outer}")
     plain = problem.with_(weights=dict.fromkeys(names, 1.0))
-    current = {key: value.detach() for key, value in (x if x is not None else problem.variables).items()}
+    current = {
+        key: value.detach()
+        for key, value in (x if x is not None else problem.variables).items()
+    }
     with torch.no_grad():
         values = plain.residuals(current)
     multipliers = {name: torch.zeros_like(values[name]) for name in names}
     shifted = _augmented(
         problem,
-        {name: _shifted(problem.terms[name], f"{name}.shift", inequality=name in inequalities) for name in names},
+        {
+            name: _shifted(
+                problem.terms[name], f"{name}.shift", inequality=name in inequalities
+            )
+            for name in names
+        },
         {f"{name}.shift": multipliers[name] for name in names},
     )
     rho = zero_loss(problem) + penalty
@@ -133,7 +151,12 @@ def solve_constrained(
             shaped = rho.reshape(-1, *([1] * (multipliers[name].ndim - 1)))
             shifts[f"{name}.shift"] = multipliers[name] / shaped
             weights[name] = shaped
-        result = solve(shifted.with_(data=shifts, weights=weights), solver, iterations=iterations, x=current)
+        result = solve(
+            shifted.with_(data=shifts, weights=weights),
+            solver,
+            iterations=iterations,
+            x=current,
+        )
         current, total = result.x, total + result.iterations
         with torch.no_grad():
             values = plain.residuals(current)
@@ -147,14 +170,22 @@ def solve_constrained(
                 broken = broken.clamp_min(0.0)
             violation = torch.maximum(violation, broken.abs().flatten(1).amax(-1))
         violations.append(violation)
-        if bool((violation < tolerance).all()):  # bench-ok: one read per outer round, each a whole inner solve
+        if bool(  # bench-ok: one read per outer round, each a whole inner solve
+            (violation < tolerance).all()
+        ):
             break
         rho = torch.where(violation > 0.25 * previous, rho * growth, rho)
         previous = violation
     history = {"violation": torch.stack(violations)}
     with torch.no_grad():
         loss = problem.with_(weights=dict.fromkeys(names, 0.0)).loss(current)
-    return Result(x=current, loss=loss, done=violations[-1] < tolerance, iterations=total, history=history)
+    return Result(
+        x=current,
+        loss=loss,
+        done=violations[-1] < tolerance,
+        iterations=total,
+        history=history,
+    )
 
 
 __all__ = ["solve_constrained"]

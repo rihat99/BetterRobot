@@ -53,8 +53,14 @@ class GroundLayer(Layer):
     ) -> None:
         super().__init__(name, 1)
         if plane not in (None, "xy", "xz", "yz"):
-            raise ArgumentError(f"plane must be 'xy', 'xz', 'yz' or None (follow the theme's up axis), got {plane!r}")
-        if normal is not None and not np.linalg.norm(np.asarray(normal, dtype=np.float64).reshape(3)) > 0.0:
+            raise ArgumentError(
+                f"plane must be 'xy', 'xz', 'yz' or None (follow the theme's up axis), got {plane!r}"
+            )
+        if (
+            normal is not None
+            and not np.linalg.norm(np.asarray(normal, dtype=np.float64).reshape(3))
+            > 0.0
+        ):
             raise ArgumentError(f"normal must be a non-zero 3-vector, got {normal!r}")
         self.size = size
         self.height = height
@@ -67,16 +73,24 @@ class GroundLayer(Layer):
         self.cell_color = cell_color
         self.section_color = section_color
         self.fill_color = fill_color
-        self._colors = (cell_color or LIGHT.grid[0], section_color or LIGHT.grid[1], fill_color or LIGHT.grid[0])
+        self._colors = (
+            cell_color or LIGHT.grid[0],
+            section_color or LIGHT.grid[1],
+            fill_color or LIGHT.grid[0],
+        )
         self._shadow = LIGHT.shadow
         self._up_plane = "xy"  # the plane square to the theme's up axis, which ``plane=None`` draws in
         self._grid: Any = None
-        self._built: tuple[Any, str] | None = None  # (scene, root) of the last build, to rebuild in another plane
+        self._built: tuple[Any, str] | None = (
+            None  # (scene, root) of the last build, to rebuild in another plane
+        )
 
     @override
     def apply_theme(self, theme: Theme) -> None:
         up_plane = {"z": "xy", "y": "xz", "x": "yz"}[theme.up[-1]]
-        moved = self.plane is None and self.normal is None and up_plane != self._up_plane
+        moved = (
+            self.plane is None and self.normal is None and up_plane != self._up_plane
+        )
         self._up_plane = up_plane
         self._colors = (
             self.cell_color or theme.grid[0],
@@ -84,7 +98,9 @@ class GroundLayer(Layer):
             self.fill_color or theme.grid[0],
         )
         self._shadow = theme.shadow
-        if self._built is not None and moved:  # viser sets a grid's plane when it makes it
+        if (
+            self._built is not None and moved
+        ):  # viser sets a grid's plane when it makes it
             self.dispose()
             self.build(*self._built)
             if not self.visible:
@@ -100,14 +116,22 @@ class GroundLayer(Layer):
         self._built = (scene, root)
         if self.normal is None:
             plane = self.plane or self._up_plane
-            axis = np.array({"xy": (0.0, 0.0, 1.0), "xz": (0.0, 1.0, 0.0), "yz": (1.0, 0.0, 0.0)}[plane])
+            axis = np.array(
+                {"xy": (0.0, 0.0, 1.0), "xz": (0.0, 1.0, 0.0), "yz": (1.0, 0.0, 0.0)}[
+                    plane
+                ]
+            )
             wxyz = np.array([1.0, 0.0, 0.0, 0.0])
         else:
             plane = "xy"  # the grid's own normal is +z; rotate it onto ``normal``
             axis = np.asarray(self.normal, dtype=np.float64).reshape(3)
             axis = axis / np.linalg.norm(axis)
             wxyz = from_z(axis)[[3, 0, 1, 2]]  # the shortest turn of +z onto the normal
-        origin = np.zeros(3) if self.origin is None else np.asarray(self.origin, dtype=np.float64).reshape(3)
+        origin = (
+            np.zeros(3)
+            if self.origin is None
+            else np.asarray(self.origin, dtype=np.float64).reshape(3)
+        )
         self._grid = self._track(
             scene.add_grid(
                 f"{root}/grid",

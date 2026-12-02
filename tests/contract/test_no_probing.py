@@ -23,13 +23,20 @@ def _probes(file: Path) -> set[str]:
             and isinstance(node.func, ast.Name)
             and (
                 node.func.id == "hasattr"
-                or (node.func.id == "getattr" and len(node.args) > 1 and isinstance(node.args[1], ast.Constant))
+                or (
+                    node.func.id == "getattr"
+                    and len(node.args) > 1
+                    and isinstance(node.args[1], ast.Constant)
+                )
             )
         ):
             found.add(f"{file.relative_to(REPO).as_posix()}::{owner}")
         if isinstance(node, ast.ExceptHandler) and node.type is not None:
             caught = node.type.elts if isinstance(node.type, ast.Tuple) else [node.type]
-            if any(isinstance(name, ast.Name) and name.id == "AttributeError" for name in caught):
+            if any(
+                isinstance(name, ast.Name) and name.id == "AttributeError"
+                for name in caught
+            ):
                 found.add(f"{file.relative_to(REPO).as_posix()}::{owner}")
         for child in ast.iter_child_nodes(node):
             visit(child, owner)
@@ -40,4 +47,6 @@ def _probes(file: Path) -> set[str]:
 
 def test_src_probes_nowhere() -> None:
     sites = sorted(site for file in SRC.rglob("*.py") for site in _probes(file))
-    assert sites == [], f"read the attribute directly and let a missing one fail: {sites}"
+    assert sites == [], (
+        f"read the attribute directly and let a missing one fail: {sites}"
+    )

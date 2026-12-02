@@ -67,20 +67,39 @@ class _Case:
 
     def pinocchio(self, function, *inputs: np.ndarray) -> np.ndarray:
         """``function(pin_model, pin_data, *row)`` for each row of the inputs, copied out of ``pin_data``."""
-        return np.stack([np.array(function(self.pin_model, self.pin_data, *row)) for row in zip(*inputs, strict=True)])
+        return np.stack(
+            [
+                np.array(function(self.pin_model, self.pin_data, *row))
+                for row in zip(*inputs, strict=True)
+            ]
+        )
 
 
 @pytest.fixture(params=["mixed", "g1"])
 def case(request) -> _Case:
-    model, pin_model, pin_data, perm_q, perm_v = request.getfixturevalue(f"{request.param}_both")
+    model, pin_model, pin_data, perm_q, perm_v = request.getfixturevalue(
+        f"{request.param}_both"
+    )
     v, a, tau = np.random.default_rng(2).normal(size=(3, 4, pin_model.nv))
     return _Case(
-        model, pin_model, pin_data, perm_q.numpy(), perm_v.numpy(), sample_pinocchio_q(pin_model, 4, seed=1), v, a, tau
+        model,
+        pin_model,
+        pin_data,
+        perm_q.numpy(),
+        perm_v.numpy(),
+        sample_pinocchio_q(pin_model, 4, seed=1),
+        v,
+        a,
+        tau,
     )
 
 
-def _assert_close(ours: torch.Tensor, expected: np.ndarray, tolerance: float, what: str) -> None:
-    error = float((np.abs(ours.detach().numpy() - expected) / (1.0 + np.abs(expected))).max())
+def _assert_close(
+    ours: torch.Tensor, expected: np.ndarray, tolerance: float, what: str
+) -> None:
+    error = float(
+        (np.abs(ours.detach().numpy() - expected) / (1.0 + np.abs(expected))).max()
+    )
     assert error <= tolerance, f"{what}: relative error {error:.2e} > {tolerance:.0e}"
 
 
@@ -90,7 +109,12 @@ def _symmetric(upper: np.ndarray) -> np.ndarray:
 
 
 def test_integrate_matches_pinocchio(case: _Case) -> None:
-    expected = np.stack([pin.integrate(case.pin_model, q, v) for q, v in zip(case.q, case.v, strict=True)])
+    expected = np.stack(
+        [
+            pin.integrate(case.pin_model, q, v)
+            for q, v in zip(case.q, case.v, strict=True)
+        ]
+    )
     expected = expected[:, case.perm_q]
     ours = integrate(case.model, case.ours_q(case.q), case.ours_v(case.v))
     # Pinocchio's free-flyer integrate turns the quaternion into the start's hemisphere, its spherical one does not;
@@ -98,8 +122,14 @@ def test_integrate_matches_pinocchio(case: _Case) -> None:
     # mixed model). Same rotation (the double cover), so the signs are aligned before comparing.
     for joint, start in zip(case.model.joints, case.model.idx_qs, strict=True):
         if isinstance(joint, (JointFreeFlyer, JointSpherical)):
-            columns = slice(start + 3, start + 7) if isinstance(joint, JointFreeFlyer) else slice(start, start + 4)
-            signs = torch.from_numpy(np.sign((ours[:, columns].numpy() * expected[:, columns]).sum(-1)))
+            columns = (
+                slice(start + 3, start + 7)
+                if isinstance(joint, JointFreeFlyer)
+                else slice(start, start + 4)
+            )
+            signs = torch.from_numpy(
+                np.sign((ours[:, columns].numpy() * expected[:, columns]).sum(-1))
+            )
             ours[:, columns] *= signs.unsqueeze(-1)
     _assert_close(ours, expected, TOLERANCE, "integrate")
 
@@ -107,7 +137,12 @@ def test_integrate_matches_pinocchio(case: _Case) -> None:
 def test_difference_matches_pinocchio(case: _Case) -> None:
     # Reversed rows: each pair of configurations has quaternions of opposite qw signs.
     target = sample_pinocchio_q(case.pin_model, 4, seed=3)[::-1].copy()
-    expected = np.stack([pin.difference(case.pin_model, q0, q1) for q0, q1 in zip(case.q, target, strict=True)])
+    expected = np.stack(
+        [
+            pin.difference(case.pin_model, q0, q1)
+            for q0, q1 in zip(case.q, target, strict=True)
+        ]
+    )
     ours = difference(case.model, case.ours_q(case.q), case.ours_q(target))
     _assert_close(ours, expected[:, case.perm_v], TOLERANCE, "difference")
 
@@ -115,7 +150,9 @@ def test_difference_matches_pinocchio(case: _Case) -> None:
 def test_rnea_matches_pinocchio(case: _Case) -> None:
     expected = case.pinocchio(pin.rnea, case.q, case.v, case.a)
     state = forward_kinematics(case.model, case.ours_q(case.q))
-    ours = inverse_dynamics(case.model, state, v=case.ours_v(case.v), a=case.ours_v(case.a))
+    ours = inverse_dynamics(
+        case.model, state, v=case.ours_v(case.v), a=case.ours_v(case.a)
+    )
     _assert_close(ours, expected[:, case.perm_v], TOLERANCE, "rnea")
 
 
@@ -128,7 +165,9 @@ def test_crba_matches_pinocchio(case: _Case) -> None:
 def test_aba_matches_pinocchio(case: _Case) -> None:
     expected = case.pinocchio(pin.aba, case.q, case.v, case.tau)
     state = forward_kinematics(case.model, case.ours_q(case.q))
-    ours = forward_dynamics(case.model, state, v=case.ours_v(case.v), tau=case.ours_v(case.tau))
+    ours = forward_dynamics(
+        case.model, state, v=case.ours_v(case.v), tau=case.ours_v(case.tau)
+    )
     _assert_close(ours, expected[:, case.perm_v], ABA_TOLERANCE, "aba")
 
 
@@ -137,14 +176,25 @@ def test_centroidal_quantities_match_pinocchio(case: _Case) -> None:
     (``computeCentroidalMomentum``) and the centre of mass they are taken about."""
     expected_map = case.pinocchio(pin.computeCentroidalMap, case.q)
     expected_momentum = case.pinocchio(
-        lambda model, data, q, v: pin.computeCentroidalMomentum(model, data, q, v).vector, case.q, case.v
+        lambda model, data, q, v: (
+            pin.computeCentroidalMomentum(model, data, q, v).vector
+        ),
+        case.q,
+        case.v,
     )
     expected_com = case.pinocchio(pin.centerOfMass, case.q)
     state = forward_kinematics(case.model, case.ours_q(case.q))
     momentum = centroidal_momentum(case.model, state, v=case.ours_v(case.v))
-    _assert_close(centroidal_map(case.model, state), expected_map[:, :, case.perm_v], TOLERANCE, "centroidal map")
+    _assert_close(
+        centroidal_map(case.model, state),
+        expected_map[:, :, case.perm_v],
+        TOLERANCE,
+        "centroidal map",
+    )
     _assert_close(momentum, expected_momentum, TOLERANCE, "centroidal momentum")
-    _assert_close(center_of_mass(case.model, state), expected_com, TOLERANCE, "centre of mass")
+    _assert_close(
+        center_of_mass(case.model, state), expected_com, TOLERANCE, "centre of mass"
+    )
 
 
 def _row_jacobians(function, x: torch.Tensor) -> torch.Tensor:
@@ -167,22 +217,46 @@ def test_configuration_derivatives_match_pinocchio(case: _Case) -> None:
     end = integrate(model, q, v)
     ours = {
         "dIntegrate/dq": _row_jacobians(
-            lambda dq: difference(model, end, integrate(model, integrate(model, q, dq), v)), zero
+            lambda dq: difference(
+                model, end, integrate(model, integrate(model, q, dq), v)
+            ),
+            zero,
         ),
-        "dIntegrate/dv": _row_jacobians(lambda v_: difference(model, end, integrate(model, q, v_)), v),
-        "dDifference/dq0": _row_jacobians(lambda dq: difference(model, integrate(model, q, dq), target), zero),
-        "dDifference/dq1": _row_jacobians(lambda dq: difference(model, q, integrate(model, target, dq)), zero),
+        "dIntegrate/dv": _row_jacobians(
+            lambda v_: difference(model, end, integrate(model, q, v_)), v
+        ),
+        "dDifference/dq0": _row_jacobians(
+            lambda dq: difference(model, integrate(model, q, dq), target), zero
+        ),
+        "dDifference/dq1": _row_jacobians(
+            lambda dq: difference(model, q, integrate(model, target, dq)), zero
+        ),
     }
     arg0, arg1 = pin.ArgumentPosition.ARG0, pin.ArgumentPosition.ARG1
     rows = list(zip(case.q, case.v, target_pin, strict=True))
     expected = {
-        "dIntegrate/dq": [pin.dIntegrate(case.pin_model, q_, v_, arg0) for q_, v_, _ in rows],
-        "dIntegrate/dv": [pin.dIntegrate(case.pin_model, q_, v_, arg1) for q_, v_, _ in rows],
-        "dDifference/dq0": [pin.dDifference(case.pin_model, q_, target_, arg0) for q_, _, target_ in rows],
-        "dDifference/dq1": [pin.dDifference(case.pin_model, q_, target_, arg1) for q_, _, target_ in rows],
+        "dIntegrate/dq": [
+            pin.dIntegrate(case.pin_model, q_, v_, arg0) for q_, v_, _ in rows
+        ],
+        "dIntegrate/dv": [
+            pin.dIntegrate(case.pin_model, q_, v_, arg1) for q_, v_, _ in rows
+        ],
+        "dDifference/dq0": [
+            pin.dDifference(case.pin_model, q_, target_, arg0)
+            for q_, _, target_ in rows
+        ],
+        "dDifference/dq1": [
+            pin.dDifference(case.pin_model, q_, target_, arg1)
+            for q_, _, target_ in rows
+        ],
     }
     for name, jacobian in ours.items():
-        _assert_close(jacobian, _permuted(np.stack(expected[name]), case.perm_v), DERIVATIVE_TOLERANCE, name)
+        _assert_close(
+            jacobian,
+            _permuted(np.stack(expected[name]), case.perm_v),
+            DERIVATIVE_TOLERANCE,
+            name,
+        )
 
 
 def test_rnea_derivatives_match_pinocchio(case: _Case) -> None:
@@ -191,13 +265,30 @@ def test_rnea_derivatives_match_pinocchio(case: _Case) -> None:
     q, v, a = case.ours_q(case.q), case.ours_v(case.v), case.ours_v(case.a)
 
     def torque(dq: torch.Tensor, v_: torch.Tensor, a_: torch.Tensor) -> torch.Tensor:
-        return inverse_dynamics(model, forward_kinematics(model, integrate(model, q, dq)), v=v_, a=a_)
+        return inverse_dynamics(
+            model, forward_kinematics(model, integrate(model, q, dq)), v=v_, a=a_
+        )
 
-    expected = _permuted(case.pinocchio(pin.computeRNEADerivatives, case.q, case.v, case.a), case.perm_v)
-    _assert_close(_row_jacobians(lambda x: torque(x, v, a), zero), expected[:, 0], DERIVATIVE_TOLERANCE, "dtau/dq")
-    _assert_close(_row_jacobians(lambda x: torque(zero, x, a), v), expected[:, 1], DERIVATIVE_TOLERANCE, "dtau/dv")
+    expected = _permuted(
+        case.pinocchio(pin.computeRNEADerivatives, case.q, case.v, case.a), case.perm_v
+    )
     _assert_close(
-        _row_jacobians(lambda x: torque(zero, v, x), a), _symmetric(expected[:, 2]), DERIVATIVE_TOLERANCE, "dtau/da"
+        _row_jacobians(lambda x: torque(x, v, a), zero),
+        expected[:, 0],
+        DERIVATIVE_TOLERANCE,
+        "dtau/dq",
+    )
+    _assert_close(
+        _row_jacobians(lambda x: torque(zero, x, a), v),
+        expected[:, 1],
+        DERIVATIVE_TOLERANCE,
+        "dtau/dv",
+    )
+    _assert_close(
+        _row_jacobians(lambda x: torque(zero, v, x), a),
+        _symmetric(expected[:, 2]),
+        DERIVATIVE_TOLERANCE,
+        "dtau/da",
     )
 
 
@@ -206,15 +297,34 @@ def test_aba_derivatives_match_pinocchio(case: _Case) -> None:
     model, zero = case.model, torch.zeros(4, case.model.nv, dtype=torch.float64)
     q, v, tau = case.ours_q(case.q), case.ours_v(case.v), case.ours_v(case.tau)
 
-    def acceleration(dq: torch.Tensor, v_: torch.Tensor, tau_: torch.Tensor) -> torch.Tensor:
-        return forward_dynamics(model, forward_kinematics(model, integrate(model, q, dq)), v=v_, tau=tau_)
+    def acceleration(
+        dq: torch.Tensor, v_: torch.Tensor, tau_: torch.Tensor
+    ) -> torch.Tensor:
+        return forward_dynamics(
+            model, forward_kinematics(model, integrate(model, q, dq)), v=v_, tau=tau_
+        )
 
-    expected = _permuted(case.pinocchio(pin.computeABADerivatives, case.q, case.v, case.tau), case.perm_v)
+    expected = _permuted(
+        case.pinocchio(pin.computeABADerivatives, case.q, case.v, case.tau), case.perm_v
+    )
     tolerance = ABA_DERIVATIVE_TOLERANCE
-    _assert_close(_row_jacobians(lambda x: acceleration(x, v, tau), zero), expected[:, 0], tolerance, "dddq/dq")
-    _assert_close(_row_jacobians(lambda x: acceleration(zero, x, tau), v), expected[:, 1], tolerance, "dddq/dv")
     _assert_close(
-        _row_jacobians(lambda x: acceleration(zero, v, x), tau), _symmetric(expected[:, 2]), tolerance, "dddq/dtau"
+        _row_jacobians(lambda x: acceleration(x, v, tau), zero),
+        expected[:, 0],
+        tolerance,
+        "dddq/dq",
+    )
+    _assert_close(
+        _row_jacobians(lambda x: acceleration(zero, x, tau), v),
+        expected[:, 1],
+        tolerance,
+        "dddq/dv",
+    )
+    _assert_close(
+        _row_jacobians(lambda x: acceleration(zero, v, x), tau),
+        _symmetric(expected[:, 2]),
+        tolerance,
+        "dddq/dtau",
     )
 
 
@@ -222,6 +332,11 @@ def test_center_of_mass_jacobian_matches_pinocchio(case: _Case) -> None:
     """``jacobianCenterOfMass`` against autograd of ``center_of_mass`` stepped along ``q ⊕ δ``."""
     model, zero = case.model, torch.zeros(4, case.model.nv, dtype=torch.float64)
     q = case.ours_q(case.q)
-    ours = _row_jacobians(lambda dq: center_of_mass(model, forward_kinematics(model, integrate(model, q, dq))), zero)
+    ours = _row_jacobians(
+        lambda dq: center_of_mass(
+            model, forward_kinematics(model, integrate(model, q, dq))
+        ),
+        zero,
+    )
     expected = case.pinocchio(pin.jacobianCenterOfMass, case.q)
     _assert_close(ours, expected[:, :, case.perm_v], DERIVATIVE_TOLERANCE, "dcom/dq")

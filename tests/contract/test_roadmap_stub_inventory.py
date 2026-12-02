@@ -27,7 +27,10 @@ def _live_inventory() -> list[str]:
     inventory: list[str] = []
     for path in sorted(_SOURCE_ROOT.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        if any(isinstance(node, ast.Raise) and _is_explicit_not_implemented(node.exc) for node in ast.walk(tree)):
+        if any(
+            isinstance(node, ast.Raise) and _is_explicit_not_implemented(node.exc)
+            for node in ast.walk(tree)
+        ):
             inventory.append(path.relative_to(_REPO_ROOT).as_posix())
     return inventory
 
@@ -53,7 +56,9 @@ def test_roadmap_inventory_matches_explicit_not_implemented_raises() -> None:
     live = _live_inventory()
     documented = _documented_inventory()
 
-    assert documented == sorted(set(documented)), "roadmap inventory must be sorted and contain no duplicates"
+    assert documented == sorted(set(documented)), (
+        "roadmap inventory must be sorted and contain no duplicates"
+    )
     assert documented == live, (
         "roadmap NotImplementedError inventory is out of date\n"
         f"missing from roadmap: {sorted(set(live) - set(documented))}\n"

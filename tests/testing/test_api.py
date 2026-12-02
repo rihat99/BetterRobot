@@ -33,8 +33,14 @@ def toy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
         del sys.modules[name]
 
 
-def test_differences_name_each_path_added_removed_and_changed(toy: str, tmp_path: Path) -> None:
-    snapshot = {**public_api(toy), "toy_api.gone": "module", "toy_api.scale": "function(x)"}
+def test_differences_name_each_path_added_removed_and_changed(
+    toy: str, tmp_path: Path
+) -> None:
+    snapshot = {
+        **public_api(toy),
+        "toy_api.gone": "module",
+        "toy_api.scale": "function(x)",
+    }
     del snapshot["toy_api.core"]
     (tmp_path / "public_api.json").write_text(json.dumps(snapshot))
     assert snapshot_differences(toy, tmp_path / "public_api.json") == [
@@ -46,9 +52,26 @@ def test_differences_name_each_path_added_removed_and_changed(toy: str, tmp_path
 
 def test_the_command_line_writes_checks_and_diffs(toy: str, tmp_path: Path) -> None:
     def run(*arguments: str) -> subprocess.CompletedProcess[str]:
-        command = [sys.executable, "-m", "better_robot.testing.api_snapshot", toy, "public_api.json", *arguments]
-        environment = {**os.environ, "PYTHONPATH": os.pathsep.join([str(tmp_path), *sys.path])}
-        return subprocess.run(command, cwd=tmp_path, env=environment, capture_output=True, text=True, check=False)
+        command = [
+            sys.executable,
+            "-m",
+            "better_robot.testing.api_snapshot",
+            toy,
+            "public_api.json",
+            *arguments,
+        ]
+        environment = {
+            **os.environ,
+            "PYTHONPATH": os.pathsep.join([str(tmp_path), *sys.path]),
+        }
+        return subprocess.run(
+            command,
+            cwd=tmp_path,
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
 
     assert run("--write").returncode == 0
     assert json.loads((tmp_path / "public_api.json").read_text()) == public_api(toy)
@@ -57,12 +80,17 @@ def test_the_command_line_writes_checks_and_diffs(toy: str, tmp_path: Path) -> N
     (tmp_path / "public_api.json").write_text("{}")
     checked, diffed = run("--check"), run("--diff")
     assert (checked.returncode, diffed.returncode) == (1, 0)
-    assert checked.stdout == diffed.stdout and "+ toy_api.scale: function(x, factor=2)\n" in checked.stdout
+    assert (
+        checked.stdout == diffed.stdout
+        and "+ toy_api.scale: function(x, factor=2)\n" in checked.stdout
+    )
 
 
 def test_naming_problems_name_each_break_and_its_rule(toy: str) -> None:
     problems = naming_problems(toy, acronyms=("IR",))
-    assert [(line.split(": ", 1)[0], line[line.index("(principle") :]) for line in problems] == [
+    assert [
+        (line.split(": ", 1)[0], line[line.index("(principle") :]) for line in problems
+    ] == [
         ("Builder and IrModel and Maker", "(principle 3.4)"),
         ("toy_api.Builder = IrModel", "(principle 3.4)"),
         ("toy_api.Maker = IrModel", "(principle 3.4)"),
@@ -71,4 +99,6 @@ def test_naming_problems_name_each_break_and_its_rule(toy: str) -> None:
         ("utils.py", "(principle 3.8)"),
     ]
     assert "IR" in problems[4].split(": ", 1)[1]  # the fix spells the acronym
-    assert naming_problems(toy, acronyms=(), ignore=("Builder", "Maker"))[0] == problems[1]
+    assert (
+        naming_problems(toy, acronyms=(), ignore=("Builder", "Maker"))[0] == problems[1]
+    )

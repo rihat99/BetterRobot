@@ -30,10 +30,17 @@ class Timeline:
     """
 
     def __init__(
-        self, nsteps: int, *, fps: float = 30.0, loop: bool = True, lock: threading.RLock | None = None
+        self,
+        nsteps: int,
+        *,
+        fps: float = 30.0,
+        loop: bool = True,
+        lock: threading.RLock | None = None,
     ) -> None:
         if nsteps < 1 or not fps > 0.0:
-            raise ArgumentError(f"Timeline needs nsteps >= 1 and fps > 0, got nsteps={nsteps}, fps={fps}")
+            raise ArgumentError(
+                f"Timeline needs nsteps >= 1 and fps > 0, got nsteps={nsteps}, fps={fps}"
+            )
         self.nsteps = nsteps
         self.fps = fps
         self.loop = loop
@@ -44,7 +51,9 @@ class Timeline:
         self._playing = threading.Event()
         self._lock = threading.RLock() if lock is None else lock
         self._thread: threading.Thread | None = None
-        self._generation = 0  # which play() a playback thread belongs to: an older one stops by itself
+        self._generation = (
+            0  # which play() a playback thread belongs to: an older one stops by itself
+        )
         self._gui_slider: Any = None
         self._gui_play: Any = None
 
@@ -95,13 +104,18 @@ class Timeline:
 
         Without ``loop``, playback that sits on the last step restarts from step 0.
         """
-        with self._lock:  # two clients clicking Play together must not start two threads
+        with (
+            self._lock
+        ):  # two clients clicking Play together must not start two threads
             if self.playing or self.nsteps == 1:
                 return
             self._playing.set()
             self._generation += 1
             thread = self._thread = threading.Thread(
-                target=self._run, args=(self._generation,), name="better_robot.viewer.timeline", daemon=True
+                target=self._run,
+                args=(self._generation,),
+                name="better_robot.viewer.timeline",
+                daemon=True,
             )
         if not self.loop and self._step >= self.nsteps - 1:
             self.step = 0
@@ -130,7 +144,9 @@ class Timeline:
             if not self._lock.acquire(timeout=0.05):
                 continue
             try:
-                if not (self.playing and generation == self._generation):  # stopped while this thread waited
+                if not (
+                    self.playing and generation == self._generation
+                ):  # stopped while this thread waited
                     return
                 if self._step != shown:  # moved by hand while playing: go on from there
                     position = float(self._step)
@@ -155,15 +171,26 @@ class Timeline:
         viewer's lock, so none of them waits for the playback thread."""
         if self.play_button:
             self._gui_play = sidebar.button(
-                "Timeline", "Play", on_click=lambda: self._halt() if self.playing else self.play()
+                "Timeline",
+                "Play",
+                on_click=lambda: self._halt() if self.playing else self.play(),
             )
             self._sync_play_button()
         else:
             self._gui_play = sidebar.checkbox(
-                "Timeline", "Play", value=self.playing, on_change=lambda value: self.play() if value else self._halt()
+                "Timeline",
+                "Play",
+                value=self.playing,
+                on_change=lambda value: self.play() if value else self._halt(),
             )
         self._gui_slider = sidebar.slider(
-            "Timeline", "Step", low=0, high=self.nsteps - 1, step=1, value=self._step, on_change=self._on_slider
+            "Timeline",
+            "Step",
+            low=0,
+            high=self.nsteps - 1,
+            step=1,
+            value=self._step,
+            on_change=self._on_slider,
         )
         names = {factor: name for name, factor in _SPEEDS.items()}
         sidebar.dropdown(
@@ -173,7 +200,12 @@ class Timeline:
             value=names.get(self.speed, "1\u00d7"),
             on_change=lambda name: setattr(self, "speed", _SPEEDS[name]),
         )
-        sidebar.checkbox("Timeline", "Loop", value=self.loop, on_change=lambda value: setattr(self, "loop", value))
+        sidebar.checkbox(
+            "Timeline",
+            "Loop",
+            value=self.loop,
+            on_change=lambda value: setattr(self, "loop", value),
+        )
 
     def _on_slider(self, value: float) -> None:
         if int(value) != self._step:

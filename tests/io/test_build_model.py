@@ -34,16 +34,26 @@ from tests.support.robots import one_revolute_arm_ir
 _INF = math.inf
 
 
-@pytest.mark.parametrize("dtype", [torch.int64, torch.float16, torch.complex64, "float32"], ids=str)
+@pytest.mark.parametrize(
+    "dtype", [torch.int64, torch.float16, torch.complex64, "float32"], ids=str
+)
 def test_a_dtype_other_than_float32_or_float64_is_refused(dtype):
-    with pytest.raises(DtypeMismatchError, match="is not float32 or float64; pass torch.float32 or torch.float64"):
+    with pytest.raises(
+        DtypeMismatchError,
+        match="is not float32 or float64; pass torch.float32 or torch.float64",
+    ):
         build_model(one_revolute_arm_ir(), dtype=dtype)
 
 
 def _limits(model) -> list[list[float]]:
-    return [t.tolist() for t in (model.lower_position_limit, model.upper_position_limit, model.velocity_limit)] + [
-        model.effort_limit.tolist()
-    ]
+    return [
+        t.tolist()
+        for t in (
+            model.lower_position_limit,
+            model.upper_position_limit,
+            model.velocity_limit,
+        )
+    ] + [model.effort_limit.tolist()]
 
 
 @pytest.mark.parametrize(
@@ -51,19 +61,44 @@ def _limits(model) -> list[list[float]]:
     [
         pytest.param(JointFreeFlyer(), [-_INF] * 7, [_INF] * 7, id="free_flyer"),
         pytest.param(JointSpherical(), [-1.0] * 4, [1.0] * 4, id="spherical"),
-        pytest.param(JointPlanar(), [-_INF, -_INF, -1.0, -1.0], [_INF, _INF, 1.0, 1.0], id="planar"),
+        pytest.param(
+            JointPlanar(),
+            [-_INF, -_INF, -1.0, -1.0],
+            [_INF, _INF, 1.0, 1.0],
+            id="planar",
+        ),
         pytest.param(JointTranslation(), [-_INF] * 3, [_INF] * 3, id="translation"),
-        pytest.param(JointRevoluteUnbounded(axis=(0.0, 0.0, 1.0)), [-_INF] * 2, [_INF] * 2, id="continuous"),
-        pytest.param(JointRevolute(axis=(0.0, 0.0, 1.0)), [-_INF], [_INF], id="revolute"),
-        pytest.param(JointPrismatic(axis=(1.0, 0.0, 0.0)), [-_INF], [_INF], id="prismatic"),
-        pytest.param(JointHelical(axis=(0.0, 0.0, 1.0), pitch=0.1), [-_INF], [_INF], id="helical"),
+        pytest.param(
+            JointRevoluteUnbounded(axis=(0.0, 0.0, 1.0)),
+            [-_INF] * 2,
+            [_INF] * 2,
+            id="continuous",
+        ),
+        pytest.param(
+            JointRevolute(axis=(0.0, 0.0, 1.0)), [-_INF], [_INF], id="revolute"
+        ),
+        pytest.param(
+            JointPrismatic(axis=(1.0, 0.0, 0.0)), [-_INF], [_INF], id="prismatic"
+        ),
+        pytest.param(
+            JointHelical(axis=(0.0, 0.0, 1.0), pitch=0.1), [-_INF], [_INF], id="helical"
+        ),
     ],
 )
-def test_a_synthetic_root_moves_unlimited_inside_its_manifold_bounds(root_joint, lower, upper):
+def test_a_synthetic_root_moves_unlimited_inside_its_manifold_bounds(
+    root_joint, lower, upper
+):
     """A root no description wrote has no velocity or effort limit (zero would pin it); the arm keeps its own."""
-    model = build_model(one_revolute_arm_ir(), root_joint=root_joint, dtype=torch.float64)
+    model = build_model(
+        one_revolute_arm_ir(), root_joint=root_joint, dtype=torch.float64
+    )
     nv = root_joint.nv
-    assert _limits(model) == [lower + [-math.pi], upper + [math.pi], [_INF] * nv + [2.0], [_INF] * nv + [100.0]]
+    assert _limits(model) == [
+        lower + [-math.pi],
+        upper + [math.pi],
+        [_INF] * nv + [2.0],
+        [_INF] * nv + [100.0],
+    ]
 
 
 def test_a_root_joint_that_replaces_the_world_joint_keeps_only_its_placement():
@@ -72,7 +107,12 @@ def test_a_root_joint_that_replaces_the_world_joint_keeps_only_its_placement():
     mount = torch.tensor([0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 1.0])
     limits = {"lower": -0.5, "upper": 0.5, "velocity_limit": 1.0, "effort_limit": 1.0}
     builder.add_joint(
-        "mount", kind=JointRevolute(axis=(0.0, 0.0, 1.0)), parent="world", child="base", origin=mount, **limits
+        "mount",
+        kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
+        parent="world",
+        child="base",
+        origin=mount,
+        **limits,
     )
 
     model = build_model(builder.finalize(), root_joint=JointSpherical())
@@ -100,17 +140,30 @@ class _Ball(JointModel):
     def neutral(self) -> torch.Tensor:
         return JointSpherical().neutral()
 
-    def random(self, generator: torch.Generator, *, lower: torch.Tensor, upper: torch.Tensor) -> torch.Tensor:
+    def random(
+        self, generator: torch.Generator, *, lower: torch.Tensor, upper: torch.Tensor
+    ) -> torch.Tensor:
         return JointSpherical().random(generator, lower=lower, upper=upper)
 
 
-@pytest.mark.parametrize("kind", [pytest.param(JointSpherical(), id="built_in"), pytest.param(_Ball(), id="custom")])
+@pytest.mark.parametrize(
+    "kind",
+    [pytest.param(JointSpherical(), id="built_in"), pytest.param(_Ball(), id="custom")],
+)
 def test_the_position_bounds_follow_the_joint_manifold(kind):
     """A quaternion lies in [-1, 1] whatever the kind; the IR joint's angle bounds do not apply to it."""
     builder = ModelBuilder("ball")
     builder.add_body("base")
     builder.add_body("tip")
-    builder.add_joint("ball", kind=kind, parent="base", child="tip", lower=-0.5, upper=0.5, velocity_limit=3.0)
+    builder.add_joint(
+        "ball",
+        kind=kind,
+        parent="base",
+        child="tip",
+        lower=-0.5,
+        upper=0.5,
+        velocity_limit=3.0,
+    )
 
     model = build_model(builder.finalize())
 
@@ -213,17 +266,27 @@ def test_mimic_bad_source_raises():
         build_model(ir)
 
 
-def _named_ir(joints: list[tuple[str, str, str]], bodies: list[str], frames: tuple[str, ...] = ()) -> IRModel:
+def _named_ir(
+    joints: list[tuple[str, str, str]], bodies: list[str], frames: tuple[str, ...] = ()
+) -> IRModel:
     """An IR of revolute joints ``(name, parent, child)`` between ``bodies``, plus frames on the first body."""
     axis = (0.0, 0.0, 1.0)
     return IRModel(
         name="names",
         bodies=[IRBody(name=body) for body in bodies],
         joints=[
-            IRJoint(name=name, parent_body=parent, child_body=child, joint=JointRevolute(axis=axis))
+            IRJoint(
+                name=name,
+                parent_body=parent,
+                child_body=child,
+                joint=JointRevolute(axis=axis),
+            )
             for name, parent, child in joints
         ],
-        frames=[IRFrame(name=name, parent_body=bodies[0], placement=se3.identity()) for name in frames],
+        frames=[
+            IRFrame(name=name, parent_body=bodies[0], placement=se3.identity())
+            for name in frames
+        ],
     )
 
 
@@ -274,13 +337,18 @@ def test_a_builder_joint_names_bodies_added_before(parent, child):
     builder.add_body("base")
     builder.add_body("tip")
     with pytest.raises(UnknownNameError, match=re.escape("unknown body 'nowhere'")):
-        builder.add_joint("j", kind=JointRevolute(axis=(0.0, 0.0, 1.0)), parent=parent, child=child)
+        builder.add_joint(
+            "j", kind=JointRevolute(axis=(0.0, 0.0, 1.0)), parent=parent, child=child
+        )
 
 
 def test_an_ir_joint_to_a_missing_body_says_what_to_add():
     ir = _named_ir([("j", "b0", "b1")], ["b0"])
     with pytest.raises(
-        ModelError, match=re.escape("body 'b1' is moved by a joint but is not among the IR bodies; add")
+        ModelError,
+        match=re.escape(
+            "body 'b1' is moved by a joint but is not among the IR bodies; add"
+        ),
     ):
         build_model(ir)
 
@@ -299,7 +367,9 @@ def test_an_ir_joint_to_a_missing_body_says_what_to_add():
             id="no_root",
         ),
         pytest.param(
-            _named_ir([("mount", "world", "b0"), ("j", "b0", "b1")], ["b0", "b1", "stray"]),
+            _named_ir(
+                [("mount", "world", "b0"), ("j", "b0", "b1")], ["b0", "b1", "stray"]
+            ),
             "bodies ['stray'] are moved by no joint, and the joint 'mount' from 'world' holds the root 'b0'",
             id="stray_beside_a_world_joint",
         ),
@@ -314,7 +384,11 @@ def test_a_body_outside_the_one_tree_raises(ir, message):
 
 def test_a_world_link_of_the_description_is_the_universe():
     """A URDF may name the universe as a link ``world``: it is no body of the model and no second root."""
-    model = build_model(_named_ir([("mount", "world", "base"), ("j", "base", "tip")], ["world", "base", "tip"]))
+    model = build_model(
+        _named_ir(
+            [("mount", "world", "base"), ("j", "base", "tip")], ["world", "base", "tip"]
+        )
+    )
     assert model.body_names == ("universe", "base", "tip")
 
 
@@ -326,25 +400,43 @@ def test_an_ir_neutral_is_the_start_clamped_into_the_limits_and_must_fit_the_joi
     ir.joints[0].neutral = torch.tensor([3.0])
     assert build_model(ir).q_neutral.tolist() == [1.0]
     ir.joints[0].neutral = torch.zeros(2)
-    with pytest.raises(ModelError, match=re.escape("joint 'j': neutral has shape (2,), expected (1,)")):
+    with pytest.raises(
+        ModelError, match=re.escape("joint 'j': neutral has shape (2,), expected (1,)")
+    ):
         build_model(ir)
 
 
-@pytest.mark.parametrize("enabled", [True, False], ids=["internal_checks_on", "internal_checks_off"])
+@pytest.mark.parametrize(
+    "enabled", [True, False], ids=["internal_checks_on", "internal_checks_off"]
+)
 @pytest.mark.parametrize(
     ("where", "pose", "message"),
     [
-        ("joint", [0, 0, 0.1, 0, 0, 0, 1.1], "joint 'j': origin has a quaternion of norm 1.1; pass a unit quaternion"),
+        (
+            "joint",
+            [0, 0, 0.1, 0, 0, 0, 1.1],
+            "joint 'j': origin has a quaternion of norm 1.1; pass a unit quaternion",
+        ),
         (
             "root",
             [0, 0, 0.1, 0, 0, 0, 0.9],
             "joint 'root': origin has a quaternion of norm 0.9; pass a unit quaternion",
         ),
-        ("frame", [0, 0, 0, 0.6, 0, 0, 0.6], "frame 'tool': placement has a quaternion of norm 0.848528; pass a unit"),
-        ("joint", [0, 0, 0, 0, 0, 1], "joint 'j': origin has shape (6,), expected (7,) [tx, ty, tz, qx, qy, qz, qw]"),
+        (
+            "frame",
+            [0, 0, 0, 0.6, 0, 0, 0.6],
+            "frame 'tool': placement has a quaternion of norm 0.848528; pass a unit",
+        ),
+        (
+            "joint",
+            [0, 0, 0, 0, 0, 1],
+            "joint 'j': origin has shape (6,), expected (7,) [tx, ty, tz, qx, qy, qz, qw]",
+        ),
     ],
 )
-def test_a_pose_off_unit_norm_is_the_callers_error(monkeypatch, enabled, where, pose, message):
+def test_a_pose_off_unit_norm_is_the_callers_error(
+    monkeypatch, enabled, where, pose, message
+):
     """A joint ``origin`` or frame ``placement`` that is not a ``(7,)`` pose with a unit quaternion raises
     ``ModelError`` naming it, whatever the internal-checks switch says (it once raised a "library bug" with the
     switch on and built a non-unit placement with it off)."""
@@ -355,7 +447,9 @@ def test_a_pose_off_unit_norm_is_the_callers_error(monkeypatch, enabled, where, 
     builder.add_body("base")
     builder.add_body("link")
     if where == "root":
-        builder.add_joint("root", kind=JointFreeFlyer(), parent="world", child="base", origin=given)
+        builder.add_joint(
+            "root", kind=JointFreeFlyer(), parent="world", child="base", origin=given
+        )
     builder.add_joint(
         "j",
         kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
@@ -376,6 +470,12 @@ def test_a_quaternion_normalised_in_float32_builds_in_float64():
     builder.add_body("link")
     half = math.sqrt(0.5)
     origin = torch.tensor([0.0, 0.0, 0.1, 0.0, 0.0, half, half], dtype=torch.float32)
-    builder.add_joint("j", kind=JointRevolute(axis=(0.0, 0.0, 1.0)), parent="base", child="link", origin=origin)
+    builder.add_joint(
+        "j",
+        kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
+        parent="base",
+        child="link",
+        origin=origin,
+    )
     model = build_model(builder.finalize(), dtype=torch.float64)
     assert model.joint_placements[2].tolist() == origin.double().tolist()

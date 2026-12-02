@@ -38,7 +38,9 @@ def inertia_matrix(inertia: torch.Tensor) -> torch.Tensor:
 def inertia_matrix_raw(inertia: torch.Tensor) -> torch.Tensor:
     """`inertia_matrix` without input checks, for checked inputs: ``(..., 10) → (..., 6, 6)``."""
     return inertia_matrix_from_mass_com_raw(
-        inertia[..., 0], inertia[..., 1:4], rotational_inertia=rotational_inertia_raw(inertia)
+        inertia[..., 0],
+        inertia[..., 1:4],
+        rotational_inertia=rotational_inertia_raw(inertia),
     )
 
 
@@ -84,7 +86,9 @@ def rotational_inertia_raw(inertia: torch.Tensor) -> torch.Tensor:
     )
 
 
-def inertia_from_mass_com(mass: torch.Tensor, com: torch.Tensor, *, rotational_inertia: torch.Tensor) -> torch.Tensor:
+def inertia_from_mass_com(
+    mass: torch.Tensor, com: torch.Tensor, *, rotational_inertia: torch.Tensor
+) -> torch.Tensor:
     """Packed inertia ``(..., 10)`` from ``mass (...)``, ``com (..., 3)`` and ``rotational_inertia (..., 3, 3)``.
 
     ``rotational_inertia`` is taken about the centre of mass in body-frame axes, and its symmetric part is stored.
@@ -92,7 +96,11 @@ def inertia_from_mass_com(mass: torch.Tensor, com: torch.Tensor, *, rotational_i
     trailing shape, ``DtypeMismatchError`` for a non-floating dtype or one other than ``mass``'s and
     ``DeviceMismatchError`` for a device other than ``mass``'s.
     """
-    check_tensors(mass=(mass, ()), com=(com, (3,)), rotational_inertia=(rotational_inertia, (3, 3)))
+    check_tensors(
+        mass=(mass, ()),
+        com=(com, (3,)),
+        rotational_inertia=(rotational_inertia, (3, 3)),
+    )
     return inertia_from_mass_com_raw(mass, com, rotational_inertia=rotational_inertia)
 
 
@@ -116,7 +124,14 @@ def inertia_from_mass_com_raw(
         ),
         dim=-1,
     )
-    return torch.cat((mass.expand(batch).unsqueeze(-1), com.expand(*batch, 3), entries.expand(*batch, 6)), dim=-1)
+    return torch.cat(
+        (
+            mass.expand(batch).unsqueeze(-1),
+            com.expand(*batch, 3),
+            entries.expand(*batch, 6),
+        ),
+        dim=-1,
+    )
 
 
 def inertia_of_sphere(mass: torch.Tensor, *, radius: torch.Tensor) -> torch.Tensor:
@@ -138,10 +153,14 @@ def inertia_of_box(mass: torch.Tensor, *, size: torch.Tensor) -> torch.Tensor:
     check_tensors(mass=(mass, ()), size=(size, (3,)))
     lx, ly, lz = size.unbind(dim=-1)
     k = mass / 12.0
-    return _principal(mass, k * (ly**2 + lz**2), k * (lx**2 + lz**2), k * (lx**2 + ly**2))
+    return _principal(
+        mass, k * (ly**2 + lz**2), k * (lx**2 + lz**2), k * (lx**2 + ly**2)
+    )
 
 
-def inertia_of_capsule(mass: torch.Tensor, *, radius: torch.Tensor, length: torch.Tensor) -> torch.Tensor:
+def inertia_of_capsule(
+    mass: torch.Tensor, *, radius: torch.Tensor, length: torch.Tensor
+) -> torch.Tensor:
     """Packed inertia ``(..., 10)`` of a solid capsule of ``mass (...)`` centred at the origin, axis along z.
 
     The capsule is a cylinder of ``length (...)`` and ``radius (...)`` capped by two hemispheres of ``radius``; the
@@ -157,14 +176,16 @@ def inertia_of_capsule(mass: torch.Tensor, *, radius: torch.Tensor, length: torc
     # A hemisphere's centroid sits 3r/8 from its flat face, and its moment about a transverse axis through the
     # centroid is 83/320 m r^2; the parallel-axis shift then runs from that centroid to the capsule centre.
     centroid_distance = 0.5 * length + 0.375 * radius
-    transverse = cylinder_mass * (length**2 / 12.0 + radius**2 / 4.0) + 2.0 * hemisphere_mass * (
-        (83.0 / 320.0) * radius**2 + centroid_distance**2
-    )
+    transverse = cylinder_mass * (
+        length**2 / 12.0 + radius**2 / 4.0
+    ) + 2.0 * hemisphere_mass * ((83.0 / 320.0) * radius**2 + centroid_distance**2)
     axial = 0.5 * cylinder_mass * radius**2 + 2.0 * hemisphere_mass * 0.4 * radius**2
     return _principal(mass, transverse, transverse, axial)
 
 
-def inertia_of_ellipsoid(mass: torch.Tensor, *, semi_axes: torch.Tensor) -> torch.Tensor:
+def inertia_of_ellipsoid(
+    mass: torch.Tensor, *, semi_axes: torch.Tensor
+) -> torch.Tensor:
     """Packed inertia ``(..., 10)`` of a solid ellipsoid of ``mass (...)`` centred at the origin, axes along x, y, z.
 
     ``semi_axes (..., 3)`` holds ``[a, b, c]``; ``Ixx = m (b^2 + c^2) / 5`` and likewise. Raises as
@@ -224,7 +245,11 @@ def inertia_of_mesh(
 
     # Reversing every face reverses all three signed integrals; folding the global orientation keeps mass and
     # inertia physical for either winding.
-    orientation = torch.where(signed_volume < 0.0, -torch.ones_like(signed_volume), torch.ones_like(signed_volume))
+    orientation = torch.where(
+        signed_volume < 0.0,
+        -torch.ones_like(signed_volume),
+        torch.ones_like(signed_volume),
+    )
     volume = signed_volume * orientation
     first = signed_first * orientation.unsqueeze(-1)
     second = signed_second * orientation[..., None, None]
@@ -237,14 +262,21 @@ def inertia_of_mesh(
             )
 
     com_local = first / volume.unsqueeze(-1)
-    central_second_per_density = second - volume[..., None, None] * (com_local.unsqueeze(-1) * com_local.unsqueeze(-2))
+    central_second_per_density = second - volume[..., None, None] * (
+        com_local.unsqueeze(-1) * com_local.unsqueeze(-2)
+    )
     eye = torch.eye(3, dtype=vertices.dtype, device=vertices.device)
     inertia_per_density = (
-        central_second_per_density.diagonal(dim1=-2, dim2=-1).sum(dim=-1)[..., None, None] * eye
+        central_second_per_density.diagonal(dim1=-2, dim2=-1).sum(dim=-1)[
+            ..., None, None
+        ]
+        * eye
         - central_second_per_density
     )
     return inertia_from_mass_com_raw(
-        rho * volume, com_local + integration_origin, rotational_inertia=rho[..., None, None] * inertia_per_density
+        rho * volume,
+        com_local + integration_origin,
+        rotational_inertia=rho[..., None, None] * inertia_per_density,
     )
 
 
@@ -252,39 +284,66 @@ def _check_mesh_structure(vertices: torch.Tensor, faces: torch.Tensor) -> None:
     """Raise unless ``vertices`` is floating ``(..., V >= 4, 3)``, ``faces`` integer ``(F >= 1, 3)``, on one device."""
     check_tensors(vertices=(vertices, ()))
     if vertices.ndim < 2 or vertices.shape[-1] != 3:
-        raise ShapeError(f"vertices must have shape (..., V, 3), got {tuple(vertices.shape)}")
+        raise ShapeError(
+            f"vertices must have shape (..., V, 3), got {tuple(vertices.shape)}"
+        )
     if vertices.shape[-2] < 4:
         raise ShapeError("vertices must contain at least four points")
     _check_face_table(faces, device=vertices.device)
 
 
-def _density_tensor(density: float | torch.Tensor, vertices: torch.Tensor) -> torch.Tensor:
+def _density_tensor(
+    density: float | torch.Tensor, vertices: torch.Tensor
+) -> torch.Tensor:
     """``density`` as a tensor of shape ``()`` or ``vertices.shape[:-2]`` on the dtype and device of ``vertices``."""
     if isinstance(density, torch.Tensor):
-        check_tensor("density", density, shape=(), dtype=vertices.dtype, device=vertices.device, owner="vertices")
+        check_tensor(
+            "density",
+            density,
+            shape=(),
+            dtype=vertices.dtype,
+            device=vertices.device,
+            owner="vertices",
+        )
         rho = density
     elif isinstance(density, Real) and not isinstance(density, bool):
-        rho = vertices.new_tensor(float(density))  # bench-ok: a Python density becomes one scalar tensor
+        rho = (
+            vertices.new_tensor(  # bench-ok: a Python density becomes one scalar tensor
+                float(density)  # bench-ok: a Python density becomes one scalar tensor
+            )
+        )
     else:
         raise TypeError("density must be a real number or a floating torch.Tensor")
     batch_shape = tuple(vertices.shape[:-2])
     if tuple(rho.shape) not in ((), batch_shape):
-        raise ShapeError(f"density must be scalar or have the mesh batch shape {batch_shape}, got {tuple(rho.shape)}")
+        raise ShapeError(
+            f"density must be scalar or have the mesh batch shape {batch_shape}, got {tuple(rho.shape)}"
+        )
     return rho
 
 
-def _check_mesh_values(vertices: torch.Tensor, faces: torch.Tensor, density: torch.Tensor) -> None:
+def _check_mesh_values(
+    vertices: torch.Tensor, faces: torch.Tensor, density: torch.Tensor
+) -> None:
     """Raise ``ArgumentError`` for non-finite vertices, out-of-range face ids or a density not finite positive."""
     if not bool(torch.isfinite(vertices).all()):  # bench-ok: opt-in check_mesh
         raise ArgumentError("vertices must contain only finite values")
-    if bool(torch.any(faces < 0)) or bool(torch.any(faces >= vertices.shape[-2])):  # bench-ok: opt-in check_mesh
+    if bool(torch.any(faces < 0)) or bool(  # bench-ok: opt-in check_mesh
+        torch.any(faces >= vertices.shape[-2])
+    ):
         raise ArgumentError("faces contains a vertex index outside the vertices table")
-    if not bool(torch.isfinite(density).all()) or bool(torch.any(density <= 0.0)):  # bench-ok: opt-in check_mesh
+    if not bool(torch.isfinite(density).all()) or bool(  # bench-ok: opt-in check_mesh
+        torch.any(density <= 0.0)
+    ):
         raise ArgumentError("density must contain only finite positive values")
 
 
-def _principal(mass: torch.Tensor, ixx: torch.Tensor, iyy: torch.Tensor, izz: torch.Tensor) -> torch.Tensor:
+def _principal(
+    mass: torch.Tensor, ixx: torch.Tensor, iyy: torch.Tensor, izz: torch.Tensor
+) -> torch.Tensor:
     """Packed inertia ``(..., 10)`` with the centre of mass at the origin and principal axes along x, y, z."""
     mass, ixx, iyy, izz = torch.broadcast_tensors(mass, ixx, iyy, izz)
     zero = torch.zeros_like(mass)
-    return torch.stack((mass, zero, zero, zero, ixx, iyy, izz, zero, zero, zero), dim=-1)
+    return torch.stack(
+        (mass, zero, zero, zero, ixx, iyy, izz, zero, zero, zero), dim=-1
+    )

@@ -52,7 +52,10 @@ FIRST_LEVEL = [
     "Viewer",
 ]
 PUBLIC = public_objects("better_robot")
-PYTHON_FENCE = re.compile(r"^(?P<indent>[ \t]*)```[ \t]*python[^\n]*\n(?P<body>.*?)^(?P=indent)```", re.M | re.S)
+PYTHON_FENCE = re.compile(
+    r"^(?P<indent>[ \t]*)```[ \t]*python[^\n]*\n(?P<body>.*?)^(?P=indent)```",
+    re.M | re.S,
+)
 MODULES = {path: module for path, module in PUBLIC.items() if inspect.ismodule(module)}
 
 
@@ -63,13 +66,21 @@ def test_root_lists_exactly_the_decided_names() -> None:
 
 def test_root_has_no_public_attribute_outside_its_all() -> None:
     """A name the root binds but does not list would be public by accident (principle 1.6)."""
-    assert sorted(name for name in vars(br) if not name.startswith("_") and name not in br.__all__) == []
+    assert (
+        sorted(
+            name
+            for name in vars(br)
+            if not name.startswith("_") and name not in br.__all__
+        )
+        == []
+    )
 
 
 def test_every_all_lists_each_name_once() -> None:
     """The walk resolved every listed name (an unresolved one raises in ``public_objects``); none is listed twice."""
     repeated = {
-        path: sorted({n for n in module.__all__ if module.__all__.count(n) > 1}) for path, module in MODULES.items()
+        path: sorted({n for n in module.__all__ if module.__all__.count(n) > 1})
+        for path, module in MODULES.items()
     }
     assert {path: names for path, names in repeated.items() if names} == {}
 
@@ -88,7 +99,11 @@ def test_no_module_is_named_like_a_function_its_package_lists() -> None:
 
 def _tracked(*patterns: str) -> list[str]:
     return subprocess.run(
-        ["git", "ls-files", "--", *patterns], cwd=REPO, capture_output=True, text=True, check=True
+        ["git", "ls-files", "--", *patterns],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout.split()
 
 
@@ -99,8 +114,13 @@ def _bound_modules(tree: ast.Module) -> dict[str, str]:
         if isinstance(node, ast.Import):
             for alias in node.names:
                 if alias.name.split(".")[0] == "better_robot":
-                    bound[alias.asname or "better_robot"] = alias.name if alias.asname else "better_robot"
-        elif isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "better_robot":
+                    bound[alias.asname or "better_robot"] = (
+                        alias.name if alias.asname else "better_robot"
+                    )
+        elif (
+            isinstance(node, ast.ImportFrom)
+            and (node.module or "").split(".")[0] == "better_robot"
+        ):
             for alias in node.names:
                 if f"{node.module}.{alias.name}" in MODULES:
                     bound[alias.asname or alias.name] = f"{node.module}.{alias.name}"
@@ -122,8 +142,14 @@ def _first_level_through_a_subpackage(source: str) -> list[str]:
     bound = _bound_modules(tree)
     found = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("better_robot."):
-            found += [f"from {node.module} import {a.name}" for a in node.names if a.name in FIRST_LEVEL]
+        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith(
+            "better_robot."
+        ):
+            found += [
+                f"from {node.module} import {a.name}"
+                for a in node.names
+                if a.name in FIRST_LEVEL
+            ]
         elif isinstance(node, ast.Attribute) and node.attr in FIRST_LEVEL:
             if _module_path(node.value, bound) not in (None, "better_robot"):
                 found.append(ast.unparse(node))
@@ -142,16 +168,23 @@ def test_docs_and_examples_take_first_level_names_from_the_root() -> None:
     for path in _tracked("README.md", "docs/*.md"):
         if not path.startswith("docs/contracts/"):
             fences = PYTHON_FENCE.finditer((REPO / path).read_text())
-            sources[path] = "\n".join(textwrap.dedent(fence["body"]) for fence in fences)
+            sources[path] = "\n".join(
+                textwrap.dedent(fence["body"]) for fence in fences
+            )
     offenders = [
         f"{path}: {spelling}"
         for path, source in sources.items()
         for spelling in _first_level_through_a_subpackage(source)
     ]
-    assert offenders == [], "take these names from better_robot:\n  " + "\n  ".join(offenders)
+    assert offenders == [], "take these names from better_robot:\n  " + "\n  ".join(
+        offenders
+    )
 
 
 def test_testing_is_listed_and_documented() -> None:
     """The shared test helpers are a documented public module."""
     assert "better_robot.testing" in MODULES
-    assert all((inspect.getdoc(PUBLIC[f"better_robot.testing.{name}"]) or "").strip() for name in br.testing.__all__)
+    assert all(
+        (inspect.getdoc(PUBLIC[f"better_robot.testing.{name}"]) or "").strip()
+        for name in br.testing.__all__
+    )

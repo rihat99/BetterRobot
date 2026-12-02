@@ -20,18 +20,35 @@ READY = [0.0, -math.pi / 4, 0.0, -3 * math.pi / 4, 0.0, math.pi / 2, math.pi / 4
 
 def _swap(frame: str) -> str:
     side = {"left_": "right_", "right_": "left_"}
-    return next((side[prefix] + frame[len(prefix) :] for prefix in side if frame.startswith(prefix)), frame)
+    return next(
+        (
+            side[prefix] + frame[len(prefix) :]
+            for prefix in side
+            if frame.startswith(prefix)
+        ),
+        frame,
+    )
 
 
 @pytest.mark.parametrize(("name", "urdf"), SETS)
-def test_ignored_pairs_carry_evidence_and_kept_pairs_are_clear_at_neutral(name: str, urdf: Path) -> None:
+def test_ignored_pairs_carry_evidence_and_kept_pairs_are_clear_at_neutral(
+    name: str, urdf: Path
+) -> None:
     model = br.load(urdf, dtype=torch.float64)
     spheres, ignore = collision.load_spheres(collision.SPHERE_SETS / name, model)
-    reasons = {row[2] for row in json.loads((collision.SPHERE_SETS / name).read_text())["ignore"]}
+    reasons = {
+        row[2]
+        for row in json.loads((collision.SPHERE_SETS / name).read_text())["ignore"]
+    }
     assert reasons <= {"never", "always", "neutral"}
     frames = [model.frame_names[frame] for frame in spheres.frame_ids.tolist()]
-    every = {frozenset((frames[i], frames[j])) for i, j in collision.self_collision_pairs(model, spheres).tolist()}
-    assert {frozenset(pair) for pair in ignore} <= every  # adjacent pairs are dropped without an entry
+    every = {
+        frozenset((frames[i], frames[j]))
+        for i, j in collision.self_collision_pairs(model, spheres).tolist()
+    }
+    assert {
+        frozenset(pair) for pair in ignore
+    } <= every  # adjacent pairs are dropped without an entry
     pairs = collision.self_collision_pairs(model, spheres, ignore=ignore)
     assert pairs.shape[0] > 0
     neutral = br.forward_kinematics(model, model.q_neutral)
@@ -43,7 +60,9 @@ def test_mirrored_g1_pairs_have_equal_status_and_neutral_distance() -> None:
     spheres, ignore = collision.load_spheres(collision.SPHERE_SETS / "g1.json", model)
     frames = [model.frame_names[frame] for frame in spheres.frame_ids.tolist()]
     every = collision.self_collision_pairs(model, spheres)
-    distance = collision.self_distances(spheres, br.forward_kinematics(model, model.q_neutral), pairs=every).tolist()
+    distance = collision.self_distances(
+        spheres, br.forward_kinematics(model, model.q_neutral), pairs=every
+    ).tolist()
     nearest: dict[frozenset[str], float] = {}
     for (i, j), value in zip(every.tolist(), distance, strict=True):
         key = frozenset((frames[i], frames[j]))
@@ -62,7 +81,11 @@ def test_g1_feet_reach_at_most_about_5_mm_below_the_sole() -> None:
     spheres, _ = collision.load_spheres(collision.SPHERE_SETS / "g1.json", model)
     geometry = io.load_geometry(g1_urdf(), model)
     for foot in ("left_ankle_roll_link", "right_ankle_roll_link"):
-        contacts = [item for item in geometry.shapes if item.body == model.body_id(foot) and item.collision]
+        contacts = [
+            item
+            for item in geometry.shapes
+            if item.body == model.body_id(foot) and item.collision
+        ]
         sole = min(item.shape.placement[2] - item.shape.radius for item in contacts)
         mine = spheres.frame_ids == model.frame_id(foot)
         lowest = float((spheres.offsets[mine, 2] - spheres.radii[mine]).min())
@@ -73,7 +96,9 @@ def test_panda_kept_pairs_are_several_millimetres_apart_at_the_ready_pose() -> N
     """The Panda's neutral configuration folds the hand down beside link 5, where kept pairs clear by a fraction of a
     millimetre; a demo starts from the ready pose of the trajectory guide instead."""
     model = br.load(panda_urdf(), dtype=torch.float64)
-    spheres, ignore = collision.load_spheres(collision.SPHERE_SETS / "panda.json", model)
+    spheres, ignore = collision.load_spheres(
+        collision.SPHERE_SETS / "panda.json", model
+    )
     pairs = collision.self_collision_pairs(model, spheres, ignore=ignore)
     ready = br.forward_kinematics(model, torch.tensor(READY, dtype=torch.float64))
     assert float(collision.self_distances(spheres, ready, pairs=pairs).min()) > 0.005

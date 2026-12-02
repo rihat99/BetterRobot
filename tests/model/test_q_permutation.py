@@ -7,7 +7,12 @@ import torch
 
 from better_robot.exceptions import ArgumentError, UnknownNameError
 from better_robot.io import ModelBuilder, build_model
-from better_robot.model import JointFreeFlyer, JointPlanar, JointRevolute, JointSpherical
+from better_robot.model import (
+    JointFreeFlyer,
+    JointPlanar,
+    JointRevolute,
+    JointSpherical,
+)
 
 
 @pytest.fixture
@@ -19,7 +24,9 @@ def mixed_dof_model():
     plane_link = builder.add_body("plane_link")
     builder.add_joint("root", kind=JointFreeFlyer(), parent="world", child=base)
     builder.add_joint("ball", kind=JointSpherical(), parent=base, child=ball_link)
-    builder.add_joint("hinge", kind=JointRevolute(axis=(0.0, 0.0, 1.0)), parent=base, child=hinge_link)
+    builder.add_joint(
+        "hinge", kind=JointRevolute(axis=(0.0, 0.0, 1.0)), parent=base, child=hinge_link
+    )
     builder.add_joint("plane", kind=JointPlanar(), parent=ball_link, child=plane_link)
     return build_model(builder.finalize())
 
@@ -40,7 +47,11 @@ def _reference_name_remap(
         external_slices[name] = values[..., offset : offset + width]
         offset += width
     return torch.cat(
-        [external_slices[name] for joint_id, name in enumerate(model.joint_names) if dimensions[joint_id] > 0],
+        [
+            external_slices[name]
+            for joint_id, name in enumerate(model.joint_names)
+            if dimensions[joint_id] > 0
+        ],
         dim=-1,
     )
 

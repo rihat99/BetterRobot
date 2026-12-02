@@ -54,7 +54,9 @@ def _page_rules() -> dict[str, tuple[str, set[str], str]]:
         for i, head in enumerate(heads):
             end = heads[i + 1].start() if i + 1 < len(heads) else len(text)
             body = text[head.end() : end]
-            para = next((p for p in body.split("\n\n") if p.startswith("Enforcement:")), "")
+            para = next(
+                (p for p in body.split("\n\n") if p.startswith("Enforcement:")), ""
+            )
             assert para, f"{page.name}: {head.group(1)} has no 'Enforcement:' paragraph"
             rules[head.group(1)] = (page.name, _enforcers(para), para)
     return rules
@@ -87,7 +89,11 @@ def test_every_rule_in_matrix_with_same_enforcers() -> None:
         "on pages only": sorted(set(rules) - set(rows)),
         "in matrix only": sorted(set(rows) - set(rules)),
     }
-    mismatch = {r: (sorted(rules[r][1]), sorted(rows[r])) for r in rules if rules[r][1] != rows[r]}
+    mismatch = {
+        r: (sorted(rules[r][1]), sorted(rows[r]))
+        for r in rules
+        if rules[r][1] != rows[r]
+    }
     assert not mismatch, mismatch
 
 
@@ -95,7 +101,9 @@ def test_cited_tests_exist() -> None:
     """A test file the matrix cites exists, and so does a test it names (``path::test``, a parametrised id
     ``test[case]`` as its function): the change that removes or renames a test updates its rows."""
     missing = []
-    for enforcer in sorted({enforcer for row in _matrix_rows().values() for enforcer in row}):
+    for enforcer in sorted(
+        {enforcer for row in _matrix_rows().values() for enforcer in row}
+    ):
         path, _, test = enforcer.partition("::")
         if not path.startswith("tests/"):
             continue
@@ -103,7 +111,11 @@ def test_cited_tests_exist() -> None:
             missing.append(f"{path} (no such file)")
             continue
         tree = ast.parse((ROOT / path).read_text())
-        functions = {node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)}
+        functions = {
+            node.name
+            for node in ast.walk(tree)
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        }
         if test and test.split("[")[0] not in functions:
             missing.append(f"{enforcer} (no such test)")
     assert not missing, f"cited in docs/contracts/00-index.md, but missing: {missing}"
@@ -112,7 +124,9 @@ def test_cited_tests_exist() -> None:
 @cache
 def _known_ruff_codes() -> frozenset[str]:
     command = [sys.executable, "-m", "ruff", "rule", "--all", "--output-format", "json"]
-    rules = json.loads(subprocess.run(command, capture_output=True, text=True, check=True).stdout)
+    rules = json.loads(
+        subprocess.run(command, capture_output=True, text=True, check=True).stdout
+    )
     return frozenset(rule["code"] for rule in rules)
 
 
@@ -122,7 +136,10 @@ def _ruff_code_problem(code: str) -> str | None:
     lint = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["ruff"]["lint"]
     if code not in _known_ruff_codes():
         return f"ruff code {code} is no ruff rule"
-    if not any(code.startswith(prefix) for prefix in lint["select"]) or code in lint["ignore"]:
+    if (
+        not any(code.startswith(prefix) for prefix in lint["select"])
+        or code in lint["ignore"]
+    ):
         return f"ruff code {code} not selected"
     return None
 
@@ -130,7 +147,9 @@ def _ruff_code_problem(code: str) -> str | None:
 def test_a_ruff_code_cited_as_an_enforcer_names_a_selected_rule() -> None:
     """A code ruff does not know under a selected prefix, ``[ruff:PLC9999]`` under ``PLC``, is not an enforcer."""
     assert _ruff_code_problem("PLC9999") == "ruff code PLC9999 is no ruff rule"
-    assert _ruff_code_problem("E501") == "ruff code E501 not selected"  # selected through E, then ignored
+    assert (
+        _ruff_code_problem("E501") == "ruff code E501 not selected"
+    )  # selected through E, then ignored
     assert _ruff_code_problem("PLC0415") is None
 
 
@@ -146,16 +165,26 @@ def test_cited_ruff_codes_are_selected() -> None:
 
 def test_no_enforcer_is_planned() -> None:
     """An enforcer exists today or is not cited: a plan is not a check."""
-    planned = [rule for rule, (_, _, para) in _page_rules().items() if "[planned" in para]
-    matrix = (CONTRACTS / "00-index.md").read_text().split("## Enforcement matrix", 1)[1]
+    planned = [
+        rule for rule, (_, _, para) in _page_rules().items() if "[planned" in para
+    ]
+    matrix = (
+        (CONTRACTS / "00-index.md").read_text().split("## Enforcement matrix", 1)[1]
+    )
     planned += [
-        line.split("|")[1].strip() for line in matrix.splitlines() if line.startswith("| C-") and "[planned" in line
+        line.split("|")[1].strip()
+        for line in matrix.splitlines()
+        if line.startswith("| C-") and "[planned" in line
     ]
     assert not planned, f"cite an existing test or ruff code: {sorted(set(planned))}"
 
 
 def _review_only() -> set[str]:
-    return {rule for rule, (_, enforcers, _) in _page_rules().items() if enforcers == {"review"}}
+    return {
+        rule
+        for rule, (_, enforcers, _) in _page_rules().items()
+        if enforcers == {"review"}
+    }
 
 
 def test_no_new_review_only_rule() -> None:
@@ -167,4 +196,6 @@ def test_no_new_review_only_rule() -> None:
 def test_review_only_ratchet_has_no_stale_entries() -> None:
     """A rule that gained a test, or was deleted, leaves the ratchet in that commit."""
     stale = sorted(json.loads(REVIEW_ONLY.read_text()).keys() - _review_only())
-    assert not stale, f"drop these entries from tests/contract/ratchets/review_only.json: {stale}"
+    assert not stale, (
+        f"drop these entries from tests/contract/ratchets/review_only.json: {stale}"
+    )

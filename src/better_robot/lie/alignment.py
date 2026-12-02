@@ -21,13 +21,22 @@ def _check_values(condition: torch.Tensor, message: str) -> None:
 
 def _validate_point_sets(source: torch.Tensor, target: torch.Tensor) -> None:
     check_tensor("source", source, shape=(3,))
-    check_tensor("target", target, shape=(3,), dtype=source.dtype, device=source.device, owner="source")
+    check_tensor(
+        "target",
+        target,
+        shape=(3,),
+        dtype=source.dtype,
+        device=source.device,
+        owner="source",
+    )
     if source.ndim < 2 or target.ndim < 2:
         raise ShapeError(
             f"source and target must have shape (..., N, 3), got {tuple(source.shape)} and {tuple(target.shape)}"
         )
     if source.shape[-2] != target.shape[-2]:
-        raise ShapeError(f"source and target need the same N, got {source.shape[-2]} and {target.shape[-2]}")
+        raise ShapeError(
+            f"source and target need the same N, got {source.shape[-2]} and {target.shape[-2]}"
+        )
     if source.shape[-2] < 3:
         raise ShapeError(f"at least 3 points are required, got {source.shape[-2]}")
     check_broadcast(source=source.shape[:-2], target=target.shape[:-2])
@@ -37,11 +46,20 @@ def _fit_weights(source: torch.Tensor, weights: torch.Tensor | None) -> torch.Te
     weight_shape = source.shape[:-1]
     if weights is None:
         return source.new_ones(weight_shape)
-    check_tensor("weights", weights, shape=(), dtype=source.dtype, device=source.device, owner="source")
+    check_tensor(
+        "weights",
+        weights,
+        shape=(),
+        dtype=source.dtype,
+        device=source.device,
+        owner="source",
+    )
     try:
         return torch.broadcast_to(weights, weight_shape)
     except RuntimeError as exc:
-        raise ShapeError(f"weights must broadcast to {tuple(weight_shape)}, got {tuple(weights.shape)}") from exc
+        raise ShapeError(
+            f"weights must broadcast to {tuple(weight_shape)}, got {tuple(weights.shape)}"
+        ) from exc
 
 
 def umeyama(
@@ -77,9 +95,13 @@ def umeyama(
     weight_sum = fit_weights.sum(dim=-1, keepdim=True)
     if check_values:
         _check_values(
-            torch.isfinite(source) & torch.isfinite(target), "source and target must contain only finite values"
+            torch.isfinite(source) & torch.isfinite(target),
+            "source and target must contain only finite values",
         )
-        _check_values(torch.isfinite(fit_weights) & (fit_weights >= 0), "weights must be finite and non-negative")
+        _check_values(
+            torch.isfinite(fit_weights) & (fit_weights >= 0),
+            "weights must be finite and non-negative",
+        )
         _check_values(weight_sum > 0, "weights must have a positive sum")
     normalized_weights = fit_weights / weight_sum
 
@@ -107,9 +129,14 @@ def umeyama(
     )
     rotation = (u * correction.unsqueeze(-2)) @ vh
 
-    source_variance = (normalized_weights * source_centered.square().sum(dim=-1)).sum(dim=-1)
+    source_variance = (normalized_weights * source_centered.square().sum(dim=-1)).sum(
+        dim=-1
+    )
     if check_values:
-        _check_values(source_variance > torch.finfo(source.dtype).eps, "source point set has zero weighted variance")
+        _check_values(
+            source_variance > torch.finfo(source.dtype).eps,
+            "source point set has zero weighted variance",
+        )
     if estimate_scale:
         scale = (singular_values * correction).sum(dim=-1) / source_variance
     else:

@@ -38,10 +38,16 @@ class ModelBuilder:
         model = build_model(builder.finalize())
     """
 
-    def __init__(self, name: str, *, gravity: Sequence[float] | torch.Tensor | None = None) -> None:
+    def __init__(
+        self, name: str, *, gravity: Sequence[float] | torch.Tensor | None = None
+    ) -> None:
         """``gravity (3,)`` is the world's linear acceleration, ``(0, 0, -9.81)`` when omitted."""
         self._name = name
-        self._gravity = None if gravity is None else torch.as_tensor(gravity, dtype=torch.float64).reshape(3)
+        self._gravity = (
+            None
+            if gravity is None
+            else torch.as_tensor(gravity, dtype=torch.float64).reshape(3)
+        )
         self._bodies: list[IRBody] = []
         self._body_names: set[str] = set()
         self._joints: list[IRJoint] = []
@@ -115,7 +121,9 @@ class ModelBuilder:
         no coordinates of its own.
         """
         if not isinstance(kind, JointModel):
-            raise ArgumentError(f"kind must be a JointModel instance, got {type(kind).__name__}")
+            raise ArgumentError(
+                f"kind must be a JointModel instance, got {type(kind).__name__}"
+            )
         if name in self._joint_names:
             raise ModelError(f"joint {name!r} already exists")
         for body in (child,) if parent == "world" else (parent, child):

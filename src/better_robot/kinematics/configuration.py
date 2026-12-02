@@ -33,7 +33,9 @@ class MimicPlan:
     v_expansion: torch.Tensor  #: ``(nv_full, nv)``
 
 
-def build_mimic_plan(model: Model, dtype: torch.dtype, device: torch.device) -> MimicPlan:
+def build_mimic_plan(
+    model: Model, dtype: torch.dtype, device: torch.device
+) -> MimicPlan:
     """The expansion matrices from ``mimic_source_ids``, ``mimic_multipliers`` and ``mimic_offsets``."""
     q_entries: list[tuple[int, int, float]] = []  # (full row, public column, weight)
     v_entries: list[tuple[int, int, float]] = []
@@ -42,17 +44,31 @@ def build_mimic_plan(model: Model, dtype: torch.dtype, device: torch.device) -> 
         full_q, full_v = model.idx_qs_full[joint_id], model.idx_vs_full[joint_id]
         source = model.mimic_source_ids[joint_id]
         if source != joint_id:
-            q_entries.append((full_q, model.idx_qs[source], model.mimic_multipliers[joint_id]))
-            v_entries.append((full_v, model.idx_vs[source], model.mimic_multipliers[joint_id]))
+            q_entries.append(
+                (full_q, model.idx_qs[source], model.mimic_multipliers[joint_id])
+            )
+            v_entries.append(
+                (full_v, model.idx_vs[source], model.mimic_multipliers[joint_id])
+            )
             q_offset[full_q] = model.mimic_offsets[joint_id]
             continue
-        q_entries += [(full_q + k, model.idx_qs[joint_id] + k, 1.0) for k in range(model.nqs_full[joint_id])]
-        v_entries += [(full_v + k, model.idx_vs[joint_id] + k, 1.0) for k in range(model.nvs_full[joint_id])]
+        q_entries += [
+            (full_q + k, model.idx_qs[joint_id] + k, 1.0)
+            for k in range(model.nqs_full[joint_id])
+        ]
+        v_entries += [
+            (full_v + k, model.idx_vs[joint_id] + k, 1.0)
+            for k in range(model.nvs_full[joint_id])
+        ]
 
-    def matrix(entries: list[tuple[int, int, float]], shape: tuple[int, int]) -> torch.Tensor:
+    def matrix(
+        entries: list[tuple[int, int, float]], shape: tuple[int, int]
+    ) -> torch.Tensor:
         result = torch.zeros(shape, dtype=dtype, device=device)
         rows, columns, weights = zip(*entries) if entries else ((), (), ())
-        result[list(rows), list(columns)] = torch.tensor(weights, dtype=dtype, device=device)
+        result[list(rows), list(columns)] = torch.tensor(
+            weights, dtype=dtype, device=device
+        )
         return result
 
     return MimicPlan(
@@ -103,7 +119,9 @@ def reduced_mass_matrix(model: Model, mass_full: torch.Tensor) -> torch.Tensor:
     """``(B..., nv_full, nv_full)`` projected onto the public tangent, ``G.T @ M @ G``."""
     if model.nv_full == model.nv:
         return mass_full
-    expansion = mimic_plan(model, dtype=mass_full.dtype, device=mass_full.device).v_expansion
+    expansion = mimic_plan(
+        model, dtype=mass_full.dtype, device=mass_full.device
+    ).v_expansion
     return expansion.mT @ mass_full @ expansion
 
 
@@ -127,7 +145,9 @@ class ManifoldPlan:
         return empty.reshape(0, manifold.nq), empty.reshape(0, manifold.nv)
 
 
-def build_manifold_plan(model: Model, dtype: torch.dtype, device: torch.device) -> ManifoldPlan:
+def build_manifold_plan(
+    model: Model, dtype: torch.dtype, device: torch.device
+) -> ManifoldPlan:
     """Group the public coordinates by manifold, as columns of the integer ``dtype``."""
     columns: dict[JointManifold, tuple[list[list[int]], list[list[int]]]] = {}
     for joint_id, joint in enumerate(model.joints):
@@ -137,12 +157,18 @@ def build_manifold_plan(model: Model, dtype: torch.dtype, device: torch.device) 
         q_columns, v_columns = columns.setdefault(manifold, ([], []))
         q_start, v_start = model.idx_qs[joint_id], model.idx_vs[joint_id]
         for block in range(joint.nq // manifold.nq):
-            q_columns.append([q_start + block * manifold.nq + k for k in range(manifold.nq)])
-            v_columns.append([v_start + block * manifold.nv + k for k in range(manifold.nv)])
+            q_columns.append(
+                [q_start + block * manifold.nq + k for k in range(manifold.nq)]
+            )
+            v_columns.append(
+                [v_start + block * manifold.nv + k for k in range(manifold.nv)]
+            )
     whole = None
     if len(columns) == 1:
         manifold, (q_columns, v_columns) = next(iter(columns.items()))
-        in_order = sum(q_columns, []) == list(range(model.nq)) and sum(v_columns, []) == list(range(model.nv))
+        in_order = sum(q_columns, []) == list(range(model.nq)) and sum(
+            v_columns, []
+        ) == list(range(model.nv))
         whole = manifold if in_order else None
     return ManifoldPlan(
         device=device,
@@ -150,8 +176,12 @@ def build_manifold_plan(model: Model, dtype: torch.dtype, device: torch.device) 
         groups=tuple(
             (
                 manifold,
-                torch.tensor(q_columns, dtype=dtype, device=device).reshape(-1, manifold.nq),
-                torch.tensor(v_columns, dtype=dtype, device=device).reshape(-1, manifold.nv),
+                torch.tensor(q_columns, dtype=dtype, device=device).reshape(
+                    -1, manifold.nq
+                ),
+                torch.tensor(v_columns, dtype=dtype, device=device).reshape(
+                    -1, manifold.nv
+                ),
             )
             for manifold, (q_columns, v_columns) in columns.items()
         ),
@@ -170,7 +200,15 @@ def euclidean_columns(model: Model) -> tuple[torch.Tensor, torch.Tensor]:
     return q_columns.reshape(-1), v_columns.reshape(-1)
 
 
-def _pair(model: Model, name_a: str, a: torch.Tensor, name_b: str, b: torch.Tensor, width_a: int, width_b: int):
+def _pair(
+    model: Model,
+    name_a: str,
+    a: torch.Tensor,
+    name_b: str,
+    b: torch.Tensor,
+    width_a: int,
+    width_b: int,
+):
     check_tensor(name_a, a, shape=(width_a,), dtype=model.dtype, device=model.device)
     check_tensor(name_b, b, shape=(width_b,), dtype=model.dtype, device=model.device)
     try:
@@ -188,11 +226,15 @@ def integrate(model: Model, q: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
     plan = manifold_plan(model, device=q.device)
     if plan.whole is not None:
         manifold = plan.whole
-        return manifold.integrate(q.unflatten(-1, (-1, manifold.nq)), v.unflatten(-1, (-1, manifold.nv))).flatten(-2)
+        return manifold.integrate(
+            q.unflatten(-1, (-1, manifold.nq)), v.unflatten(-1, (-1, manifold.nv))
+        ).flatten(-2)
     result = q.clone()
     for manifold, q_columns, v_columns in plan.groups:
         values = manifold.integrate(q[..., q_columns], v[..., v_columns])
-        result = result.index_copy(-1, q_columns.reshape(-1), values.flatten(start_dim=-2))
+        result = result.index_copy(
+            -1, q_columns.reshape(-1), values.flatten(start_dim=-2)
+        )
     return result
 
 
@@ -202,11 +244,15 @@ def difference(model: Model, q0: torch.Tensor, q1: torch.Tensor) -> torch.Tensor
     plan = manifold_plan(model, device=q0.device)
     if plan.whole is not None:
         manifold = plan.whole
-        return manifold.difference(q0.unflatten(-1, (-1, manifold.nq)), q1.unflatten(-1, (-1, manifold.nq))).flatten(-2)
+        return manifold.difference(
+            q0.unflatten(-1, (-1, manifold.nq)), q1.unflatten(-1, (-1, manifold.nq))
+        ).flatten(-2)
     result = q0.new_zeros(*batch, model.nv)
     for manifold, q_columns, v_columns in plan.groups:
         values = manifold.difference(q0[..., q_columns], q1[..., q_columns])
-        result = result.index_copy(-1, v_columns.reshape(-1), values.flatten(start_dim=-2))
+        result = result.index_copy(
+            -1, v_columns.reshape(-1), values.flatten(start_dim=-2)
+        )
     return result
 
 

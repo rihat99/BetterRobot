@@ -13,7 +13,10 @@ if TYPE_CHECKING:
     from .problem import Problem, Term
 
 Values = Mapping[str, torch.Tensor]
-CONSTRAINTS = ("equality", "inequality")  #: the term kinds that are rows of a step, not part of the loss
+CONSTRAINTS = (
+    "equality",
+    "inequality",
+)  #: the term kinds that are rows of a step, not part of the loss
 
 
 def checked_values(problem: Problem, x: Values | None) -> Values:
@@ -28,11 +31,15 @@ def checked_values(problem: Problem, x: Values | None) -> Values:
             raise UnknownNameError("variable", name, valid=list(variables))
     missing = [name for name in variables if name not in x]
     if missing:
-        raise ArgumentError(f"x has no value for the variables {missing}; give every variable")
+        raise ArgumentError(
+            f"x has no value for the variables {missing}; give every variable"
+        )
     batch = next(iter(variables.values())).shape[0]
     for name, value in x.items():
         if value.ndim == 0 or value.shape[0] != batch:
-            raise ShapeError(f"x[{name!r}] has shape {tuple(value.shape)}; a variable is (B, *event) with B = {batch}")
+            raise ShapeError(
+                f"x[{name!r}] has shape {tuple(value.shape)}; a variable is (B, *event) with B = {batch}"
+            )
     return x
 
 
@@ -89,16 +96,27 @@ def depends(problem: Problem, reads: tuple[str, ...]) -> set[str]:
     return out
 
 
-def term_output(term: Term, evaluation: Evaluation, info: dict[str, dict[str, Any]] | None = None) -> torch.Tensor:
+def term_output(
+    term: Term, evaluation: Evaluation, info: dict[str, dict[str, Any]] | None = None
+) -> torch.Tensor:
     """Value of ``term``; the ``info`` dict of a term returning ``(value, info)`` goes to ``info[term.name]``."""
     value = term.fn(*evaluation.args(term.reads))
     if isinstance(value, tuple):
         value, extra = value
         if info is not None:
-            info[term.name] = {key: v.detach() if isinstance(v, torch.Tensor) else v for key, v in extra.items()}
+            info[term.name] = {
+                key: v.detach() if isinstance(v, torch.Tensor) else v
+                for key, v in extra.items()
+            }
     # a shape check only (no value read), so every evaluation keeps it
-    if (value.ndim != 1 if term.kind == "scalar" else value.ndim < 2) or value.shape[0] != evaluation.batch:
-        expected = "(B,)" if term.kind == "scalar" else "(B, ...) with at least one axis after B"
+    if (value.ndim != 1 if term.kind == "scalar" else value.ndim < 2) or value.shape[
+        0
+    ] != evaluation.batch:
+        expected = (
+            "(B,)"
+            if term.kind == "scalar"
+            else "(B, ...) with at least one axis after B"
+        )
         raise ShapeError(
             f"{term.kind} term {term.name!r} returned shape {tuple(value.shape)}; it must be {expected}, "
             f"B={evaluation.batch}"
@@ -107,12 +125,19 @@ def term_output(term: Term, evaluation: Evaluation, info: dict[str, dict[str, An
 
 
 def weighted(
-    problem: Problem, term: Term, evaluation: Evaluation, info: dict[str, dict[str, Any]] | None = None
+    problem: Problem,
+    term: Term,
+    evaluation: Evaluation,
+    info: dict[str, dict[str, Any]] | None = None,
 ) -> torch.Tensor:
     """Residual times the square root of its weight; a scalar or a constraint term times its weight."""
     value = term_output(term, evaluation, info)
     weight = weight_of(problem, term)
-    if isinstance(weight, torch.Tensor) and weight.ndim not in (0, value.ndim - 1, value.ndim):
+    if isinstance(weight, torch.Tensor) and weight.ndim not in (
+        0,
+        value.ndim - 1,
+        value.ndim,
+    ):
         raise ShapeError(
             f"weight of {term.name!r} has shape {tuple(weight.shape)} but the term returns "
             f"{tuple(value.shape)}; give the weight that shape, with or without the batch axis"
@@ -126,14 +151,22 @@ def residual_loss(term: Term, weighted_value: torch.Tensor) -> torch.Tensor:
     """``(B,)`` loss of a weighted residual: half its squared norm, or the robust kernel over its last axis."""
     if term.kernel is None:
         return 0.5 * weighted_value.square().flatten(1).sum(-1)
-    return term.kernel.rho(weighted_value.square().sum(-1)).reshape(weighted_value.shape[0], -1).sum(-1)
+    return (
+        term.kernel.rho(weighted_value.square().sum(-1))
+        .reshape(weighted_value.shape[0], -1)
+        .sum(-1)
+    )
 
 
 def irls(term: Term, weighted_value: torch.Tensor) -> torch.Tensor | float:
     """Square root of the robust weight of each group, broadcastable to the residual."""
     if term.kernel is None:
         return 1.0
-    return term.kernel.weight(weighted_value.detach().square().sum(-1)).sqrt().unsqueeze(-1)
+    return (
+        term.kernel.weight(weighted_value.detach().square().sum(-1))
+        .sqrt()
+        .unsqueeze(-1)
+    )
 
 
 def evaluate(
@@ -147,14 +180,20 @@ def evaluate(
         if term.kind in CONSTRAINTS:
             continue
         value = weighted(problem, term, evaluation, info)
-        terms[term.name] = value if term.kind == "scalar" else residual_loss(term, value)
+        terms[term.name] = (
+            value if term.kind == "scalar" else residual_loss(term, value)
+        )
     return sum(terms.values(), start=zero_loss(problem)), terms, info
 
 
 def residuals(problem: Problem, x: Values | None = None) -> dict[str, torch.Tensor]:
     """Unweighted output of every active residual term by name, each ``(B, m)``."""
     evaluation = Evaluation(problem, checked_values(problem, x))
-    return {t.name: term_output(t, evaluation) for t in active_terms(problem) if t.kind == "residual"}
+    return {
+        t.name: term_output(t, evaluation)
+        for t in active_terms(problem)
+        if t.kind == "residual"
+    }
 
 
 __all__ = [

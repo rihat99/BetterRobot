@@ -38,7 +38,11 @@ if TYPE_CHECKING:
 
 #: URDF joint ``type`` to the joint kind: the types without an axis, and the three scalar types with their unit axis.
 _KINDS = {"fixed": JointFixed, "floating": JointFreeFlyer, "planar": JointPlanar}
-_AXIS_KINDS = {"revolute": JointRevolute, "continuous": JointRevoluteUnbounded, "prismatic": JointPrismatic}
+_AXIS_KINDS = {
+    "revolute": JointRevolute,
+    "continuous": JointRevoluteUnbounded,
+    "prismatic": JointPrismatic,
+}
 
 
 def _pose(origin: np.ndarray | None) -> torch.Tensor:
@@ -55,7 +59,9 @@ def _placement(origin: np.ndarray | None) -> Pose:
     return tx, ty, tz, qx, qy, qz, qw
 
 
-def _color(material: yourdfpy.Material | None, materials: dict[str, yourdfpy.Material]) -> Color | None:
+def _color(
+    material: yourdfpy.Material | None, materials: dict[str, yourdfpy.Material]
+) -> Color | None:
     """The RGBA of a visual's material: inline, else the robot-level ``<material>`` of that name, else ``None``."""
     if material is None:
         return None
@@ -67,35 +73,59 @@ def _color(material: yourdfpy.Material | None, materials: dict[str, yourdfpy.Mat
     return red, green, blue, alpha
 
 
-def _shape(geometry: yourdfpy.Geometry, origin: np.ndarray | None, color: Color | None, element: str) -> Shape:
+def _shape(
+    geometry: yourdfpy.Geometry,
+    origin: np.ndarray | None,
+    color: Color | None,
+    element: str,
+) -> Shape:
     """One ``<visual>`` or ``<collision>`` geometry placed in the link frame (yourdfpy rejects any other shape)."""
     placement = _placement(origin)
     if geometry.sphere is not None:
-        return Sphere(radius=float(geometry.sphere.radius), placement=placement, color=color)
+        return Sphere(
+            radius=float(geometry.sphere.radius), placement=placement, color=color
+        )
     if geometry.box is not None:
         x, y, z = (float(value) for value in geometry.box.size)
         return Box(size=(x, y, z), placement=placement, color=color)
     if geometry.cylinder is not None:
-        radius, length = float(geometry.cylinder.radius), float(geometry.cylinder.length)
+        radius, length = (
+            float(geometry.cylinder.radius),
+            float(geometry.cylinder.length),
+        )
         return Cylinder(radius=radius, length=length, placement=placement, color=color)
     if geometry.mesh.filename is None:
         raise ModelError(f"{element}: <mesh> has no filename")
     scale = geometry.mesh.scale  # None, one float for all axes, or (3,)
-    x, y, z = (1.0, 1.0, 1.0) if scale is None else (float(value) for value in np.broadcast_to(scale, (3,)))
-    return Mesh(uri=geometry.mesh.filename, scale=(x, y, z), placement=placement, color=color)
+    x, y, z = (
+        (1.0, 1.0, 1.0)
+        if scale is None
+        else (float(value) for value in np.broadcast_to(scale, (3,)))
+    )
+    return Mesh(
+        uri=geometry.mesh.filename, scale=(x, y, z), placement=placement, color=color
+    )
 
 
-def _shapes(link: yourdfpy.Link, materials: dict[str, yourdfpy.Material], path: Path) -> list[IRShape]:
+def _shapes(
+    link: yourdfpy.Link, materials: dict[str, yourdfpy.Material], path: Path
+) -> list[IRShape]:
     """The ``<visual>`` (display only) and ``<collision>`` shapes of ``link``, in file order."""
     element = f"{path}: <link name={link.name!r}>"
     visuals = [
         IRShape(
-            body=link.name, shape=_shape(v.geometry, v.origin, _color(v.material, materials), element), collision=False
+            body=link.name,
+            shape=_shape(v.geometry, v.origin, _color(v.material, materials), element),
+            collision=False,
         )
         for v in link.visuals
     ]
     collisions = [
-        IRShape(body=link.name, shape=_shape(c.geometry, c.origin, None, element), collision=True)
+        IRShape(
+            body=link.name,
+            shape=_shape(c.geometry, c.origin, None, element),
+            collision=True,
+        )
         for c in link.collisions
     ]
     return visuals + collisions
@@ -105,7 +135,9 @@ def _body(link: yourdfpy.Link) -> IRBody:
     """A ``<link>`` as an IR body: mass, centre of mass and inertia in the link frame."""
     inertial = link.inertial
     mass = 0.0 if inertial is None or inertial.mass is None else float(inertial.mass)
-    origin = np.eye(4) if inertial is None or inertial.origin is None else inertial.origin
+    origin = (
+        np.eye(4) if inertial is None or inertial.origin is None else inertial.origin
+    )
     inertia = (
         np.zeros((3, 3))
         if inertial is None or inertial.inertia is None
@@ -126,7 +158,11 @@ def _kind(joint: yourdfpy.Joint, element: str, *, axis_written: bool) -> JointMo
 
     A planar joint moves in the xy plane of its frame, as Pinocchio's does, so an ``<axis>`` it writes must be z.
     """
-    if joint.type == "planar" and axis_written and _unit_axis(joint, element) != (0.0, 0.0, 1.0):
+    if (
+        joint.type == "planar"
+        and axis_written
+        and _unit_axis(joint, element) != (0.0, 0.0, 1.0)
+    ):
         raise ModelError(
             f'{element}: a planar joint moves in the xy plane of its frame; write <axis xyz="0 0 1"/> or none, '
             f"not {joint.axis.tolist()}, and turn the joint <origin> to bring the plane there"
@@ -134,7 +170,9 @@ def _kind(joint: yourdfpy.Joint, element: str, *, axis_written: bool) -> JointMo
     if joint.type in _KINDS:
         return _KINDS[joint.type]()
     if joint.type not in _AXIS_KINDS:
-        raise ModelError(f"{element}: type {joint.type!r} is not one of {sorted(_KINDS | _AXIS_KINDS)}")
+        raise ModelError(
+            f"{element}: type {joint.type!r} is not one of {sorted(_KINDS | _AXIS_KINDS)}"
+        )
     return _AXIS_KINDS[joint.type](axis=_unit_axis(joint, element))
 
 
@@ -142,7 +180,9 @@ def _unit_axis(joint: yourdfpy.Joint, element: str) -> tuple[float, float, float
     """The ``<axis>`` of a ``<joint>`` normalised to unit length."""
     axis = np.asarray(joint.axis, dtype=np.float64)
     if axis.shape != (3,):
-        raise ModelError(f'{element}: <axis> has {axis.size} components; write xyz="x y z"')
+        raise ModelError(
+            f'{element}: <axis> has {axis.size} components; write xyz="x y z"'
+        )
     norm = float(np.linalg.norm(axis))
     if norm == 0.0:
         raise ModelError(f"{element}: <axis> is zero")
@@ -150,16 +190,22 @@ def _unit_axis(joint: yourdfpy.Joint, element: str) -> tuple[float, float, float
     return x, y, z
 
 
-def _joint(joint: yourdfpy.Joint, links: set[str], path: Path, *, axis_written: bool) -> IRJoint:
+def _joint(
+    joint: yourdfpy.Joint, links: set[str], path: Path, *, axis_written: bool
+) -> IRJoint:
     """A ``<joint>`` as an IR joint; its type, its axis and its parent and child links are checked here."""
     element = f"{path}: <joint name={joint.name!r}>"
     kind = _kind(joint, element, axis_written=axis_written)
     for role, link in (("parent", joint.parent), ("child", joint.child)):
         if link not in links:
-            raise ModelError(f"{element}: {role} link {link!r} is not a <link> of the file")
+            raise ModelError(
+                f"{element}: {role} link {link!r} is not a <link> of the file"
+            )
     limit, dynamics, mimic = joint.limit, joint.dynamics, joint.mimic
     lower, upper, velocity, effort = (
-        (None, None, None, None) if limit is None else (limit.lower, limit.upper, limit.velocity, limit.effort)
+        (None, None, None, None)
+        if limit is None
+        else (limit.lower, limit.upper, limit.velocity, limit.effort)
     )
     # yourdfpy 0.0.60 keeps the <dynamics> attributes as the strings it read (its other numbers are floats).
     damping = 0.0 if dynamics is None else float(dynamics.damping or 0.0)
@@ -199,7 +245,9 @@ def parse_urdf(path: str | Path) -> IRModel:
     try:  # yourdfpy recovers a broken file silently (a truncated one loads part of the robot); a strict parse first
         document = ElementTree.parse(path)
     except ElementTree.ParseError as exc:
-        raise ModelError(f"{path}: not well-formed XML at line {exc.position[0]}: {exc}") from exc
+        raise ModelError(
+            f"{path}: not well-formed XML at line {exc.position[0]}: {exc}"
+        ) from exc
     try:
         urdf = yourdfpy.URDF.load(
             str(path),
@@ -220,13 +268,22 @@ def parse_urdf(path: str | Path) -> IRModel:
     ):
         repeated = sorted({name for name in names if names.count(name) > 1})
         if repeated:
-            raise ModelError(f"{path}: two <{tag}> elements are named {repeated[0]!r}; rename one")
+            raise ModelError(
+                f"{path}: two <{tag}> elements are named {repeated[0]!r}; rename one"
+            )
     materials = {material.name: material for material in robot.materials}
     bodies = [_body(link) for link in robot.links]
     shapes = [shape for link in robot.links for shape in _shapes(link, materials, path)]
     links = {link.name for link in robot.links}
     # yourdfpy fills a missing <axis> with x, so whether a joint wrote one is read from the document's <robot>
     # children, the joints yourdfpy reads.
-    written = {joint.get("name") for joint in document.getroot().findall("joint") if joint.find("axis") is not None}
-    joints = [_joint(joint, links, path, axis_written=joint.name in written) for joint in robot.joints]
+    written = {
+        joint.get("name")
+        for joint in document.getroot().findall("joint")
+        if joint.find("axis") is not None
+    }
+    joints = [
+        _joint(joint, links, path, axis_written=joint.name in written)
+        for joint in robot.joints
+    ]
     return IRModel(name=robot.name, bodies=bodies, joints=joints, shapes=shapes)

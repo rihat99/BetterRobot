@@ -19,5 +19,9 @@ def test_public_op_leaves_inputs_untouched(name: str) -> None:
     assert inputs, f"{name}: no tensor inputs found"
     versions = [tensor._version for tensor in inputs]
     fn(*args, **kwargs)
-    changed = [index for index, (tensor, before) in enumerate(zip(inputs, versions)) if tensor._version != before]
+    changed = [
+        index
+        for index, (tensor, before) in enumerate(zip(inputs, versions))
+        if tensor._version != before
+    ]
     assert not changed, f"{name} mutated input tensors at positions {changed}"

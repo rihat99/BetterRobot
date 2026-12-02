@@ -23,7 +23,10 @@ from scipy.spatial.transform import Rotation
 
 import better_robot as br
 
-FILES = {"cases": Path(__file__).parent / "cases.xml", "floating": Path(__file__).parent / "floating.xml"}
+FILES = {
+    "cases": Path(__file__).parent / "cases.xml",
+    "floating": Path(__file__).parent / "floating.xml",
+}
 EQUALITY = Path(__file__).parent / "equality.xml"
 TOLERANCE = 1e-12  # float64 end to end; quaternion-to-matrix rounding is a few eps
 
@@ -36,7 +39,11 @@ def _random_qpos(compiled: mujoco.MjModel, seed: int) -> np.ndarray:
         start = int(compiled.jnt_qposadr[joint])
         joint_type = compiled.jnt_type[joint]
         if joint_type in (mujoco.mjtJoint.mjJNT_HINGE, mujoco.mjtJoint.mjJNT_SLIDE):
-            low, high = compiled.jnt_range[joint] if compiled.jnt_limited[joint] else (-1.0, 1.0)
+            low, high = (
+                compiled.jnt_range[joint]
+                if compiled.jnt_limited[joint]
+                else (-1.0, 1.0)
+            )
             qpos[start] = generator.uniform(low, high)
         else:
             if joint_type == mujoco.mjtJoint.mjJNT_FREE:
@@ -47,7 +54,9 @@ def _random_qpos(compiled: mujoco.MjModel, seed: int) -> np.ndarray:
     return qpos
 
 
-def _q_from_mujoco(model: br.Model, compiled: mujoco.MjModel, qpos: np.ndarray) -> torch.Tensor:
+def _q_from_mujoco(
+    model: br.Model, compiled: mujoco.MjModel, qpos: np.ndarray
+) -> torch.Tensor:
     """The BetterRobot configuration of ``qpos``: joints matched by name, quaternions moved from w-first to w-last."""
     q = torch.zeros(model.nq, dtype=torch.float64)
     for joint_id, name in enumerate(model.joint_names):
@@ -58,7 +67,9 @@ def _q_from_mujoco(model: br.Model, compiled: mujoco.MjModel, qpos: np.ndarray) 
         values = qpos[start : start + width]
         if width in (4, 7):
             values = np.concatenate([values[:-4], values[-3:], values[-4:-3]])
-        q[model.idx_qs[joint_id] : model.idx_qs[joint_id] + width] = torch.from_numpy(values)
+        q[model.idx_qs[joint_id] : model.idx_qs[joint_id] + width] = torch.from_numpy(
+            values
+        )
     return q
 
 
@@ -83,7 +94,10 @@ def _joint_offsets(compiled: mujoco.MjModel) -> np.ndarray:
 
 
 def _assert_bodies_and_sites_match(
-    model: br.Model, state: br.KinematicState, compiled: mujoco.MjModel, data: mujoco.MjData
+    model: br.Model,
+    state: br.KinematicState,
+    compiled: mujoco.MjModel,
+    data: mujoco.MjData,
 ) -> None:
     """Every body's joint frame and every site of ``state`` where ``mj_kinematics`` put them in ``data``."""
     offsets = _joint_offsets(compiled)
@@ -92,13 +106,17 @@ def _assert_bodies_and_sites_match(
         body = compiled.body(model.body_names[joint_id]).id
         expected = data.xpos[body] + data.xmat[body].reshape(3, 3) @ offsets[body]
         translation_error = float(np.abs(poses[joint_id, :3] - expected).max())
-        rotation_error = float(np.abs(_matrix(poses[joint_id]) - data.xmat[body].reshape(3, 3)).max())
+        rotation_error = float(
+            np.abs(_matrix(poses[joint_id]) - data.xmat[body].reshape(3, 3)).max()
+        )
         assert translation_error <= TOLERANCE, model.body_names[joint_id]
         assert rotation_error <= TOLERANCE, model.body_names[joint_id]
     for site in range(compiled.nsite):
         pose = state.frame_pose_of(compiled.site(site).name).numpy()
         site_translation_error = float(np.abs(pose[:3] - data.site_xpos[site]).max())
-        site_rotation_error = float(np.abs(_matrix(pose) - data.site_xmat[site].reshape(3, 3)).max())
+        site_rotation_error = float(
+            np.abs(_matrix(pose) - data.site_xmat[site].reshape(3, 3)).max()
+        )
         assert site_translation_error <= TOLERANCE, compiled.site(site).name
         assert site_rotation_error <= TOLERANCE, compiled.site(site).name
 
@@ -122,16 +140,25 @@ def test_a_linear_joint_equality_is_a_mimic_joint(seed: int) -> None:
     compiled = mujoco.MjModel.from_xml_path(str(EQUALITY))
     data = mujoco.MjData(compiled)
     model = br.load(EQUALITY, dtype=torch.float64)
-    assert [name for name, width in zip(model.joint_names, model.nqs, strict=True) if width] == ["driver"]
+    assert [
+        name for name, width in zip(model.joint_names, model.nqs, strict=True) if width
+    ] == ["driver"]
     driver = float(np.random.default_rng(seed).uniform(-1.0, 1.0))
     qpos = compiled.qpos0.copy()
     qpos[int(compiled.jnt_qposadr[compiled.joint("driver").id])] = driver
-    for equality in range(compiled.neq):  # y - y0 = a0 + a1 (x - x0), MuJoCo's linear joint equality
-        follower, source = int(compiled.eq_obj1id[equality]), int(compiled.eq_obj2id[equality])
+    for equality in range(
+        compiled.neq
+    ):  # y - y0 = a0 + a1 (x - x0), MuJoCo's linear joint equality
+        follower, source = (
+            int(compiled.eq_obj1id[equality]),
+            int(compiled.eq_obj2id[equality]),
+        )
         a0, a1 = compiled.eq_data[equality, :2]
         follower_zero = compiled.qpos0[int(compiled.jnt_qposadr[follower])]
         source_zero = compiled.qpos0[int(compiled.jnt_qposadr[source])]
-        qpos[int(compiled.jnt_qposadr[follower])] = follower_zero + a0 + a1 * (driver - source_zero)
+        qpos[int(compiled.jnt_qposadr[follower])] = (
+            follower_zero + a0 + a1 * (driver - source_zero)
+        )
     data.qpos[:] = qpos
     mujoco.mj_forward(compiled, data)
     equality_rows = data.efc_type[: data.nefc] == mujoco.mjtConstraint.mjCNSTR_EQUALITY
@@ -151,13 +178,21 @@ FROMTO = {
 
 def _obj_vertices(path: Path) -> np.ndarray:
     """``(n, 3)`` the ``v`` lines of an OBJ file."""
-    rows = [line.split()[1:4] for line in path.read_text().splitlines() if line.startswith("v ")]
+    rows = [
+        line.split()[1:4]
+        for line in path.read_text().splitlines()
+        if line.startswith("v ")
+    ]
     return np.array(rows, dtype=np.float64)
 
 
 def _furthest_nearest(points: np.ndarray, others: np.ndarray) -> float:
     """The largest distance from a point of ``points (n, 3)`` to its nearest point of ``others (m, 3)``."""
-    return float(np.linalg.norm(points[:, None, :] - others[None, :, :], axis=-1).min(axis=1).max())
+    return float(
+        np.linalg.norm(points[:, None, :] - others[None, :, :], axis=-1)
+        .min(axis=1)
+        .max()
+    )
 
 
 @pytest.mark.parametrize("seed", [0])
@@ -176,22 +211,40 @@ def test_geometry_matches_mujoco(file: str, seed: int) -> None:
     poses = state.joint_poses.numpy()
     for geom, attached in zip(geoms, shapes, strict=True):
         shape, size = attached.shape, compiled.geom_size[geom]
-        assert model.body_names[attached.body] == compiled.body(int(compiled.geom_bodyid[geom])).name
-        translation, rotation = _compose(poses[attached.body], np.array(shape.placement))
+        assert (
+            model.body_names[attached.body]
+            == compiled.body(int(compiled.geom_bodyid[geom])).name
+        )
+        translation, rotation = _compose(
+            poses[attached.body], np.array(shape.placement)
+        )
         if isinstance(shape, br.model.Mesh):
             mesh = int(compiled.geom_dataid[geom])
-            start, count = int(compiled.mesh_vertadr[mesh]), int(compiled.mesh_vertnum[mesh])
+            start, count = (
+                int(compiled.mesh_vertadr[mesh]),
+                int(compiled.mesh_vertnum[mesh]),
+            )
             recentred = compiled.mesh_vert[start : start + count].astype(np.float64)
-            local = _obj_vertices(FILES[file].parent / shape.uri) * np.array(shape.scale)
+            local = _obj_vertices(FILES[file].parent / shape.uri) * np.array(
+                shape.scale
+            )
             ours = translation + local @ rotation.T
-            theirs = data.geom_xpos[geom] + recentred @ data.geom_xmat[geom].reshape(3, 3).T
-            mesh_error = max(_furthest_nearest(ours, theirs), _furthest_nearest(theirs, ours))
+            theirs = (
+                data.geom_xpos[geom] + recentred @ data.geom_xmat[geom].reshape(3, 3).T
+            )
+            mesh_error = max(
+                _furthest_nearest(ours, theirs), _furthest_nearest(theirs, ours)
+            )
             # MuJoCo stores the recentred vertices in float32: rounding noise of that storage, 4 eps at their scale.
-            mesh_tolerance = 4.0 * float(np.finfo(np.float32).eps) * float(np.abs(recentred).max())
+            mesh_tolerance = (
+                4.0 * float(np.finfo(np.float32).eps) * float(np.abs(recentred).max())
+            )
             assert mesh_error <= mesh_tolerance, f"mesh vertices of geom {geom}"
             continue
         translation_error = float(np.abs(translation - data.geom_xpos[geom]).max())
-        rotation_error = float(np.abs(rotation - data.geom_xmat[geom].reshape(3, 3)).max())
+        rotation_error = float(
+            np.abs(rotation - data.geom_xmat[geom].reshape(3, 3)).max()
+        )
         assert translation_error <= TOLERANCE, f"geom {geom} position"
         assert rotation_error <= TOLERANCE, f"geom {geom} orientation"
         if isinstance(shape, br.model.Sphere):
@@ -203,8 +256,14 @@ def test_geometry_matches_mujoco(file: str, seed: int) -> None:
         size_error = float(np.abs(np.array(sizes) - np.array(expected)).max())
         assert size_error <= TOLERANCE, f"geom {geom} size"
     body_name, ends = FROMTO[file]
-    capsule = next(attached.shape for attached in shapes if model.body_names[attached.body] == body_name)
-    translation, rotation = _compose(poses[model.body_id(body_name)], np.array(capsule.placement))
+    capsule = next(
+        attached.shape
+        for attached in shapes
+        if model.body_names[attached.body] == body_name
+    )
+    translation, rotation = _compose(
+        poses[model.body_id(body_name)], np.array(capsule.placement)
+    )
     half = rotation @ np.array([0.0, 0.0, capsule.length / 2.0])
     ours = np.stack([translation + half, translation - half])
     body = compiled.body(body_name).id
@@ -213,7 +272,9 @@ def test_geometry_matches_mujoco(file: str, seed: int) -> None:
     assert fromto_error <= TOLERANCE, f"fromto end points of the {body_name} capsule"
 
 
-def _velocity_map(model: br.Model, compiled: mujoco.MjModel, data: mujoco.MjData) -> np.ndarray:
+def _velocity_map(
+    model: br.Model, compiled: mujoco.MjModel, data: mujoco.MjData
+) -> np.ndarray:
     """``(nv_mujoco, nv)`` the map from a BetterRobot velocity to MuJoCo's ``qvel``: joints matched by name; a free
     joint's linear velocity is in the body frame here and in the world frame in MuJoCo."""
     velocity_map = np.zeros((compiled.nv, model.nv))
@@ -222,7 +283,9 @@ def _velocity_map(model: br.Model, compiled: mujoco.MjModel, data: mujoco.MjData
         if width == 0:
             continue
         joint = compiled.joint(name).id
-        rows = slice(int(compiled.jnt_dofadr[joint]), int(compiled.jnt_dofadr[joint]) + width)
+        rows = slice(
+            int(compiled.jnt_dofadr[joint]), int(compiled.jnt_dofadr[joint]) + width
+        )
         columns = slice(model.idx_vs[joint_id], model.idx_vs[joint_id] + width)
         block = np.eye(width)
         if compiled.jnt_type[joint] == mujoco.mjtJoint.mjJNT_FREE:
@@ -251,22 +314,31 @@ def test_mass_matrix_and_gravity_torque_match_mujoco(file: str, seed: int) -> No
     mass_matrix_error = float(np.abs(ours - expected).max())
     assert mass_matrix_error <= TOLERANCE, "mass matrix vs mj_fullM"
     gravity_torque = br.inverse_dynamics(model, state, v=rest, a=rest).numpy()
-    gravity_torque_error = float(np.abs(gravity_torque - velocity_map.T @ data.qfrc_bias).max())
+    gravity_torque_error = float(
+        np.abs(gravity_torque - velocity_map.T @ data.qfrc_bias).max()
+    )
     assert gravity_torque_error <= TOLERANCE, "gravity torque vs qfrc_bias"
 
 
-def _velocity_map_rate(model: br.Model, compiled: mujoco.MjModel, data: mujoco.MjData, v: np.ndarray) -> np.ndarray:
+def _velocity_map_rate(
+    model: br.Model, compiled: mujoco.MjModel, data: mujoco.MjData, v: np.ndarray
+) -> np.ndarray:
     """``(nv_mujoco,)`` the time derivative of `_velocity_map` times ``v``: a free joint's world-frame linear velocity
     ``R v_linear`` changes at ``R (ω × v_linear)``, ``ω`` its body-frame angular velocity; every other block is
     constant."""
     rate = np.zeros(compiled.nv)
     for joint_id, name in enumerate(model.joint_names):
-        if model.nvs[joint_id] == 0 or compiled.jnt_type[compiled.joint(name).id] != mujoco.mjtJoint.mjJNT_FREE:
+        if (
+            model.nvs[joint_id] == 0
+            or compiled.jnt_type[compiled.joint(name).id] != mujoco.mjtJoint.mjJNT_FREE
+        ):
             continue
         joint, start = compiled.joint(name).id, model.idx_vs[joint_id]
         rotation = data.xmat[int(compiled.jnt_bodyid[joint])].reshape(3, 3)
         row = int(compiled.jnt_dofadr[joint])
-        rate[row : row + 3] = rotation @ np.cross(v[start + 3 : start + 6], v[start : start + 3])
+        rate[row : row + 3] = rotation @ np.cross(
+            v[start + 3 : start + 6], v[start : start + 3]
+        )
     return rate
 
 
@@ -278,7 +350,9 @@ def test_inverse_dynamics_in_motion_matches_mujoco(file: str, seed: int) -> None
     neither damping nor contacts. ``qvel = V v`` and ``qacc = V a + V̇ v`` (`_velocity_map`, `_velocity_map_rate`)."""
     compiled = mujoco.MjModel.from_xml_path(str(FILES[file]))
     compiled.opt.disableflags |= (
-        mujoco.mjtDisableBit.mjDSBL_CONSTRAINT | mujoco.mjtDisableBit.mjDSBL_DAMPER | mujoco.mjtDisableBit.mjDSBL_SPRING
+        mujoco.mjtDisableBit.mjDSBL_CONSTRAINT
+        | mujoco.mjtDisableBit.mjDSBL_DAMPER
+        | mujoco.mjtDisableBit.mjDSBL_SPRING
     )
     data = mujoco.MjData(compiled)
     data.qpos[:] = _random_qpos(compiled, seed)
@@ -292,10 +366,14 @@ def test_inverse_dynamics_in_motion_matches_mujoco(file: str, seed: int) -> None
     mujoco.mj_inverse(compiled, data)
     mass_matrix = np.zeros((compiled.nv, compiled.nv))
     mujoco.mj_fullM(compiled, mass_matrix, data.qM)
-    ours = br.inverse_dynamics(model, state, v=torch.from_numpy(v), a=torch.from_numpy(a)).numpy()
+    ours = br.inverse_dynamics(
+        model, state, v=torch.from_numpy(v), a=torch.from_numpy(a)
+    ).numpy()
     inverse_error = float(np.abs(ours - velocity_map.T @ data.qfrc_inverse).max())
     assert inverse_error <= TOLERANCE, "inverse dynamics vs mj_inverse"
-    bias_error = float(np.abs(ours - velocity_map.T @ (mass_matrix @ data.qacc + data.qfrc_bias)).max())
+    bias_error = float(
+        np.abs(ours - velocity_map.T @ (mass_matrix @ data.qacc + data.qfrc_bias)).max()
+    )
     assert bias_error <= TOLERANCE, "inverse dynamics vs M qacc + qfrc_bias"
 
 
@@ -310,7 +388,11 @@ def test_scalar_joint_limits_match_mujoco(file: str) -> None:
             continue
         joint = compiled.joint(name).id
         start = model.idx_qs[joint_id]
-        expected = compiled.jnt_range[joint] if compiled.jnt_limited[joint] else (-np.inf, np.inf)
+        expected = (
+            compiled.jnt_range[joint]
+            if compiled.jnt_limited[joint]
+            else (-np.inf, np.inf)
+        )
         assert float(model.lower_position_limit[start]) == expected[0], name
         assert float(model.upper_position_limit[start]) == expected[1], name
         checked += 1
@@ -323,9 +405,18 @@ def test_neutral_configuration_is_qpos0(file: str) -> None:
     compiled = mujoco.MjModel.from_xml_path(str(FILES[file]))
     model = br.load(FILES[file], dtype=torch.float64)
     qpos0 = _q_from_mujoco(model, compiled, compiled.qpos0)
-    expected = torch.clamp(qpos0, model.lower_position_limit, model.upper_position_limit)
+    expected = torch.clamp(
+        qpos0, model.lower_position_limit, model.upper_position_limit
+    )
     neutral_error = float((model.q_neutral - expected).abs().max())
     assert neutral_error <= TOLERANCE, "q_neutral vs qpos0"
-    name, coordinate, value = {"cases": ("ref_hinge", 0, math.radians(30.0)), "floating": ("root", 2, 1.0)}[file]
-    start_error = abs(float(model.q_neutral[model.idx_qs[model.joint_id(name)] + coordinate]) - value)
-    assert start_error <= TOLERANCE, f"{name} starts at its qpos0, not at the kind's neutral"
+    name, coordinate, value = {
+        "cases": ("ref_hinge", 0, math.radians(30.0)),
+        "floating": ("root", 2, 1.0),
+    }[file]
+    start_error = abs(
+        float(model.q_neutral[model.idx_qs[model.joint_id(name)] + coordinate]) - value
+    )
+    assert start_error <= TOLERANCE, (
+        f"{name} starts at its qpos0, not at the kind's neutral"
+    )

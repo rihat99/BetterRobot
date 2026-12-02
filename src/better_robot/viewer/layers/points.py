@@ -32,7 +32,9 @@ class PointsLayer(Layer):
     ) -> None:
         #: ``(T,)`` the number of points of each step of a ragged cloud; ``None`` for an array.
         self.counts: np.ndarray | None = None
-        if isinstance(points, (list, tuple)) and all(np.ndim(step) == 2 for step in points):
+        if isinstance(points, (list, tuple)) and all(
+            np.ndim(step) == 2 for step in points
+        ):
             points, colors, self.counts = _pad(points, colors)
         self.points = as_frames(points, 2, name="points", width=3)
         super().__init__(name, self.points.shape[0])
@@ -57,7 +59,11 @@ class PointsLayer(Layer):
 
     @override
     def bounds(self, step: int) -> Bounds | None:
-        return box(self.points[step] if self.counts is None else self.points[step, : self.counts[step]])
+        return box(
+            self.points[step]
+            if self.counts is None
+            else self.points[step, : self.counts[step]]
+        )
 
     def set_point_size(self, point_size: float) -> None:
         """Draw the points at ``point_size``, live and after a rebuild."""
@@ -80,17 +86,33 @@ def _pad(
     """A ragged cloud as ``points (T, N, 3)``, colours (one RGB, or ``(T, N, 3)``) and ``counts (T,)``: each step is
     padded to the largest ``N`` by repeating its first point."""
     counts = np.array([len(step) for step in steps])
-    ragged = [np.asarray(c) for c in colors] if isinstance(colors, (list, tuple)) and np.ndim(colors[0]) == 2 else None
-    if ragged is not None and [len(step) for step in ragged] != [len(step) for step in steps]:
-        raise ShapeError("ragged colors must hold one (N_t, 3) array per step, as many rows as that step's points")
+    ragged = (
+        [np.asarray(c) for c in colors]
+        if isinstance(colors, (list, tuple)) and np.ndim(colors[0]) == 2
+        else None
+    )
+    if ragged is not None and [len(step) for step in ragged] != [
+        len(step) for step in steps
+    ]:
+        raise ShapeError(
+            "ragged colors must hold one (N_t, 3) array per step, as many rows as that step's points"
+        )
     columns = np.arange(max(1, int(counts.max(initial=0))))
-    rows = np.where(columns < counts[:, None], columns, 0)  # (T, N): the row of the step each padded point copies
+    rows = np.where(
+        columns < counts[:, None], columns, 0
+    )  # (T, N): the row of the step each padded point copies
 
     def padded(arrays: Sequence[np.ndarray]) -> np.ndarray:
         out = np.zeros((len(arrays), len(columns), 3), dtype=np.float32)
         for step, array in enumerate(arrays):
             if len(array):
-                out[step] = np.asarray(array, dtype=np.float32).reshape(-1, 3)[rows[step]]
+                out[step] = np.asarray(array, dtype=np.float32).reshape(-1, 3)[
+                    rows[step]
+                ]
         return out
 
-    return padded(steps), padded(ragged) if ragged is not None else np.asarray(colors, np.float32), counts
+    return (
+        padded(steps),
+        padded(ragged) if ragged is not None else np.asarray(colors, np.float32),
+        counts,
+    )

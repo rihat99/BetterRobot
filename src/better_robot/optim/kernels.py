@@ -96,7 +96,9 @@ class Tukey(RobustKernel):
     def rho(self, squared_norm: torch.Tensor) -> torch.Tensor:
         c2 = self.c * self.c
         inside = (c2 / 6.0) * (1.0 - (1.0 - squared_norm / c2) ** 3)
-        return torch.where(squared_norm <= c2, inside, torch.full_like(squared_norm, c2 / 6.0))
+        return torch.where(
+            squared_norm <= c2, inside, torch.full_like(squared_norm, c2 / 6.0)
+        )
 
     @override
     def weight(self, squared_norm: torch.Tensor) -> torch.Tensor:

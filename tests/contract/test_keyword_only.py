@@ -22,22 +22,43 @@ from ._ratchet_sites import counts
 
 MAX_POSITIONAL = 2
 PERMANENT: dict[str, tuple[int, str]] = {
-    "better_robot.kinematics.integrate": (3, "the call integrate(model, q, v) reads as the step q (+) v"),
-    "better_robot.kinematics.difference": (3, "the call difference(model, q0, q1) reads as q1 (-) q0"),
+    "better_robot.kinematics.integrate": (
+        3,
+        "the call integrate(model, q, v) reads as the step q (+) v",
+    ),
+    "better_robot.kinematics.difference": (
+        3,
+        "the call difference(model, q0, q1) reads as q1 (-) q0",
+    ),
 }
 ALLOWED: dict[str, int] = {
     **{path: count for path, (count, _) in PERMANENT.items()},
     **counts(Path(__file__).parent / "ratchets" / "keyword_only.json"),
 }
-ID_PARAMETERS = {"frame", "joint", "body", "frame_id", "joint_id", "body_id", "frames", "joints"}
+ID_PARAMETERS = {
+    "frame",
+    "joint",
+    "body",
+    "frame_id",
+    "joint_id",
+    "body_id",
+    "frames",
+    "joints",
+}
 
 
 def _callables() -> dict[str, Callable[..., object]]:
     """Each public function, class (its constructor) and method once, under the first path that lists it."""
     found: dict[int, tuple[str, Callable[..., object]]] = {}
     for path, listed in public_objects("better_robot").items():
-        value = listed.__func__ if isinstance(listed, staticmethod | classmethod) else listed
-        if inspect.isfunction(value) or (inspect.isclass(value) and inspect.isfunction(value.__init__)):
+        value = (
+            listed.__func__
+            if isinstance(listed, staticmethod | classmethod)
+            else listed
+        )
+        if inspect.isfunction(value) or (
+            inspect.isclass(value) and inspect.isfunction(value.__init__)
+        ):
             found.setdefault(id(value), (path, value))
     return dict(found.values())
 
@@ -47,7 +68,8 @@ def _positional_count(function: Callable[..., object]) -> int:
     if parameters and parameters[0].name in {"self", "cls"}:
         parameters = parameters[1:]
     return sum(
-        parameter.kind in (parameter.POSITIONAL_ONLY, parameter.POSITIONAL_OR_KEYWORD) for parameter in parameters
+        parameter.kind in (parameter.POSITIONAL_ONLY, parameter.POSITIONAL_OR_KEYWORD)
+        for parameter in parameters
     )
 
 
@@ -55,7 +77,10 @@ CALLABLES = _callables()
 
 
 def _check_keyword_only(path: str) -> None:
-    count, allowed = _positional_count(CALLABLES[path]), ALLOWED.get(path, MAX_POSITIONAL)
+    count, allowed = (
+        _positional_count(CALLABLES[path]),
+        ALLOWED.get(path, MAX_POSITIONAL),
+    )
     assert count <= allowed, (
         f"takes {count} positional parameters; make the ones after the second keyword-only (`*`, or "
         "`kw_only=True` on a dataclass)"
@@ -83,7 +108,8 @@ def test_kinematics_and_dynamics_identifiers_are_keyword_only() -> None:
     offenders = [
         f"{path}({parameter.name})"
         for path, function in CALLABLES.items()
-        if path.startswith(("better_robot.kinematics.", "better_robot.dynamics.")) and path.count(".") == 2
+        if path.startswith(("better_robot.kinematics.", "better_robot.dynamics."))
+        and path.count(".") == 2
         for parameter in inspect.signature(function).parameters.values()
         if parameter.name in ID_PARAMETERS and parameter.kind != parameter.KEYWORD_ONLY
     ]

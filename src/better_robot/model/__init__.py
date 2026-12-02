@@ -2,7 +2,16 @@
 
 from __future__ import annotations
 
-from .geometry import AttachedShape, Box, Capsule, Cylinder, Geometry, Mesh, Shape, Sphere
+from .geometry import (
+    AttachedShape,
+    Box,
+    Capsule,
+    Cylinder,
+    Geometry,
+    Mesh,
+    Shape,
+    Sphere,
+)
 from .joints import (
     JointFixed,
     JointFreeFlyer,

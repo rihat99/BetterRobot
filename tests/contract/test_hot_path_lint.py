@@ -12,7 +12,9 @@ import pytest
 from tests.support.cases import failures
 
 REPO = Path(__file__).resolve().parents[2]
-LINT = runpy.run_path(str(REPO / "tools" / "hot_path_lint.py"))  # tools/ is scripts, not a package
+LINT = runpy.run_path(
+    str(REPO / "tools" / "hot_path_lint.py")
+)  # tools/ is scripts, not a package
 find_violations, hot_path_files = LINT["find_violations"], LINT["hot_path_files"]
 SOLVERS = LINT["ROOT"] / "optim" / "solvers" / "levenberg_marquardt.py"
 
@@ -22,7 +24,9 @@ def test_no_forbidden_hot_path_patterns() -> None:
         violations = find_violations(REPO / file, (REPO / file).read_text())
         assert not violations, "hot-path violations:\n  " + "\n  ".join(violations)
 
-    failed = failures(check, [path.relative_to(REPO).as_posix() for path in hot_path_files()])
+    failed = failures(
+        check, [path.relative_to(REPO).as_posix() for path in hot_path_files()]
+    )
     assert not failed, "\n".join(failed)
 
 
@@ -101,15 +105,22 @@ def test_new_forbidden_patterns_are_detected(name: str, src: str, needle: str) -
 def test_optimizer_update_modules_are_watched() -> None:
     """The solver step and the linearization and linear algebra it runs every iteration."""
     optim = REPO / "src" / "better_robot" / "optim"
-    assert {SOLVERS, optim / "linear.py", optim / "linearization.py"} <= set(hot_path_files())
+    assert {SOLVERS, optim / "linear.py", optim / "linearization.py"} <= set(
+        hot_path_files()
+    )
 
 
 def test_contract_09_names_the_watched_list() -> None:
     """C-TENS-4 and contract 09 name one scope: the hot paths are the lint's watched directories and files."""
     page = (REPO / "docs" / "contracts" / "09-performance.md").read_text()
     sentence = re.search(r"Hot paths are (.+?);", page, re.DOTALL)
-    assert sentence is not None, "contract 09 must define its hot paths in one 'Hot paths are ...;' sentence"
-    assert set(re.findall(r"`([^`]+)`", sentence[1])) == {*LINT["WATCHED_DIRS"], *LINT["WATCHED_FILES"]}
+    assert sentence is not None, (
+        "contract 09 must define its hot paths in one 'Hot paths are ...;' sentence"
+    )
+    assert set(re.findall(r"`([^`]+)`", sentence[1])) == {
+        *LINT["WATCHED_DIRS"],
+        *LINT["WATCHED_FILES"],
+    }
 
 
 def test_scalar_float_conversions_are_not_tensor_syncs() -> None:

@@ -99,7 +99,9 @@ class Model:
     # `structure_key`, the pytree context or the value memo. The link is strong: a copy keeps that model, with its
     # tensors and value memo, alive and pickles it along. A weak link would make every copy unpicklable and rebuild
     # the plans once the first model is dropped; `_plans` itself cannot be handed over, as it is `init=False`.
-    _plan_owner: Model | None = field(default=None, repr=False, compare=False, kw_only=True)
+    _plan_owner: Model | None = field(
+        default=None, repr=False, compare=False, kw_only=True
+    )
 
     @property
     def nq(self) -> int:
@@ -177,7 +179,9 @@ class Model:
         """Id of a body given by name or by a range-checked id."""
         return self._id("body", self.body_names, body)
 
-    def q_permutation(self, other_joint_order: Sequence[str]) -> tuple[torch.Tensor, torch.Tensor]:
+    def q_permutation(
+        self, other_joint_order: Sequence[str]
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         """Gather indices ``(perm_q (nq,), perm_v (nv,))`` from vectors laid out in ``other_joint_order``.
 
         The external vectors concatenate this model's public per-joint slices in the given order; names of
@@ -186,7 +190,9 @@ class Model:
         order = tuple(other_joint_order)
         duplicates = sorted({name for name in order if order.count(name) > 1})
         if duplicates:
-            raise ArgumentError(f"other_joint_order contains duplicate joint names: {duplicates}")
+            raise ArgumentError(
+                f"other_joint_order contains duplicate joint names: {duplicates}"
+            )
         joint_ids = [self.joint_id(name) for name in order]
         missing = [
             name
@@ -194,15 +200,27 @@ class Model:
             if (self.nqs[joint_id] or self.nvs[joint_id]) and joint_id not in joint_ids
         ]
         if missing:
-            raise ArgumentError(f"other_joint_order is missing joints with public q/v slices: {missing}")
+            raise ArgumentError(
+                f"other_joint_order is missing joints with public q/v slices: {missing}"
+            )
         q_start, v_start = {}, {}
         q_offset = v_offset = 0
         for joint_id in joint_ids:
             q_start[joint_id], v_start[joint_id] = q_offset, v_offset
             q_offset += self.nqs[joint_id]
             v_offset += self.nvs[joint_id]
-        perm_q = [q_start[j] + k for j in range(self.njoints) if self.nqs[j] for k in range(self.nqs[j])]
-        perm_v = [v_start[j] + k for j in range(self.njoints) if self.nvs[j] for k in range(self.nvs[j])]
+        perm_q = [
+            q_start[j] + k
+            for j in range(self.njoints)
+            if self.nqs[j]
+            for k in range(self.nqs[j])
+        ]
+        perm_v = [
+            v_start[j] + k
+            for j in range(self.njoints)
+            if self.nvs[j]
+            for k in range(self.nvs[j])
+        ]
         return (
             torch.tensor(perm_q, dtype=torch.long, device=self.device),
             torch.tensor(perm_v, dtype=torch.long, device=self.device),
@@ -236,9 +254,12 @@ class Model:
             unlimited = [
                 self.joint_names[j]
                 for j, start in enumerate(self.idx_qs)
-                if self.nqs[j] and not bool(torch.isfinite(sample[start : start + self.nqs[j]]).all())
+                if self.nqs[j]
+                and not bool(torch.isfinite(sample[start : start + self.nqs[j]]).all())
             ]
-            raise ModelError(f"joints without finite position limits: {unlimited}; set limits before sampling")
+            raise ModelError(
+                f"joints without finite position limits: {unlimited}; set limits before sampling"
+            )
         return sample
 
     def with_values(self, **fields: torch.Tensor) -> Model:
@@ -250,31 +271,59 @@ class Model:
         """
         unknown = sorted(set(fields) - set(_TENSOR_FIELDS))
         if unknown:
-            raise ArgumentError(f"with_values: unknown tensor fields {unknown}; valid: {list(_TENSOR_FIELDS)}")
+            raise ArgumentError(
+                f"with_values: unknown tensor fields {unknown}; valid: {list(_TENSOR_FIELDS)}"
+            )
         checked = {}
         for name, value in fields.items():
             current = getattr(self, name)
-            event = tuple(current.shape[-2:]) if name in _BATCHED_FIELDS else tuple(current.shape)
-            tensor = check_tensor(name, value, shape=event, dtype=self.dtype, device=self.device)
+            event = (
+                tuple(current.shape[-2:])
+                if name in _BATCHED_FIELDS
+                else tuple(current.shape)
+            )
+            tensor = check_tensor(
+                name, value, shape=event, dtype=self.dtype, device=self.device
+            )
             if name not in _BATCHED_FIELDS and tensor.ndim != len(event):
-                raise ShapeError(f"{name} must have shape {event}, got {tuple(tensor.shape)}")
-            checked[name] = se3.normalize_raw(tensor) if name.endswith("placements") else tensor
-        batches = {name: tuple(checked.get(name, getattr(self, name)).shape[:-2]) for name in _BATCHED_FIELDS}
+                raise ShapeError(
+                    f"{name} must have shape {event}, got {tuple(tensor.shape)}"
+                )
+            checked[name] = (
+                se3.normalize_raw(tensor) if name.endswith("placements") else tensor
+            )
+        batches = {
+            name: tuple(checked.get(name, getattr(self, name)).shape[:-2])
+            for name in _BATCHED_FIELDS
+        }
         try:
             broadcast_batch(*batches.values())
         except ShapeError as error:
             raise ShapeError(f"value batches do not broadcast: {batches}") from error
-        return dataclasses.replace(self, **checked, _plan_owner=self if self._plan_owner is None else self._plan_owner)
+        return dataclasses.replace(
+            self,
+            **checked,
+            _plan_owner=self if self._plan_owner is None else self._plan_owner,
+        )
 
-    def to(self, device: torch.device | str | None = None, dtype: torch.dtype | None = None) -> Model:
+    def to(
+        self, device: torch.device | str | None = None, dtype: torch.dtype | None = None
+    ) -> Model:
         """Copy with every tensor field on ``device`` in ``dtype``; it shares the plans of the first model of its line
         (a plan for a new dtype or device is built there on demand) and keeps that model, tensors included, alive
         while it lives: ``load(...).to("cuda")`` holds the CPU model too. A ``dtype`` other than float32 or float64
         raises ``DtypeMismatchError``."""
         if dtype is not None:
             check_dtype(dtype)
-        moved = {name: getattr(self, name).to(device=device, dtype=dtype) for name in _TENSOR_FIELDS}
-        return dataclasses.replace(self, **moved, _plan_owner=self if self._plan_owner is None else self._plan_owner)
+        moved = {
+            name: getattr(self, name).to(device=device, dtype=dtype)
+            for name in _TENSOR_FIELDS
+        }
+        return dataclasses.replace(
+            self,
+            **moved,
+            _plan_owner=self if self._plan_owner is None else self._plan_owner,
+        )
 
     def _plan(
         self,
@@ -301,7 +350,9 @@ class Model:
             if key not in owner._plans:
                 if torch.compiler.is_compiling():
                     return build(self, dtype, device)
-                with torch.inference_mode(False):  # an inference tensor in a plan would break later autograd calls
+                with torch.inference_mode(
+                    False
+                ):  # an inference tensor in a plan would break later autograd calls
                     owner._plans[key] = build(self, dtype, device)
             self._plans[key] = owner._plans[key]
         return self._plans[key]
@@ -322,10 +373,18 @@ class Model:
         if torch.compiler.is_compiling():
             key = (kind, torch.is_grad_enabled(), flags)
             return self._memo[key] if key in self._memo else derive(self)
-        key = (kind, "inference" if torch.is_inference_mode_enabled() else torch.is_grad_enabled(), flags)
+        key = (
+            kind,
+            "inference"
+            if torch.is_inference_mode_enabled()
+            else torch.is_grad_enabled(),
+            flags,
+        )
         if key not in self._memo:
             value = derive(self)
-            if any(part.requires_grad for part in _pytree.tree_leaves(value)):  # a differentiable call owns its graph
+            if any(
+                part.requires_grad for part in _pytree.tree_leaves(value)
+            ):  # a differentiable call owns its graph
                 return value
             self._memo[key] = value
         return self._memo[key]
@@ -333,7 +392,9 @@ class Model:
 
 #: The pytree context: the static fields (the plan link is not data of the robot).
 _STATIC_FIELDS = tuple(
-    f.name for f in dataclasses.fields(Model) if f.init and f.name not in (*_TENSOR_FIELDS, "_plan_owner")
+    f.name
+    for f in dataclasses.fields(Model)
+    if f.init and f.name not in (*_TENSOR_FIELDS, "_plan_owner")
 )
 
 
@@ -342,7 +403,10 @@ def _flatten(model: Model) -> tuple[list[torch.Tensor], tuple]:
 
 
 def _unflatten(leaves: Iterable[torch.Tensor], context: tuple) -> Model:
-    return Model(**dict(zip(_STATIC_FIELDS, context, strict=True)), **dict(zip(_TENSOR_FIELDS, leaves, strict=True)))
+    return Model(
+        **dict(zip(_STATIC_FIELDS, context, strict=True)),
+        **dict(zip(_TENSOR_FIELDS, leaves, strict=True)),
+    )
 
 
 _pytree.register_pytree_node(Model, _flatten, _unflatten)

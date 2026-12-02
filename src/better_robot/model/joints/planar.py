@@ -28,7 +28,9 @@ class JointPlanar(JointModel):
         # The half angle through atan2: the half-angle identities have an infinite derivative at θ = 0.
         half = torch.atan2(sin_t, cos_t) * 0.5
         zero = torch.zeros_like(x)
-        return torch.stack((x, y, zero, zero, zero, torch.sin(half), torch.cos(half)), dim=-1)
+        return torch.stack(
+            (x, y, zero, zero, zero, torch.sin(half), torch.cos(half)), dim=-1
+        )
 
     @override
     def motion_subspace(self, q: torch.Tensor) -> torch.Tensor:
@@ -40,12 +42,20 @@ class JointPlanar(JointModel):
     def neutral(self) -> torch.Tensor:
         return torch.tensor([0.0, 0.0, 1.0, 0.0])
 
-    def random(self, generator: torch.Generator, *, lower: torch.Tensor, upper: torch.Tensor) -> torch.Tensor:
+    def random(
+        self, generator: torch.Generator, *, lower: torch.Tensor, upper: torch.Tensor
+    ) -> torch.Tensor:
         """A configuration ``(4,)``: ``x``, ``y`` uniform inside ``lower, upper: (4,)``, ``θ`` uniform on the circle.
 
         The result has the limits' dtype and device.
         """
         x = _uniform(generator, lower[:1], upper[:1])
-        y = _uniform(generator, lower[1:2], upper[1:2])  # a draw of its own, so the random stream is x's then y's
-        angle = (torch.rand(1, generator=generator, dtype=lower.dtype, device=lower.device) * 2.0 - 1.0) * torch.pi
+        y = _uniform(
+            generator, lower[1:2], upper[1:2]
+        )  # a draw of its own, so the random stream is x's then y's
+        angle = (
+            torch.rand(1, generator=generator, dtype=lower.dtype, device=lower.device)
+            * 2.0
+            - 1.0
+        ) * torch.pi
         return torch.cat((x, y, torch.cos(angle), torch.sin(angle)))

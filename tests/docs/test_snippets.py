@@ -17,11 +17,14 @@ from tests.support.cases import failures
 REPO = Path(__file__).parents[2]
 DOCS = REPO / "docs"
 OUTPUT_FENCE = re.compile(
-    r"^(?P<indent>[ \t]*)```[ \t]*output[^\n]*\n(?P<body>.*?)^[ \t]*```[ \t]*$", re.MULTILINE | re.DOTALL
+    r"^(?P<indent>[ \t]*)```[ \t]*output[^\n]*\n(?P<body>.*?)^[ \t]*```[ \t]*$",
+    re.MULTILINE | re.DOTALL,
 )
 IMAGE = re.compile(r"!\[[^\]]*\]\((?P<path>[^)\s]+)")
 VIDEO_SRC = re.compile(r"""(?:src|poster)=["'](?P<path>[^"']+)["']""")
-FIGURE = re.compile(r"(?<![\w/])(?P<path>(?:\.\./)*(?:figures|images)/[\w./-]+\.(?:svg|png|jpg|gif|webm|mp4|webp))")
+FIGURE = re.compile(
+    r"(?<![\w/])(?P<path>(?:\.\./)*(?:figures|images)/[\w./-]+\.(?:svg|png|jpg|gif|webm|mp4|webp))"
+)
 FOLDER_REASONS = {
     "docs/contracts/": (
         "a contract's or a record's example illustrates a rule or a decided call site: its 'bad' half is wrong on "
@@ -36,7 +39,9 @@ def _pages() -> list[Path]:
 
 def _check_page(page: Path) -> None:
     compared = check_page(page, root=REPO, folder_reasons=FOLDER_REASONS)
-    assert compared == len(OUTPUT_FENCE.findall(page.read_text())), f"{page.name}: an output fence went unchecked"
+    assert compared == len(OUTPUT_FENCE.findall(page.read_text())), (
+        f"{page.name}: an output fence went unchecked"
+    )
 
 
 def _opted_out(page: Path) -> bool:
@@ -55,14 +60,20 @@ def test_page_fences_run_and_print_their_output_fences(page: Path) -> None:
 
 def test_pages_of_an_opted_out_folder_pass_the_same_check() -> None:
     """The fences of a ``FOLDER_REASONS`` folder opt out together, so its pages run nothing: one test checks them all."""
-    failed = failures(lambda page: _check_page(REPO / page), [p.relative_to(REPO) for p in _pages() if _opted_out(p)])
+    failed = failures(
+        lambda page: _check_page(REPO / page),
+        [p.relative_to(REPO) for p in _pages() if _opted_out(p)],
+    )
     assert not failed, "\n".join(failed)
 
 
 def _output_fences(page: Path) -> list[tuple[int, str, str]]:
     """``(line, indent, body)`` of every ```output fence on the page."""
     text = page.read_text()
-    return [(text.count("\n", 0, m.start()), m["indent"], m["body"]) for m in OUTPUT_FENCE.finditer(text)]
+    return [
+        (text.count("\n", 0, m.start()), m["indent"], m["body"])
+        for m in OUTPUT_FENCE.finditer(text)
+    ]
 
 
 def _check_output_fences_dock(page: Path) -> None:
@@ -71,7 +82,9 @@ def _check_output_fences_dock(page: Path) -> None:
         assert line > 0 and lines[line - 1] == indent + "```", (
             f"{page.relative_to(REPO)}:{line + 1} output fence is not docked"
         )
-        start = next(i for i in range(line - 2, -1, -1) if lines[i].startswith(indent + "```"))
+        start = next(
+            i for i in range(line - 2, -1, -1) if lines[i].startswith(indent + "```")
+        )
         assert lines[start].startswith(indent + "```python"), (
             f"{page.relative_to(REPO)}:{line + 1} output follows a non-python fence"
         )
@@ -79,7 +92,10 @@ def _check_output_fences_dock(page: Path) -> None:
 
 def test_output_fences_follow_python() -> None:
     """Every ```output pane docks directly under a ```python fence that closed on the previous line."""
-    failed = failures(lambda page: _check_output_fences_dock(REPO / page), [p.relative_to(REPO) for p in _pages()])
+    failed = failures(
+        lambda page: _check_output_fences_dock(REPO / page),
+        [p.relative_to(REPO) for p in _pages()],
+    )
     assert not failed, "\n".join(failed)
 
 
@@ -90,18 +106,27 @@ def test_index_has_runnable_snippet() -> None:
 
 def _check_references(page: Path) -> None:
     text = page.read_text()
-    paths = {m["path"] for m in IMAGE.finditer(text)} | {m["path"] for m in FIGURE.finditer(text)}
+    paths = {m["path"] for m in IMAGE.finditer(text)} | {
+        m["path"] for m in FIGURE.finditer(text)
+    }
     # mkdocs rewrites Markdown links but leaves raw HTML alone, and with directory URLs a page lives one level
     # deeper in the built site than its source: a page becomes the index page of a folder named after it.
     built_dir = page.parent if page.name == "index.md" else page.parent / page.stem
     video_paths = {
-        m["path"] for video in re.findall(r"<video.*?</video>", text, re.DOTALL) for m in VIDEO_SRC.finditer(video)
+        m["path"]
+        for video in re.findall(r"<video.*?</video>", text, re.DOTALL)
+        for m in VIDEO_SRC.finditer(video)
     }
     missing = [
         path
         for path in sorted(paths)
-        if "://" not in path and not (page.parent / path.split("#")[0]).resolve().exists()
-    ] + [path for path in sorted(video_paths) if not (built_dir / path).resolve().exists()]
+        if "://" not in path
+        and not (page.parent / path.split("#")[0]).resolve().exists()
+    ] + [
+        path
+        for path in sorted(video_paths)
+        if not (built_dir / path).resolve().exists()
+    ]
     assert not missing, f"{page.relative_to(REPO)} references missing files: {missing}"
 
 

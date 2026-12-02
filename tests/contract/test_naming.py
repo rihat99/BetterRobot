@@ -20,13 +20,26 @@ from better_robot.model import Model
 ENTITY_AXES = re.compile(r"\b(njoints|nframes|nbodies|J|V)\b")
 COORDINATE_FIELDS = {
     name: "the width and start of each joint's slice of q or v, not ids of joints, bodies or frames"
-    for name in ("nqs", "nvs", "idx_qs", "idx_vs", "nqs_full", "nvs_full", "idx_qs_full", "idx_vs_full")
+    for name in (
+        "nqs",
+        "nvs",
+        "idx_qs",
+        "idx_vs",
+        "nqs_full",
+        "nvs_full",
+        "idx_qs_full",
+        "idx_vs_full",
+    )
 }
 
 
 def _public_fields(cls: type) -> dict[str, str]:
     """Name to annotation of each public dataclass field."""
-    return {field.name: str(field.type) for field in dataclasses.fields(cls) if not field.name.startswith("_")}
+    return {
+        field.name: str(field.type)
+        for field in dataclasses.fields(cls)
+        if not field.name.startswith("_")
+    }
 
 
 def _documented_shapes(cls: type) -> dict[str, str]:
@@ -50,23 +63,46 @@ def _is_plural(name: str) -> bool:
 
 
 @pytest.mark.parametrize("cls", [Model, KinematicState], ids=lambda cls: cls.__name__)
-def test_a_field_is_plural_exactly_when_it_has_an_axis_over_named_things(cls: type) -> None:
+def test_a_field_is_plural_exactly_when_it_has_an_axis_over_named_things(
+    cls: type,
+) -> None:
     shapes = _documented_shapes(cls)
     wrong = []
     for name, annotation in _public_fields(cls).items():
         if annotation.startswith("tuple["):
             if not _is_plural(name):
-                wrong.append(f"{name}: one entry per joint, body or frame, but singular")
+                wrong.append(
+                    f"{name}: one entry per joint, body or frame, but singular"
+                )
         elif "Tensor" in annotation:
             assert name in shapes, f"{cls.__name__}.{name}: no documented shape"
             if bool(ENTITY_AXES.search(shapes[name])) != _is_plural(name):
                 wrong.append(f"{name}: shape {shapes[name].strip()!r}")
-    assert not wrong, f"{cls.__name__} names whose number does not match the shape:\n  " + "\n  ".join(wrong)
+    assert not wrong, (
+        f"{cls.__name__} names whose number does not match the shape:\n  "
+        + "\n  ".join(wrong)
+    )
 
 
 @pytest.mark.parametrize("cls", [Model, KinematicState], ids=lambda cls: cls.__name__)
-def test_integer_index_fields_end_in_ids_and_ids_fields_hold_integers(cls: type) -> None:
+def test_integer_index_fields_end_in_ids_and_ids_fields_hold_integers(
+    cls: type,
+) -> None:
     fields = _public_fields(cls)
-    integers = {name for name, annotation in fields.items() if annotation == "tuple[int, ...]"}
-    assert sorted(integers - COORDINATE_FIELDS.keys() - {name for name in integers if name.endswith("_ids")}) == []
-    assert sorted(name for name in fields if name.endswith("_ids") and name not in integers) == []
+    integers = {
+        name for name, annotation in fields.items() if annotation == "tuple[int, ...]"
+    }
+    assert (
+        sorted(
+            integers
+            - COORDINATE_FIELDS.keys()
+            - {name for name in integers if name.endswith("_ids")}
+        )
+        == []
+    )
+    assert (
+        sorted(
+            name for name in fields if name.endswith("_ids") and name not in integers
+        )
+        == []
+    )

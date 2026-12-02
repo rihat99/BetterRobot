@@ -16,9 +16,22 @@
 
 from __future__ import annotations
 
-from .distance import capsule_capsule, sphere_box, sphere_capsule, sphere_halfspace, sphere_sdf, sphere_sphere
+from .distance import (
+    capsule_capsule,
+    sphere_box,
+    sphere_capsule,
+    sphere_halfspace,
+    sphere_sdf,
+    sphere_sphere,
+)
 from .robot_capsules import RobotCapsules, self_capsule_distances
-from .robot_spheres import SPHERE_SETS, RobotSpheres, load_spheres, self_collision_pairs, self_distances
+from .robot_spheres import (
+    SPHERE_SETS,
+    RobotSpheres,
+    load_spheres,
+    self_collision_pairs,
+    self_distances,
+)
 
 __all__ = [
     "SPHERE_SETS",

@@ -7,7 +7,11 @@ import dataclasses
 import torch
 
 from better_robot.io import ModelBuilder, build_model
-from better_robot.kinematics import forward_kinematics, joint_jacobian, joint_jacobian_time_variation
+from better_robot.kinematics import (
+    forward_kinematics,
+    joint_jacobian,
+    joint_jacobian_time_variation,
+)
 from better_robot.model import JointRevolute
 
 # The mimic rule target = -0.5 source + 0.2, written by hand: the twin's configuration is [q, -0.5 q + 0.2] and its
@@ -44,7 +48,10 @@ def _model_pair():
     constrained_ir = builder.finalize()
     full_ir = dataclasses.replace(
         constrained_ir,
-        joints=[dataclasses.replace(joint, mimic_source=None) for joint in constrained_ir.joints],
+        joints=[
+            dataclasses.replace(joint, mimic_source=None)
+            for joint in constrained_ir.joints
+        ],
     )
     return (
         build_model(constrained_ir, dtype=torch.float64),
@@ -72,13 +79,21 @@ def test_batched_fk_and_jacobians_equal_full_twin_with_chain_rule() -> None:
         atol=1e-12,
     )
     expected = (
-        torch.stack([joint_jacobian(full, full_state, joint=j, reference="world") for j in range(full.njoints)], dim=-3)
+        torch.stack(
+            [
+                joint_jacobian(full, full_state, joint=j, reference="world")
+                for j in range(full.njoints)
+            ],
+            dim=-3,
+        )
         @ EXPANSION
     )
     torch.testing.assert_close(
         torch.stack(
             [
-                joint_jacobian(constrained, constrained_state, joint=j, reference="world")
+                joint_jacobian(
+                    constrained, constrained_state, joint=j, reference="world"
+                )
                 for j in range(constrained.njoints)
             ],
             dim=-3,
@@ -101,7 +116,9 @@ def test_batched_jacobian_time_variation_equals_full_twin_with_chain_rule() -> N
     expected = (
         torch.stack(
             [
-                joint_jacobian_time_variation(full, full_state, v=v_full, joint=j, reference="world")
+                joint_jacobian_time_variation(
+                    full, full_state, v=v_full, joint=j, reference="world"
+                )
                 for j in range(full.njoints)
             ],
             dim=-3,
@@ -111,7 +128,9 @@ def test_batched_jacobian_time_variation_equals_full_twin_with_chain_rule() -> N
     torch.testing.assert_close(
         torch.stack(
             [
-                joint_jacobian_time_variation(constrained, constrained_state, v=v, joint=j, reference="world")
+                joint_jacobian_time_variation(
+                    constrained, constrained_state, v=v, joint=j, reference="world"
+                )
                 for j in range(constrained.njoints)
             ],
             dim=-3,

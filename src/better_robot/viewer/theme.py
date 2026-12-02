@@ -11,7 +11,14 @@ import numpy as np
 from ..exceptions import ArgumentError, ShapeError
 
 RGB = tuple[float, float, float]
-_UP_AXES = ("+x", "-x", "+y", "-y", "+z", "-z")  # what viser's set_up_direction takes as a word
+_UP_AXES = (
+    "+x",
+    "-x",
+    "+y",
+    "-y",
+    "+z",
+    "-z",
+)  # what viser's set_up_direction takes as a word
 _SIDEBAR_WIDTHS = ("small", "medium", "large")  # viser's control_width
 #: How far ``shade`` mixes a hue towards black (negative) or white (positive) per role.
 _SHADE_MIX = {"joint": -0.10, "face": -0.32, "body": 0.0, "bone": 0.45, "stick": 0.10}
@@ -27,7 +34,9 @@ def _srgb(red: int, green: int, blue: int) -> RGB:
 def unit_numbers(colors: object) -> bool:
     """Whether ``colors`` holds only numbers in ``[0, 1]``, what every colour of the viewer is: no string, no NaN."""
     values = np.asarray(colors)
-    return values.dtype.kind in "biuf" and bool(((values >= 0.0) & (values <= 1.0)).all())
+    return values.dtype.kind in "biuf" and bool(
+        ((values >= 0.0) & (values <= 1.0)).all()
+    )
 
 
 def rgb_uint8(color: np.ndarray | RGB, shape: tuple[int, ...] = ()) -> np.ndarray:
@@ -37,7 +46,11 @@ def rgb_uint8(color: np.ndarray | RGB, shape: tuple[int, ...] = ()) -> np.ndarra
     if out.shape == (3,) and shape:
         out = np.broadcast_to(out, (*shape, 3))
     if out.shape[-1:] != (3,) or (shape and out.shape != (*shape, 3)):
-        expected = f"one RGB or {(*shape, 3)}, one per element" if shape else "RGB triples (..., 3)"
+        expected = (
+            f"one RGB or {(*shape, 3)}, one per element"
+            if shape
+            else "RGB triples (..., 3)"
+        )
         raise ShapeError(f"colors must be {expected}, got shape {np.shape(color)}")
     return (np.clip(out, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
 
@@ -66,7 +79,9 @@ def step_colors(
     if given.ndim <= 2:
         return convert(given, shape[1:])
     if given.shape != (*shape, 3):
-        raise ShapeError(f"per-step colors must be (T, N, 3) = {(*shape, 3)}, got {given.shape}")
+        raise ShapeError(
+            f"per-step colors must be (T, N, 3) = {(*shape, 3)}, got {given.shape}"
+        )
     return convert(given, shape)
 
 
@@ -93,13 +108,18 @@ class Theme:
     """
 
     dark: bool = False
-    backdrop: tuple[RGB, RGB] = (_srgb(246, 246, 248), _srgb(226, 227, 232))  # a white robot needs a grey ground
+    backdrop: tuple[RGB, RGB] = (
+        _srgb(246, 246, 248),
+        _srgb(226, 227, 232),
+    )  # a white robot needs a grey ground
     grid: tuple[RGB, RGB] = (_srgb(218, 219, 224), _srgb(204, 206, 212))
     shadow: float = 0.22
     up: str = "+z"
     hues: tuple[RGB, ...] = (
         _srgb(116, 190, 140),  # green
-        _srgb(245, 166, 92),  # orange; a darker or redder one turns brown in its own shade
+        _srgb(
+            245, 166, 92
+        ),  # orange; a darker or redder one turns brown in its own shade
         _srgb(104, 152, 222),  # blue
         _srgb(162, 138, 212),  # purple
         _srgb(96, 184, 192),  # teal
@@ -107,10 +127,15 @@ class Theme:
         _srgb(146, 150, 158),  # graphite
     )
     accent: RGB = _srgb(72, 124, 200)
-    collision: RGB = _srgb(140, 150, 165)  # a quiet grey glass: the skeleton under the overlay stays the subject
+    collision: RGB = _srgb(
+        140, 150, 165
+    )  # a quiet grey glass: the skeleton under the overlay stays the subject
     collision_opacity: float = 0.18
     text: RGB = _srgb(40, 42, 48)
-    ramp: tuple[RGB, RGB] = (_srgb(190, 198, 210), _srgb(242, 126, 44))  # a quiet steel up to a warm orange
+    ramp: tuple[RGB, RGB] = (
+        _srgb(190, 198, 210),
+        _srgb(242, 126, 44),
+    )  # a quiet steel up to a warm orange
     sidebar_width: Literal["small", "medium", "large"] = "medium"
 
     @override
@@ -124,13 +149,19 @@ class Theme:
         if self.up not in _UP_AXES:
             raise ArgumentError(f"up must be one of {list(_UP_AXES)}, got {self.up!r}")
         if self.sidebar_width not in _SIDEBAR_WIDTHS:
-            raise ArgumentError(f"sidebar_width must be one of {list(_SIDEBAR_WIDTHS)}, got {self.sidebar_width!r}")
+            raise ArgumentError(
+                f"sidebar_width must be one of {list(_SIDEBAR_WIDTHS)}, got {self.sidebar_width!r}"
+            )
         if not self.hues:
             raise ArgumentError("hues must hold at least one colour")
         if np.shape(self.ramp) != (2, 3):
-            raise ShapeError(f"ramp must be two RGB colours (low, high), got {self.ramp!r:.80}")
+            raise ShapeError(
+                f"ramp must be two RGB colours (low, high), got {self.ramp!r:.80}"
+            )
         if not unit_numbers(self.ramp):
-            raise ArgumentError(f"ramp must be two colours of numbers in [0, 1], got {self.ramp!r:.80}")
+            raise ArgumentError(
+                f"ramp must be two colours of numbers in [0, 1], got {self.ramp!r:.80}"
+            )
 
     @property
     def up_vector(self) -> tuple[float, float, float]:
@@ -144,20 +175,31 @@ class Theme:
         """The colour of the ``index``-th robot: ``hues[index % len(hues)]``."""
         return self.hues[index % len(self.hues)]
 
-    def shade(self, hue: RGB, role: Literal["joint", "face", "body", "bone", "stick"], *, side: int = 0) -> RGB:
+    def shade(
+        self,
+        hue: RGB,
+        role: Literal["joint", "face", "body", "bone", "stick"],
+        *,
+        side: int = 0,
+    ) -> RGB:
         """``hue`` as a part of ``role`` draws it: ``joint`` 10 % towards black, ``face`` 32 % towards black (drum
         faces), ``body`` the hue itself (meshes), ``bone`` 45 % towards white (the rods of the medium skeleton),
         ``stick`` 10 % towards white (the sticks of the minimal skeleton). A part on the
         left (``side=1``) takes the hue 35 % towards white first, one on the right (``side=-1``) 25 % towards black
         (``SkeletonRecipe(sides=True)``). A ``hue`` that is not three numbers raises ``ShapeError``."""
         if role not in _SHADE_MIX or side not in _SIDE_MIX:
-            raise ArgumentError(f"role must be one of {list(_SHADE_MIX)} and side -1, 0 or 1, got {role!r}, {side!r}")
+            raise ArgumentError(
+                f"role must be one of {list(_SHADE_MIX)} and side -1, 0 or 1, got {role!r}, {side!r}"
+            )
         if np.shape(hue) != (3,):
             raise ShapeError(f"hue must be an RGB triple, got {hue!r}")
         red, green, blue = hue
         for mix in (_SIDE_MIX[side], _SHADE_MIX[role]):
             target = 1.0 if mix > 0.0 else 0.0
-            red, green, blue = (channel + abs(mix) * (target - channel) for channel in (red, green, blue))
+            red, green, blue = (
+                channel + abs(mix) * (target - channel)
+                for channel in (red, green, blue)
+            )
         return red, green, blue
 
     def apply(self, server: Any) -> None:
@@ -174,8 +216,14 @@ class Theme:
         scene = server.scene
         scene.set_up_direction(self.up)
         ramp = np.linspace(0.0, 1.0, 256, dtype=np.float32)[:, None, None]
-        top, bottom = np.asarray(self.backdrop[0], np.float32), np.asarray(self.backdrop[1], np.float32)
-        scene.set_background_image(np.repeat(rgb_uint8((1.0 - ramp) * top + ramp * bottom), 2, axis=1), format="png")
+        top, bottom = (
+            np.asarray(self.backdrop[0], np.float32),
+            np.asarray(self.backdrop[1], np.float32),
+        )
+        scene.set_background_image(
+            np.repeat(rgb_uint8((1.0 - ramp) * top + ramp * bottom), 2, axis=1),
+            format="png",
+        )
 
 
 LIGHT = Theme()
@@ -184,7 +232,9 @@ DARK = Theme(
     backdrop=(_srgb(44, 45, 50), _srgb(22, 22, 25)),
     grid=(_srgb(58, 59, 64), _srgb(86, 88, 95)),
     shadow=0.45,
-    collision=_srgb(236, 239, 245),  # a pale glass: a darker or denser grey turns to smoke that dims what it holds
+    collision=_srgb(
+        236, 239, 245
+    ),  # a pale glass: a darker or denser grey turns to smoke that dims what it holds
     collision_opacity=0.16,
     text=_srgb(228, 229, 233),
 )

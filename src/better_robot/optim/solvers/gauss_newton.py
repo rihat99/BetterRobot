@@ -9,7 +9,16 @@ import torch
 from ...exceptions import ArgumentError
 from ..linearization import linearize
 from ..problem import Problem
-from .base import Solver, State, cost_only, no_step, select, selected_fields, selected_terms, tolerances
+from .base import (
+    Solver,
+    State,
+    cost_only,
+    no_step,
+    select,
+    selected_fields,
+    selected_terms,
+    tolerances,
+)
 
 
 @final
@@ -17,11 +26,19 @@ class GaussNewton(Solver):
     """Gauss-Newton: full step of the linearized problem, with optional fixed damping."""
 
     def __init__(
-        self, *, damping: float = 0.0, gradient_tolerance: float | None = None, step_tolerance: float | None = None
+        self,
+        *,
+        damping: float = 0.0,
+        gradient_tolerance: float | None = None,
+        step_tolerance: float | None = None,
     ) -> None:
         if damping < 0:
             raise ArgumentError(f"damping must be at least 0, got {damping}")
-        self.damping, self.gradient_tolerance, self.step_tolerance = damping, gradient_tolerance, step_tolerance
+        self.damping, self.gradient_tolerance, self.step_tolerance = (
+            damping,
+            gradient_tolerance,
+            step_tolerance,
+        )
 
     @override
     def init(self, problem: Problem, x: dict[str, torch.Tensor]) -> State:
@@ -32,7 +49,11 @@ class GaussNewton(Solver):
             loss=loss,
             done=torch.zeros_like(loss, dtype=torch.bool),
             solver=type(self),
-            extra={**no_step(normal.g, problem.step_bounds(x), loss), "terms": terms, "normal": normal},
+            extra={
+                **no_step(normal.g, problem.step_bounds(x), loss),
+                "terms": terms,
+                "normal": normal,
+            },
         )
 
     @override
@@ -50,7 +71,9 @@ class GaussNewton(Solver):
             state.loss.dtype, self.gradient_tolerance, None, self.step_tolerance
         )
         grad_norm, step_norm = normal.g.abs().amax(-1), delta.abs().amax(-1)
-        done = state.done | (grad_norm < gradient_tolerance) | (step_norm < step_tolerance)
+        done = (
+            state.done | (grad_norm < gradient_tolerance) | (step_norm < step_tolerance)
+        )
         return State(
             x=select(move, candidate, state.x),
             loss=torch.where(move, loss_new, state.loss),

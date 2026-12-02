@@ -15,10 +15,17 @@ from ..exceptions import ShapeError
 from ..lie.checks import check_index_tensor, check_tensors
 
 
-def _check_face_table(faces: torch.Tensor, *, device: torch.device | None = None) -> None:
+def _check_face_table(
+    faces: torch.Tensor, *, device: torch.device | None = None
+) -> None:
     """Raise unless ``faces`` is a non-empty integer ``(F, 3)`` triangle table, on ``device`` (the vertices') if given."""
     check_index_tensor(
-        "faces", faces, shape=("F", 3), dtypes=(torch.int32, torch.int64), device=device, owner="vertices"
+        "faces",
+        faces,
+        shape=("F", 3),
+        dtypes=(torch.int32, torch.int64),
+        device=device,
+        owner="vertices",
     )
     if faces.shape[0] == 0:
         raise ShapeError("faces must have non-empty shape (F, 3), got (0, 3)")
@@ -50,7 +57,9 @@ def _build_face_adjacency(face_list: list[list[int]]) -> list[list[tuple[int, in
     return adjacency
 
 
-def _orient_components(adjacency: list[list[tuple[int, int]]], face_count: int) -> tuple[list[int], list[int]]:
+def _orient_components(
+    adjacency: list[list[tuple[int, int]]], face_count: int
+) -> tuple[list[int], list[int]]:
     """Assign each face a winding sign and a connected-component label.
 
     ``sign[f]`` is +1 to keep face ``f`` and -1 to reverse it. Consistency
@@ -87,7 +96,9 @@ def _apply_reversal(faces: torch.Tensor, reverse_mask: torch.Tensor) -> torch.Te
     return oriented
 
 
-def orient_faces_by_component(vertices: torch.Tensor, faces: torch.Tensor) -> torch.Tensor:
+def orient_faces_by_component(
+    vertices: torch.Tensor, faces: torch.Tensor
+) -> torch.Tensor:
     """The face table ``faces: (F, 3)`` rewound so every connected component is consistent and faces outward, on the
     device and in the dtype of ``faces``; a best effort that tolerates imperfect topology.
 
@@ -105,9 +116,15 @@ def orient_faces_by_component(vertices: torch.Tensor, faces: torch.Tensor) -> to
     _check_face_table(faces)
     check_tensors(vertices=(vertices, (3,)))
     if vertices.ndim != 2:
-        raise ShapeError(f"vertices must have shape (V, 3), got {tuple(vertices.shape)}")
+        raise ShapeError(
+            f"vertices must have shape (V, 3), got {tuple(vertices.shape)}"
+        )
 
-    face_list: list[list[int]] = faces.to(torch.long).cpu().tolist()  # bench-ok: face topology, read once per mesh
+    face_list: list[list[int]] = (
+        faces.to(torch.long)  # bench-ok: face topology, read once per mesh
+        .cpu()
+        .tolist()
+    )
     face_count = len(face_list)
     adjacency = _build_face_adjacency(face_list)
     sign, component = _orient_components(adjacency, face_count)
@@ -123,9 +140,15 @@ def orient_faces_by_component(vertices: torch.Tensor, faces: torch.Tensor) -> to
     face_signed_volume = topo_sign * (a * torch.cross(b, c, dim=-1)).sum(dim=-1) / 6.0
 
     component_count = int(component_id.amax()) + 1
-    component_volume = torch.zeros(component_count, device=vertices.device, dtype=vertices.dtype)
+    component_volume = torch.zeros(
+        component_count, device=vertices.device, dtype=vertices.dtype
+    )
     component_volume.scatter_add_(0, component_id, face_signed_volume)
-    component_reversed = (component_volume < 0.0)[component_id]  # flip inward components
+    component_reversed = (component_volume < 0.0)[
+        component_id
+    ]  # flip inward components
 
-    reverse_mask = (topo_sign < 0) ^ component_reversed  # reversed relative to the input rows
+    reverse_mask = (
+        topo_sign < 0
+    ) ^ component_reversed  # reversed relative to the input rows
     return _apply_reversal(faces, reverse_mask)

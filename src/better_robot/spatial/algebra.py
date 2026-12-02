@@ -39,7 +39,8 @@ def cross_motion_raw(twist: torch.Tensor, other: torch.Tensor) -> torch.Tensor:
     other_linear, other_angular = other[..., :3], other[..., 3:]
     return torch.cat(
         (
-            torch.linalg.cross(angular, other_linear) + torch.linalg.cross(linear, other_angular),
+            torch.linalg.cross(angular, other_linear)
+            + torch.linalg.cross(linear, other_angular),
             torch.linalg.cross(angular, other_angular),
         ),
         dim=-1,
@@ -82,7 +83,9 @@ def transform_motion(pose: torch.Tensor, twist: torch.Tensor) -> torch.Tensor:
     pose, twist = pose.expand(*batch, 7), twist.expand(*batch, 6)
     rotation = pose[..., 3:7]
     angular = so3.act_raw(rotation, twist[..., 3:])
-    linear = so3.act_raw(rotation, twist[..., :3]) + torch.linalg.cross(pose[..., :3], angular)
+    linear = so3.act_raw(rotation, twist[..., :3]) + torch.linalg.cross(
+        pose[..., :3], angular
+    )
     return torch.cat((linear, angular), dim=-1)
 
 
@@ -98,7 +101,9 @@ def transform_force(pose: torch.Tensor, wrench: torch.Tensor) -> torch.Tensor:
     pose, wrench = pose.expand(*batch, 7), wrench.expand(*batch, 6)
     rotation = pose[..., 3:7]
     linear = so3.act_raw(rotation, wrench[..., :3])
-    angular = so3.act_raw(rotation, wrench[..., 3:]) + torch.linalg.cross(pose[..., :3], linear)
+    angular = so3.act_raw(rotation, wrench[..., 3:]) + torch.linalg.cross(
+        pose[..., :3], linear
+    )
     return torch.cat((linear, angular), dim=-1)
 
 
@@ -117,5 +122,7 @@ def transform_inertia(pose: torch.Tensor, inertia: torch.Tensor) -> torch.Tensor
     rotation = so3.to_matrix_raw(pose[..., 3:7])
     com = (rotation @ inertia[..., 1:4, None]).squeeze(-1) + pose[..., :3]
     return inertia_from_mass_com_raw(
-        inertia[..., 0], com, rotational_inertia=rotation @ rotational_inertia_raw(inertia) @ rotation.mT
+        inertia[..., 0],
+        com,
+        rotational_inertia=rotation @ rotational_inertia_raw(inertia) @ rotation.mT,
     )

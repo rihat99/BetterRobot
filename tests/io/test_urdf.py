@@ -39,7 +39,9 @@ def test_panda_nq(panda_model):
 
 
 def test_panda_identity_mimic_is_accepted_with_metadata(panda_model, panda_ir):
-    mimic_joints = [joint for joint in panda_ir.joints if joint.mimic_source is not None]
+    mimic_joints = [
+        joint for joint in panda_ir.joints if joint.mimic_source is not None
+    ]
     assert mimic_joints
 
     for joint in mimic_joints:

@@ -12,7 +12,15 @@ from ..linear import DenseSink, Normal
 from ..linearization import Rows, linearize
 from ..problem import Problem
 from ..qp import QPSolution, solve_qp
-from .base import Solver, State, nielsen, select, selected_fields, selected_terms, tolerances
+from .base import (
+    Solver,
+    State,
+    nielsen,
+    select,
+    selected_fields,
+    selected_terms,
+    tolerances,
+)
 
 
 @final
@@ -66,13 +74,18 @@ class SequentialQP(Solver):
         if tolerance <= 0:
             raise ArgumentError(f"tolerance must be above 0, got {tolerance}")
         self.damping, self.gain, self.tolerance = damping, gain, tolerance
-        self.gradient_tolerance, self.step_tolerance = gradient_tolerance, step_tolerance
+        self.gradient_tolerance, self.step_tolerance = (
+            gradient_tolerance,
+            step_tolerance,
+        )
 
     @override
     def init(self, problem: Problem, x: dict[str, torch.Tensor]) -> State:
         normal, loss, terms, rows = linearize(problem, x)
         if not isinstance(normal, Normal):
-            raise ArgumentError("SequentialQP takes dense normal equations; build the problem with dense=True")
+            raise ArgumentError(
+                "SequentialQP takes dense normal equations; build the problem with dense=True"
+            )
         if rows is None and not problem.bounds:
             raise ArgumentError(
                 "SequentialQP holds constraint terms and bounds, and the problem has neither; use LevenbergMarquardt"
@@ -80,12 +93,16 @@ class SequentialQP(Solver):
         damping = torch.full_like(loss, self.damping)
         matrix, lower, upper = _program(problem, x, rows, self.gain, 1.0)
         # The first program is solved here, cold: a first state then has every key of a stepped one.
-        solution = solve_qp(_damped(normal, damping), normal.g, rows=matrix, lower=lower, upper=upper)
+        solution = solve_qp(
+            _damped(normal, damping), normal.g, rows=matrix, lower=lower, upper=upper
+        )
         extra: dict[str, Any] = {
             "damping": damping,
             "growth": torch.full_like(loss, 2.0),
             "radius": torch.full_like(loss, torch.inf),
-            "grad_norm": (normal.g + (solution.dual.unsqueeze(-2) @ matrix).squeeze(-2)).abs().amax(-1),
+            "grad_norm": (normal.g + (solution.dual.unsqueeze(-2) @ matrix).squeeze(-2))
+            .abs()
+            .amax(-1),
             "step_norm": torch.zeros_like(loss),
             "accepted": torch.zeros_like(loss, dtype=torch.bool),
             "violation": torch.zeros_like(loss) if rows is None else rows.violation,
@@ -96,22 +113,35 @@ class SequentialQP(Solver):
             "iterate": (dict(x), loss),
         }
         return State(
-            x=dict(x), loss=loss, done=torch.zeros_like(loss, dtype=torch.bool), solver=type(self), extra=extra
+            x=dict(x),
+            loss=loss,
+            done=torch.zeros_like(loss, dtype=torch.bool),
+            solver=type(self),
+            extra=extra,
         )
 
     @override
     def step(self, problem: Problem, state: State) -> State:
-        damping, radius, normal, rows = (state.extra[key] for key in ("damping", "radius", "normal", "rows"))
+        damping, radius, normal, rows = (
+            state.extra[key] for key in ("damping", "radius", "normal", "rows")
+        )
         point, point_loss = state.extra["iterate"]
         matrix, lower, upper = _program(problem, point, rows, self.gain, 1.0)
         solution = solve_qp(
-            _damped(normal, damping), normal.g, rows=matrix, lower=lower, upper=upper, warm=state.extra["qp"]
+            _damped(normal, damping),
+            normal.g,
+            rows=matrix,
+            lower=lower,
+            upper=upper,
+            warm=state.extra["qp"],
         )
         # The radius scales the program's step back and leaves the program alone: a shorter step along it still
         # descends the program's convex model, and a box of the radius in the program makes its solutions inexact.
         length = solution.x.abs().amax(-1)
         tiny = torch.finfo(length.dtype).tiny
-        delta = solution.x * (radius / length.clamp_min(tiny)).clamp(max=1.0).unsqueeze(-1)
+        delta = solution.x * (radius / length.clamp_min(tiny)).clamp(max=1.0).unsqueeze(
+            -1
+        )
         step_norm = delta.abs().amax(-1)
         with torch.no_grad():
             candidate = problem.retract(point, delta)
@@ -125,9 +155,19 @@ class SequentialQP(Solver):
             repair = excess - _excess(rows, linear)
             # Two prices of a unit of violation that multipliers drifting apart on redundant rows do not raise:
             # the share of the multipliers' pull along a row, and what the step's repair costs the loss model.
-            pull = (rows.jacobian @ (dual.unsqueeze(-2) @ rows.jacobian).transpose(-1, -2)).squeeze(-1).abs()
-            along = torch.where(dual != 0, pull / rows.jacobian.square().sum(-1).clamp_min(tiny), 0.0).amax(-1)
-            steering = torch.where(repair > 0, (-predicted).clamp_min(0.0) / (0.9 * repair).clamp_min(tiny), 0.0)
+            pull = (
+                (rows.jacobian @ (dual.unsqueeze(-2) @ rows.jacobian).transpose(-1, -2))
+                .squeeze(-1)
+                .abs()
+            )
+            along = torch.where(
+                dual != 0, pull / rows.jacobian.square().sum(-1).clamp_min(tiny), 0.0
+            ).amax(-1)
+            steering = torch.where(
+                repair > 0,
+                (-predicted).clamp_min(0.0) / (0.9 * repair).clamp_min(tiny),
+                0.0,
+            )
             penalty = torch.minimum(dual.abs().amax(-1), torch.maximum(along, steering))
             decrease = decrease + penalty * (excess - _excess(rows_new, rows_new.value))
             predicted = predicted + penalty * repair
@@ -140,16 +180,24 @@ class SequentialQP(Solver):
         # the radius, or it is no shorter than the last one refused.
         stiff = damping >= 1.0
         forced = (length > radius) | (stiff & (step_norm >= 0.9 * radius))
-        refused = torch.where(forced, 0.25 * step_norm, torch.where(stiff, step_norm, radius))
+        refused = torch.where(
+            forced, 0.25 * step_norm, torch.where(stiff, step_norm, radius)
+        )
         new_radius = torch.where(accept, 2.0 * radius, refused)
         # A done problem keeps its radius (and, in `nielsen`, its damping and growth): a warm start begins at no limit.
         new_radius = torch.where(state.done, radius, new_radius.clamp_min(1e-12))
         gradient_tolerance, _, step_tolerance = tolerances(
             state.loss.dtype, self.gradient_tolerance, None, self.step_tolerance
         )
-        grad_norm = (normal.g + (solution.dual.unsqueeze(-2) @ matrix).squeeze(-2)).abs().amax(-1)
+        grad_norm = (
+            (normal.g + (solution.dual.unsqueeze(-2) @ matrix).squeeze(-2))
+            .abs()
+            .amax(-1)
+        )
         inside = torch.where(accept, violation_new, violation) <= self.tolerance
-        settled = inside & ((grad_norm < gradient_tolerance) | (accept & (step_norm < step_tolerance)))
+        settled = inside & (
+            (grad_norm < gradient_tolerance) | (accept & (step_norm < step_tolerance))
+        )
         reported = state.extra["violation"]
         # State.x follows the iterate while it is within the tolerance, or closer to the bounds than any before.
         report = accept & (violation_new <= reported.clamp_min(self.tolerance))
@@ -164,14 +212,21 @@ class SequentialQP(Solver):
                 "growth": new_growth,
                 "radius": new_radius,
                 "grad_norm": grad_norm,
-                "step_norm": torch.where(accept, step_norm, torch.zeros_like(step_norm)),
+                "step_norm": torch.where(
+                    accept, step_norm, torch.zeros_like(step_norm)
+                ),
                 "accepted": accept,
                 "violation": torch.where(report, violation_new, reported),
                 "terms": selected_terms(report, terms_new, state.extra["terms"]),
                 "normal": selected_fields(accept, normal_new, normal),
-                "rows": None if rows is None or rows_new is None else selected_fields(accept, rows_new, rows),
+                "rows": None
+                if rows is None or rows_new is None
+                else selected_fields(accept, rows_new, rows),
                 "qp": solution,
-                "iterate": (select(accept, candidate, point), torch.where(accept, loss_new, point_loss)),
+                "iterate": (
+                    select(accept, candidate, point),
+                    torch.where(accept, loss_new, point_loss),
+                ),
             },
         )
 
@@ -225,12 +280,18 @@ def track(
         raise ArgumentError(f"damping must be at least 0, got {damping}")
     if isinstance(step, torch.Tensor):
         if step.shape not in ((), (problem.tangent_dim,)):
-            raise ShapeError(f"step must be a number or have shape ({problem.tangent_dim},), got {tuple(step.shape)}")
-    elif step <= 0:  # bench-ok: a Python number on this branch; a tensor's values are not scanned
+            raise ShapeError(
+                f"step must be a number or have shape ({problem.tangent_dim},), got {tuple(step.shape)}"
+            )
+    elif (  # bench-ok: a Python number on this branch; a tensor's values are not scanned
+        step <= 0
+    ):
         raise ArgumentError(f"step must be positive, got {step}")
     normal, _, _, rows = linearize(problem, x)
     if not isinstance(normal, Normal):
-        raise ArgumentError("track takes dense normal equations; build the problem with dense=True")
+        raise ArgumentError(
+            "track takes dense normal equations; build the problem with dense=True"
+        )
     matrix, lower, upper = _program(problem, x, rows, gain, gain, step)
     count = 0 if rows is None else rows.value.shape[1]
     travel = 0.0 if warm is None else warm.x.abs().unsqueeze(-2)
@@ -252,7 +313,11 @@ def track(
 
 
 def _held(
-    delta: torch.Tensor, matrix: torch.Tensor, lower: torch.Tensor, upper: torch.Tensor, count: int
+    delta: torch.Tensor,
+    matrix: torch.Tensor,
+    lower: torch.Tensor,
+    upper: torch.Tensor,
+    count: int,
 ) -> torch.Tensor:
     """``delta: (B, N)`` clamped to the box rows (the rows after the first ``count``), moved back onto the first
     ``count`` rows it leaves and scaled back so that it leaves none of them by more than `_SLACK`, nor takes a
@@ -274,7 +339,9 @@ def _held(
         delta = delta + back.restrict(box_low - delta, box_high - delta).solve()
         value = (rows @ delta.unsqueeze(-1)).squeeze(-1)
         low, high = low - _SLACK, high + _SLACK
-        ratio = torch.where(value > high, high / value, torch.where(value < low, low / value, 1.0))
+        ratio = torch.where(
+            value > high, high / value, torch.where(value < low, low / value, 1.0)
+        )
         delta = delta * ratio.amin(-1, keepdim=True)
     return delta
 
@@ -308,18 +375,32 @@ def _program(
         # both sides inside ±step, so a box that ``step`` cannot reach still has lower <= upper
         if isinstance(step, torch.Tensor):
             limit = torch.as_tensor(step, dtype=low.dtype, device=low.device)
-            low, high = torch.clamp(low, -limit, limit), torch.clamp(high, -limit, limit)
-        elif step is not None:  # a number clamps as a scalar: a tensor of it is a copy to the device that waits for it
+            low, high = (
+                torch.clamp(low, -limit, limit),
+                torch.clamp(high, -limit, limit),
+            )
+        elif (
+            step is not None
+        ):  # a number clamps as a scalar: a tensor of it is a copy to the device that waits for it
             # torch refuses a scalar beyond the dtype's range; such a step clamps nothing, as inf does.
             bound = step if step <= torch.finfo(low.dtype).max else torch.inf
-            low, high = torch.clamp(low, -bound, bound), torch.clamp(high, -bound, bound)
+            low, high = (
+                torch.clamp(low, -bound, bound),
+                torch.clamp(high, -bound, bound),
+            )
         identity = torch.eye(low.shape[-1], dtype=low.dtype, device=low.device)
         matrices.append(identity.expand(low.shape[0], -1, -1))
         lowers.append(low)
         uppers.append(high)
     if not matrices:
-        raise ArgumentError("the problem has no constraint term and no bounds, and no step limit was given")
-    return torch.cat(matrices, dim=1), torch.cat(lowers, dim=1), torch.cat(uppers, dim=1)
+        raise ArgumentError(
+            "the problem has no constraint term and no bounds, and no step limit was given"
+        )
+    return (
+        torch.cat(matrices, dim=1),
+        torch.cat(lowers, dim=1),
+        torch.cat(uppers, dim=1),
+    )
 
 
 def _excess(rows: Rows, value: torch.Tensor) -> torch.Tensor:
@@ -333,7 +414,9 @@ def _damped(normal: Normal, damping: torch.Tensor) -> torch.Tensor:
     out), whose step runs to the box unless damped, as `Normal.solve` damps it. Where both are 0 the model is flat and
     the step is the rows' alone, at no cost."""
     diagonal = normal.H.diagonal(dim1=-2, dim2=-1)
-    scale = torch.where(diagonal > 0, diagonal, normal.g != 0)  # the bool promotes to 1.0 or 0.0
+    scale = torch.where(
+        diagonal > 0, diagonal, normal.g != 0
+    )  # the bool promotes to 1.0 or 0.0
     return normal.H + torch.diag_embed(damping.unsqueeze(-1) * scale)
 
 

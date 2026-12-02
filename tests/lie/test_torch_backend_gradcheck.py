@@ -27,7 +27,9 @@ def test_se3_op_gradcheck(op) -> None:
 
 def test_se3_exp_gradcheck() -> None:
     rng = torch.Generator().manual_seed(1)
-    xi = (torch.randn(2, 6, generator=rng, dtype=torch.float64) * 0.2).requires_grad_(True)
+    xi = (torch.randn(2, 6, generator=rng, dtype=torch.float64) * 0.2).requires_grad_(
+        True
+    )
     assert torch.autograd.gradcheck(se3.exp, (xi,), atol=1e-6, rtol=1e-5)
 
 
@@ -46,7 +48,9 @@ def test_se3_act_gradcheck() -> None:
 
 def test_so3_exp_gradcheck() -> None:
     rng = torch.Generator().manual_seed(4)
-    omega = (torch.randn(2, 3, generator=rng, dtype=torch.float64) * 0.2).requires_grad_(True)
+    omega = (
+        torch.randn(2, 3, generator=rng, dtype=torch.float64) * 0.2
+    ).requires_grad_(True)
     assert torch.autograd.gradcheck(so3.exp, (omega,), atol=1e-6, rtol=1e-5)
 
 

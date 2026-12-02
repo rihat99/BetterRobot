@@ -13,7 +13,13 @@ from typing import final
 import torch
 
 from ..lie.tangents import hat_so3_raw
-from ..model.joints import JointFreeFlyer, JointPrismatic, JointRevolute, JointRevoluteUnbounded, JointSpherical
+from ..model.joints import (
+    JointFreeFlyer,
+    JointPrismatic,
+    JointRevolute,
+    JointRevoluteUnbounded,
+    JointSpherical,
+)
 from ..model.model import Model
 from .tree import build_supports
 
@@ -40,15 +46,29 @@ class FkPlan:
     """Constants of the FK kernel for one topology, dtype and device. Joints are stored in level order."""
 
     njoints: int
-    angle_columns: torch.Tensor  #: ``(n_rev,)`` columns of ``q_full`` holding revolute angles.
-    circle_columns: torch.Tensor  #: ``(n_unb, 2)`` columns holding ``(cos, sin)`` of unbounded revolutes.
-    quaternion_columns: torch.Tensor  #: ``(n_quat, 4)`` columns holding ``[qx, qy, qz, qw]``.
-    linear_columns: torch.Tensor  #: ``(n_lin,)`` columns that enter translations linearly.
-    feature_index: torch.Tensor  #: ``(njoints · F,)`` feature read by each joint slot; padding reads feature 0.
-    weight: torch.Tensor  #: ``(njoints, F, 4, 4)`` per-joint feature -> ``4x4`` map; zero at padding.
+    angle_columns: (
+        torch.Tensor
+    )  #: ``(n_rev,)`` columns of ``q_full`` holding revolute angles.
+    circle_columns: (
+        torch.Tensor
+    )  #: ``(n_unb, 2)`` columns holding ``(cos, sin)`` of unbounded revolutes.
+    quaternion_columns: (
+        torch.Tensor
+    )  #: ``(n_quat, 4)`` columns holding ``[qx, qy, qz, qw]``.
+    linear_columns: (
+        torch.Tensor
+    )  #: ``(n_lin,)`` columns that enter translations linearly.
+    feature_index: (
+        torch.Tensor
+    )  #: ``(njoints · F,)`` feature read by each joint slot; padding reads feature 0.
+    weight: (
+        torch.Tensor
+    )  #: ``(njoints, F, 4, 4)`` per-joint feature -> ``4x4`` map; zero at padding.
     bias: torch.Tensor  #: ``(njoints, 4, 4)``
     order: torch.Tensor  #: ``(njoints,)`` joint id at each level-order slot.
-    inverse_order: torch.Tensor | None  #: slot of each joint id; ``None`` when the order is the identity.
+    inverse_order: (
+        torch.Tensor | None
+    )  #: slot of each joint id; ``None`` when the order is the identity.
     level_slices: tuple[tuple[int, int], ...]  #: slot range of each tree level.
     parent_position: tuple[
         torch.Tensor | None, ...
@@ -65,7 +85,9 @@ class JacobianPlan:
     """Static, device-resident schedule of the shared Jacobian column table."""
 
     max_nv: int  #: widest per-joint subspace.
-    column_owner: torch.Tensor  #: ``(nv_full,)`` long: joint owning each full-width v-column.
+    column_owner: (
+        torch.Tensor
+    )  #: ``(nv_full,)`` long: joint owning each full-width v-column.
     #: ``(nv_full, 3, 2)``: each column's constant joint-frame motion subspace column, its linear part in
     #: ``[..., 0]`` and its angular part in ``[..., 1]``, so one matmul rotates both.
     column_subspace: torch.Tensor
@@ -79,13 +101,22 @@ def _tree_levels(model: Model) -> list[list[int]]:
     """Joint ids grouped by depth in the tree; parents come before children."""
     parents = model.parent_joint_ids
     depth = [0] * model.njoints
-    for joint in range(model.njoints):  # parents[i] < i, so index order is a topological order
+    for joint in range(
+        model.njoints
+    ):  # parents[i] < i, so index order is a topological order
         depth[joint] = 0 if parents[joint] < 0 else depth[parents[joint]] + 1
-    return [[j for j in range(model.njoints) if depth[j] == d] for d in range(max(depth) + 1)]
+    return [
+        [j for j in range(model.njoints) if depth[j] == d]
+        for d in range(max(depth) + 1)
+    ]
 
 
 def _feature_map(
-    axes: torch.Tensor, slot: dict[int, int], rotary: list, quaternions: list, linear: list
+    axes: torch.Tensor,
+    slot: dict[int, int],
+    rotary: list,
+    quaternions: list,
+    linear: list,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Per-joint map from features to the joint transform.
 
@@ -93,10 +124,14 @@ def _feature_map(
     order, where ``F`` is the largest number of features any joint reads.
     """
     nj, n_rot = len(slot), len(rotary)
-    entries: list[list[tuple[int, torch.Tensor]]] = [[] for _ in range(nj)]  # per slot: (feature, 4x4 weight)
+    entries: list[list[tuple[int, torch.Tensor]]] = [
+        [] for _ in range(nj)
+    ]  # per slot: (feature, 4x4 weight)
     bias = torch.eye(4, dtype=torch.float64).repeat(nj, 1, 1)
 
-    def block(rotation: torch.Tensor | None = None, translation: torch.Tensor | None = None) -> torch.Tensor:
+    def block(
+        rotation: torch.Tensor | None = None, translation: torch.Tensor | None = None
+    ) -> torch.Tensor:
         out = torch.zeros(4, 4, dtype=torch.float64)
         if rotation is not None:
             out[:3, :3] = rotation
@@ -105,7 +140,9 @@ def _feature_map(
         return out
 
     for index, (joint, _) in enumerate(rotary):  # R = (I + K²) + sin · K - cos · K²
-        K = hat_so3_raw(axes[joint] / axes[joint].norm())  # unit within 1e-6 (check_axis); exact here, in float64
+        K = hat_so3_raw(
+            axes[joint] / axes[joint].norm()
+        )  # unit within 1e-6 (check_axis); exact here, in float64
         bias[slot[joint], :3, :3] += K @ K
         entries[slot[joint]] += [(index, block(K)), (n_rot + index, block(-K @ K))]
     base = 2 * n_rot
@@ -116,10 +153,14 @@ def _feature_map(
     # Only the 10 products q_a q_b with a <= b carry a weight; reading the other 6 would widen every joint's padding
     # (a free flyer sets the width F of all joints: 19 -> 13 on the G1). Read from the table, not from tensor values,
     # so a plan built inside a compiled call traces.
-    used = sorted({4 * a + b for terms in _QUATERNION_TERMS.values() for a, b, _ in terms})
+    used = sorted(
+        {4 * a + b for terms in _QUATERNION_TERMS.values() for a, b, _ in terms}
+    )
     for index, (joint, _) in enumerate(quaternions):
         bias[slot[joint], :3, :3] = 0.0
-        entries[slot[joint]] += [(base + 16 * index + k, block(products[k].view(3, 3))) for k in used]
+        entries[slot[joint]] += [
+            (base + 16 * index + k, block(products[k].view(3, 3))) for k in used
+        ]
     base += 16 * len(quaternions)
     for index, (joint, _, direction) in enumerate(linear):
         entries[slot[joint]].append((base + index, block(translation=direction)))
@@ -140,7 +181,9 @@ def build_fk_plan(model: Model, dtype: torch.dtype, device: torch.device) -> FkP
     levels = _tree_levels(model)
     order = [j for level in levels for j in level]
     slot = {joint: index for index, joint in enumerate(order)}
-    axes = torch.tensor([joint.axis or (0.0, 0.0, 0.0) for joint in model.joints], dtype=torch.float64).reshape(nj, 3)
+    axes = torch.tensor(
+        [joint.axis or (0.0, 0.0, 0.0) for joint in model.joints], dtype=torch.float64
+    ).reshape(nj, 3)
     unit = torch.eye(3, dtype=torch.float64)
 
     angles, circles, quaternions, fallbacks = [], [], [], []
@@ -160,10 +203,19 @@ def build_fk_plan(model: Model, dtype: torch.dtype, device: torch.device) -> FkP
             if _QUATERNION[kind]:
                 linear += [(joint, start + k, unit[k]) for k in range(3)]
         else:
-            fallbacks.append((torch.tensor([slot[joint]], device=device), joint, start, widths[joint]))
+            fallbacks.append(
+                (
+                    torch.tensor([slot[joint]], device=device),
+                    joint,
+                    start,
+                    widths[joint],
+                )
+            )
 
     # Feature layout: [sin | cos] of revolute then unbounded joints, quaternion products, linear coordinates.
-    feature_index, weight, bias = _feature_map(axes, slot, angles + circles, quaternions, linear)
+    feature_index, weight, bias = _feature_map(
+        axes, slot, angles + circles, quaternions, linear
+    )
 
     def columns(values: list, shape: tuple[int, ...]) -> torch.Tensor:
         return torch.tensor(values, dtype=torch.long, device=device).reshape(shape)
@@ -174,10 +226,14 @@ def build_fk_plan(model: Model, dtype: torch.dtype, device: torch.device) -> FkP
         level_slices.append((start, start + len(level)))
         start += len(level)
         if index:
-            previous = {joint: position for position, joint in enumerate(levels[index - 1])}
+            previous = {
+                joint: position for position, joint in enumerate(levels[index - 1])
+            }
             # A single parent broadcasts; no gather needed.
             parent_position.append(
-                None if len(previous) == 1 else columns([previous[parents[j]] for j in level], (-1,))
+                None
+                if len(previous) == 1
+                else columns([previous[parents[j]] for j in level], (-1,))
             )
     identity = order == list(range(nj))
     order_tensor = columns(order, (-1,))
@@ -185,7 +241,9 @@ def build_fk_plan(model: Model, dtype: torch.dtype, device: torch.device) -> FkP
         njoints=nj,
         angle_columns=columns([c for _, c in angles], (-1,)),
         circle_columns=columns([[c, c + 1] for _, c in circles], (-1, 2)),
-        quaternion_columns=columns([[c + k for k in range(4)] for _, c in quaternions], (-1, 4)),
+        quaternion_columns=columns(
+            [[c + k for k in range(4)] for _, c in quaternions], (-1, 4)
+        ),
         linear_columns=columns([c for _, c, _ in linear], (-1,)),
         feature_index=feature_index.reshape(-1).to(device),
         weight=weight.to(dtype=dtype, device=device),
@@ -195,11 +253,15 @@ def build_fk_plan(model: Model, dtype: torch.dtype, device: torch.device) -> FkP
         level_slices=tuple(level_slices),
         parent_position=tuple(parent_position),
         fallbacks=tuple(fallbacks),
-        frame_parents=torch.tensor(model.frame_parent_joint_ids, dtype=torch.long, device=device),
+        frame_parents=torch.tensor(
+            model.frame_parent_joint_ids, dtype=torch.long, device=device
+        ),
     )
 
 
-def build_jacobian_plan(model: Model, dtype: torch.dtype, device: torch.device) -> JacobianPlan:
+def build_jacobian_plan(
+    model: Model, dtype: torch.dtype, device: torch.device
+) -> JacobianPlan:
     """Derive the column schedule from the topology and the joints' neutral motion subspaces."""
     njoints, nv_full = model.njoints, model.nv_full
     max_nv = max(model.nvs_full, default=0)
@@ -212,23 +274,31 @@ def build_jacobian_plan(model: Model, dtype: torch.dtype, device: torch.device) 
             gather[column] = joint_id * max_nv + local_col
     chains = build_supports(model.parent_joint_ids)
     is_support = torch.tensor(
-        [[joint_id in chain for joint_id in range(njoints)] for chain in chains], dtype=torch.bool, device=device
+        [[joint_id in chain for joint_id in range(njoints)] for chain in chains],
+        dtype=torch.bool,
+        device=device,
     )
     subspaces = torch.zeros((njoints, 6, max_nv), dtype=dtype, device=device)
     for joint_id, joint in enumerate(model.joints):
         if joint.nv:
             neutral = joint.neutral().to(device=device, dtype=dtype)
-            subspaces[joint_id, :, : joint.nv] = joint.motion_subspace(neutral).to(device=device, dtype=dtype)
+            subspaces[joint_id, :, : joint.nv] = joint.motion_subspace(neutral).to(
+                device=device, dtype=dtype
+            )
     column_owner = torch.tensor(owner, dtype=torch.long, device=device)
     column_gather = torch.tensor(gather, dtype=torch.long, device=device)
-    columns = subspaces.transpose(-2, -1).reshape(-1, 6).index_select(0, column_gather)  # (nv_full, 6)
+    columns = (
+        subspaces.transpose(-2, -1).reshape(-1, 6).index_select(0, column_gather)
+    )  # (nv_full, 6)
     column_support = is_support.index_select(-1, column_owner)  # (njoints, nv_full)
     return JacobianPlan(
         max_nv=max_nv,
         column_owner=column_owner,
         column_subspace=columns.reshape(-1, 2, 3).mT.contiguous(),
         support_mask=column_support.unsqueeze(-2).contiguous(),
-        owner_support=column_support.index_select(0, column_owner).mT.to(dtype).contiguous(),
+        owner_support=column_support.index_select(0, column_owner)
+        .mT.to(dtype)
+        .contiguous(),
     )
 
 
@@ -237,9 +307,18 @@ def fk_plan(model: Model, *, dtype: torch.dtype, device: torch.device) -> FkPlan
     return model._plan("fk", build_fk_plan, dtype=dtype, device=device)
 
 
-def jacobian_plan(model: Model, *, dtype: torch.dtype, device: torch.device) -> JacobianPlan:
+def jacobian_plan(
+    model: Model, *, dtype: torch.dtype, device: torch.device
+) -> JacobianPlan:
     """The model's `JacobianPlan` in ``dtype`` on ``device`` (built once per model, dtype and device)."""
     return model._plan("jacobian", build_jacobian_plan, dtype=dtype, device=device)
 
 
-__all__ = ["FkPlan", "JacobianPlan", "build_fk_plan", "build_jacobian_plan", "fk_plan", "jacobian_plan"]
+__all__ = [
+    "FkPlan",
+    "JacobianPlan",
+    "build_fk_plan",
+    "build_jacobian_plan",
+    "fk_plan",
+    "jacobian_plan",
+]

@@ -71,7 +71,9 @@ def _perturbed_icosahedron(
         device=device,
     )
     generator = torch.Generator(device=device).manual_seed(0)
-    vertices = vertices + 0.15 * torch.randn(vertices.shape, generator=generator, dtype=dtype, device=device)
+    vertices = vertices + 0.15 * torch.randn(
+        vertices.shape, generator=generator, dtype=dtype, device=device
+    )
     faces = torch.tensor(
         [
             [0, 11, 5],
@@ -118,7 +120,9 @@ def test_by_component_repairs_mixed_winding_on_an_irregular_mesh(device: str) ->
 
 
 @pytest.mark.parametrize("device", _DEVICES)
-def test_by_component_orients_disjoint_shells_outward_and_conserves_volume(device: str) -> None:
+def test_by_component_orients_disjoint_shells_outward_and_conserves_volume(
+    device: str,
+) -> None:
     box_vertices, box_faces = box_mesh(torch.float32, device=device)
     offset = torch.tensor([50.0, 0.0, 0.0], dtype=box_vertices.dtype, device=device)
     vertices = torch.cat([box_vertices, box_vertices + offset], dim=0)
@@ -128,7 +132,10 @@ def test_by_component_orients_disjoint_shells_outward_and_conserves_volume(devic
     oriented = orient_faces_by_component(vertices, mixed)
     both_boxes = inertia_of_mesh(vertices, oriented)
     torch.testing.assert_close(
-        both_boxes[0], torch.tensor(48.0, dtype=vertices.dtype, device=device), atol=1e-3, rtol=1e-4
+        both_boxes[0],
+        torch.tensor(48.0, dtype=vertices.dtype, device=device),
+        atol=1e-3,
+        rtol=1e-4,
     )
 
     # Both shells outward means every half-edge appears once with its reverse once.
@@ -159,7 +166,10 @@ def test_by_component_validates_its_vertices() -> None:
 
 @pytest.mark.parametrize(
     ("face_table", "error"),
-    [(lambda faces: faces.float(), DtypeMismatchError), (lambda faces: faces[:0], ShapeError)],
+    [
+        (lambda faces: faces.float(), DtypeMismatchError),
+        (lambda faces: faces[:0], ShapeError),
+    ],
     ids=["float", "empty"],
 )
 def test_by_component_validates_its_faces(face_table, error: type) -> None:

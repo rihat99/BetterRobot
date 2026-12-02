@@ -36,10 +36,14 @@ def _parser(path: str | Path, format: str | None) -> Callable[[str | Path], IRMo
         return parse_urdf
     if suffix in ("mjcf", "xml"):
         return parse_mjcf
-    raise ModelError(f"{path}: no parser for the format {suffix!r}; pass format='urdf' or format='mjcf'")
+    raise ModelError(
+        f"{path}: no parser for the format {suffix!r}; pass format='urdf' or format='mjcf'"
+    )
 
 
-def parse(path: str | Path, *, format: Literal["urdf", "mjcf"] | None = None) -> IRModel:
+def parse(
+    path: str | Path, *, format: Literal["urdf", "mjcf"] | None = None
+) -> IRModel:
     """The editable ``IRModel`` of the description at ``path``, read by the parser of its suffix or of ``format``.
 
     Composition lives on the IR: parse several files, merge or edit their ``bodies``, ``joints`` and ``frames``,
@@ -80,7 +84,11 @@ def build_geometry(ir: IRModel, model: Model) -> Geometry:
     """The shapes of ``ir`` attached by body id to ``model``; a body that ``model`` lacks raises ``UnknownNameError``."""
     return Geometry(
         shapes=tuple(
-            AttachedShape(body=model.body_id(shape.body), shape=shape.shape, collision=shape.collision)
+            AttachedShape(
+                body=model.body_id(shape.body),
+                shape=shape.shape,
+                collision=shape.collision,
+            )
             for shape in ir.shapes
         )
     )

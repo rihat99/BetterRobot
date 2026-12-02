@@ -10,10 +10,14 @@ import json
 import re
 from pathlib import Path
 
-SNAPSHOT: dict[str, str] = json.loads((Path(__file__).parent / "public_api.json").read_text())
+SNAPSHOT: dict[str, str] = json.loads(
+    (Path(__file__).parent / "public_api.json").read_text()
+)
 PARAMETER = re.compile(r"[(,]\s*\*{0,2}(\w+)\s*[:=,)]")
 FOREIGN_LAYOUT = re.compile(r"wxyz|angular_linear|angular_first")
-NON_SI_UNIT = re.compile(r"(?:^|_)(?:deg|degrees|ms|millis|milliseconds|mm|cm|minutes|hz)(?:_|$)")
+NON_SI_UNIT = re.compile(
+    r"(?:^|_)(?:deg|degrees|ms|millis|milliseconds|mm|cm|minutes|hz)(?:_|$)"
+)
 
 
 def _words() -> list[tuple[str, str]]:
@@ -21,20 +25,31 @@ def _words() -> list[tuple[str, str]]:
     words = []
     for name, signature in SNAPSHOT.items():
         words.append((name, name.rsplit(".", 1)[-1]))
-        words += [(name, parameter) for parameter in PARAMETER.findall(signature.split("->", 1)[0])]
+        words += [
+            (name, parameter)
+            for parameter in PARAMETER.findall(signature.split("->", 1)[0])
+        ]
     return words
 
 
 def test_layout_words_name_converters_only() -> None:
     """C-NAME-3: ``wxyz`` or angular-first appears only in a ``to_``/``from_`` converter's name."""
-    found = [f"{name}: {word}" for name, word in _words() if FOREIGN_LAYOUT.search(word)]
-    found = [entry for entry in found if not entry.split(": ")[1].startswith(("to_", "from_"))]
+    found = [
+        f"{name}: {word}" for name, word in _words() if FOREIGN_LAYOUT.search(word)
+    ]
+    found = [
+        entry
+        for entry in found
+        if not entry.split(": ")[1].startswith(("to_", "from_"))
+    ]
     assert not found, found
 
 
 def test_public_quantities_are_in_si_units() -> None:
     """C-NAME-4: no public name or parameter carries a unit other than radians, metres and seconds."""
-    found = [f"{name}: {word}" for name, word in _words() if NON_SI_UNIT.search(word.lower())]
+    found = [
+        f"{name}: {word}" for name, word in _words() if NON_SI_UNIT.search(word.lower())
+    ]
     assert not found, found
 
 
@@ -46,6 +61,8 @@ def test_frame_means_a_robot_frame_in_the_viewer() -> None:
         for name, word in _words()
         if name.startswith("better_robot.viewer.")
         and "frame" in word.lower()
-        and not name.startswith(("better_robot.viewer.FramesLayer", "better_robot.viewer.RobotVisual"))
+        and not name.startswith(
+            ("better_robot.viewer.FramesLayer", "better_robot.viewer.RobotVisual")
+        )
     ]
     assert not found, found

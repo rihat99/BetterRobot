@@ -16,7 +16,12 @@ from better_robot.io import build_model
 from better_robot.io.builder import ModelBuilder
 from better_robot.lie import so3
 from better_robot.kinematics import forward_kinematics, integrate
-from better_robot.model import JointFreeFlyer, JointPrismatic, JointRevolute, JointSpherical
+from better_robot.model import (
+    JointFreeFlyer,
+    JointPrismatic,
+    JointRevolute,
+    JointSpherical,
+)
 
 
 def _pose(x: float = 0.0, y: float = 0.0, z: float = 0.0) -> torch.Tensor:
@@ -38,19 +43,39 @@ def _mixed_kind_model() -> "object":
         builder.add_body(body, mass=1.0)
     builder.add_joint("ff", kind=JointFreeFlyer(), parent="world", child="base")
     builder.add_joint(
-        "rev_z", kind=JointRevolute(axis=(0.0, 0.0, 1.0)), parent="base", child="l1", origin=_pose(0.1, 0.0, 0.05)
+        "rev_z",
+        kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
+        parent="base",
+        child="l1",
+        origin=_pose(0.1, 0.0, 0.05),
     )
     builder.add_joint(
-        "pris_x", kind=JointPrismatic(axis=(1.0, 0.0, 0.0)), parent="l1", child="l2", origin=_pose(0.1, 0.0, 0.0)
+        "pris_x",
+        kind=JointPrismatic(axis=(1.0, 0.0, 0.0)),
+        parent="l1",
+        child="l2",
+        origin=_pose(0.1, 0.0, 0.0),
     )
-    builder.add_joint("sph", kind=JointSpherical(), parent="l2", child="l3", origin=_pose(0.1, 0.0, 0.0))
     builder.add_joint(
-        "rev_y", kind=JointRevolute(axis=(0.0, 1.0, 0.0)), parent="l3", child="l4", origin=_pose(0.1, 0.0, 0.0)
+        "sph",
+        kind=JointSpherical(),
+        parent="l2",
+        child="l3",
+        origin=_pose(0.1, 0.0, 0.0),
+    )
+    builder.add_joint(
+        "rev_y",
+        kind=JointRevolute(axis=(0.0, 1.0, 0.0)),
+        parent="l3",
+        child="l4",
+        origin=_pose(0.1, 0.0, 0.0),
     )
     return build_model(builder.finalize())
 
 
-def _random_config(model, *, batch: tuple[int, ...] = (), scale: float = 1.0, seed: int = 0) -> torch.Tensor:
+def _random_config(
+    model, *, batch: tuple[int, ...] = (), scale: float = 1.0, seed: int = 0
+) -> torch.Tensor:
     generator = torch.Generator().manual_seed(seed)
     tangent = (torch.rand(*batch, model.nv, generator=generator) - 0.5) * 2.0 * scale
     q_neutral = model.q_neutral.expand(*batch, model.nq)
@@ -63,10 +88,18 @@ def test_matrix_fk_matches_hand_computed_two_link_chain() -> None:
     for body in ("root", "link1", "link2"):
         builder.add_body(body, mass=1.0)
     builder.add_joint(
-        "j1", kind=JointRevolute(axis=(0.0, 0.0, 1.0)), parent="root", child="link1", origin=_pose(0.2, 0.0, 0.0)
+        "j1",
+        kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
+        parent="root",
+        child="link1",
+        origin=_pose(0.2, 0.0, 0.0),
     )
     builder.add_joint(
-        "j2", kind=JointRevolute(axis=(0.0, 0.0, 1.0)), parent="link1", child="link2", origin=_pose(0.3, 0.0, 0.0)
+        "j2",
+        kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
+        parent="link1",
+        child="link2",
+        origin=_pose(0.3, 0.0, 0.0),
     )
     model = build_model(builder.finalize())
 
@@ -79,12 +112,20 @@ def test_matrix_fk_matches_hand_computed_two_link_chain() -> None:
     world1 = result.joint_poses[j1]
     world2 = result.joint_poses[j2]
 
-    torch.testing.assert_close(world1[:3], torch.tensor([0.2, 0.0, 0.0]), atol=1e-5, rtol=1e-5)
-    torch.testing.assert_close(so3.to_matrix(world1[3:7]), _rot_z(theta1), atol=1e-5, rtol=1e-5)
+    torch.testing.assert_close(
+        world1[:3], torch.tensor([0.2, 0.0, 0.0]), atol=1e-5, rtol=1e-5
+    )
+    torch.testing.assert_close(
+        so3.to_matrix(world1[3:7]), _rot_z(theta1), atol=1e-5, rtol=1e-5
+    )
 
-    expected_t2 = torch.tensor([0.2 + 0.3 * math.cos(theta1), 0.3 * math.sin(theta1), 0.0])
+    expected_t2 = torch.tensor(
+        [0.2 + 0.3 * math.cos(theta1), 0.3 * math.sin(theta1), 0.0]
+    )
     torch.testing.assert_close(world2[:3], expected_t2, atol=1e-5, rtol=1e-5)
-    torch.testing.assert_close(so3.to_matrix(world2[3:7]), _rot_z(theta1 + theta2), atol=1e-5, rtol=1e-5)
+    torch.testing.assert_close(
+        so3.to_matrix(world2[3:7]), _rot_z(theta1 + theta2), atol=1e-5, rtol=1e-5
+    )
 
 
 def test_matrix_fk_emits_canonical_sign_quaternions() -> None:

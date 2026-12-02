@@ -38,7 +38,9 @@ def _write(tmp_path: Path, text: str) -> Path:
             id="weld",
         ),
         pytest.param(
-            TWO_HINGES.format(extra='<equality><connect body1="b" anchor="0 0 0"/></equality>'),
+            TWO_HINGES.format(
+                extra='<equality><connect body1="b" anchor="0 0 0"/></equality>'
+            ),
             "equality #0 is a mjEQ_CONNECT constraint",
             id="connect",
         ),
@@ -50,12 +52,16 @@ def _write(tmp_path: Path, text: str) -> Path:
             id="quadratic_joint_equality",
         ),
         pytest.param(
-            TWO_HINGES.format(extra='<equality><joint name="one" joint1="h2"/></equality>'),
+            TWO_HINGES.format(
+                extra='<equality><joint name="one" joint1="h2"/></equality>'
+            ),
             "joint equality one is not an active linear coupling of two joints",
             id="one_joint_equality",
         ),
         pytest.param(
-            TWO_HINGES.format(extra='<equality><joint name="off" joint1="h2" joint2="h1" active="false"/></equality>'),
+            TWO_HINGES.format(
+                extra='<equality><joint name="off" joint1="h2" joint2="h1" active="false"/></equality>'
+            ),
             "joint equality off is not an active linear coupling of two joints",
             id="inactive_joint_equality",
         ),
@@ -75,7 +81,9 @@ def _write(tmp_path: Path, text: str) -> Path:
         ),
     ],
 )
-def test_what_the_tree_cannot_express_raises(tmp_path: Path, text: str, message: str) -> None:
+def test_what_the_tree_cannot_express_raises(
+    tmp_path: Path, text: str, message: str
+) -> None:
     path = _write(tmp_path, text)
     with pytest.raises(ModelError, match=re.escape(f"{path}: {message}")):
         load(path)
@@ -88,10 +96,21 @@ def test_out_of_scope_elements_are_ignored_by_rule(tmp_path: Path) -> None:
 <actuator><motor joint="h1" gear="50"/><position joint="h2" kp="10"/></actuator>
 <sensor><jointpos joint="h1"/></sensor><contact><exclude body1="a" body2="b"/></contact>"""
     text = TWO_HINGES.format(extra=extra).replace(
-        'name="h1" type="hinge"', 'name="h1" type="hinge" stiffness="10" springref="0.5" frictionloss="0.2"'
+        'name="h1" type="hinge"',
+        'name="h1" type="hinge" stiffness="10" springref="0.5" frictionloss="0.2"',
     )
-    text = text.replace('<geom size="0.1"/>', '<geom size="0.1" friction="0.3" condim="1" margin="0.01"/>')
+    text = text.replace(
+        '<geom size="0.1"/>',
+        '<geom size="0.1" friction="0.3" condim="1" margin="0.01"/>',
+    )
     rich = load(_write(tmp_path, text), dtype=torch.float64)
     assert rich.structure_key == plain.structure_key
-    for field in ("joint_placements", "body_inertias", "lower_position_limit", "armature", "damping", "q_neutral"):
+    for field in (
+        "joint_placements",
+        "body_inertias",
+        "lower_position_limit",
+        "armature",
+        "damping",
+        "q_neutral",
+    ):
         assert torch.equal(getattr(rich, field), getattr(plain, field)), field

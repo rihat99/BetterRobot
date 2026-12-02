@@ -26,10 +26,15 @@ from .timeline import Timeline
 if TYPE_CHECKING:
     from viser import SceneClickEvent, SceneRectSelectEvent
 
-    PointerCallback = Callable[[SceneClickEvent], None] | Callable[[SceneRectSelectEvent], None]
+    PointerCallback = (
+        Callable[[SceneClickEvent], None] | Callable[[SceneRectSelectEvent], None]
+    )
 
 #: What the camera frames when no visible layer has bounds: a 2 x 2 x 1 m box standing on the origin.
-_EMPTY_SCENE: tuple[np.ndarray, np.ndarray] = (np.array([-1.0, -1.0, 0.0]), np.array([1.0, 1.0, 1.0]))
+_EMPTY_SCENE: tuple[np.ndarray, np.ndarray] = (
+    np.array([-1.0, -1.0, 0.0]),
+    np.array([1.0, 1.0, 1.0]),
+)
 _FOV = math.radians(40.0)  # the vertical field of view of the browsers' camera
 _AIM_STEPS = 32  # ``aim`` reads at most this many evenly spaced samples of each layer, or steps of ``steps``
 _AIM_FILL = 0.8  # share of a 16:9 view's height (or width) the framed box spans
@@ -62,20 +67,29 @@ def _as_pose(pose: np.ndarray | Sequence[float]) -> np.ndarray:
     if pose.shape == (3,):
         pose = np.concatenate([pose, [0.0, 0.0, 0.0, 1.0]])
     if pose.shape != (7,):
-        raise ShapeError(f"pose must be (7,) [tx, ty, tz, qx, qy, qz, qw] or a translation (3,), got {pose.shape}")
+        raise ShapeError(
+            f"pose must be (7,) [tx, ty, tz, qx, qy, qz, qw] or a translation (3,), got {pose.shape}"
+        )
     if not np.all(np.isfinite(pose)):
         raise ArgumentError(f"pose must be finite, got {pose.tolist()}")
     norm = np.linalg.norm(pose[3:])
     if not abs(norm - 1.0) < _UNIT:
-        raise ArgumentError(f"the quaternion [qx, qy, qz, qw] of pose must have unit norm, got {pose[3:].tolist()}")
+        raise ArgumentError(
+            f"the quaternion [qx, qy, qz, qw] of pose must have unit norm, got {pose[3:].tolist()}"
+        )
     pose[3:] /= norm
     return pose
 
 
-def _placed(low: np.ndarray, high: np.ndarray, pose: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def _placed(
+    low: np.ndarray, high: np.ndarray, pose: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
     """The world boxes ``(low (M, 3), high (M, 3))`` round boxes given in a tag frame placed at ``pose (7,)``."""
     rotation = so3.to_matrix(torch.from_numpy(pose[3:])).numpy()
-    centre, half = ((low + high) / 2.0) @ rotation.T + pose[:3], ((high - low) / 2.0) @ np.abs(rotation).T
+    centre, half = (
+        ((low + high) / 2.0) @ rotation.T + pose[:3],
+        ((high - low) / 2.0) @ np.abs(rotation).T,
+    )
     return centre - half, centre + half
 
 
@@ -90,19 +104,25 @@ class _Entry:
     layer: Layer
     root: str  # the scene path ``/<first tag>/<layer.name>`` the layer builds under
     node: Any  # the frame at ``root``; hidden on samples the layer's ``valid`` marks invalid
-    times: np.ndarray | None = None  # ``add(times=)``: sample times (nsteps,) in seconds; None = one sample per step
+    times: np.ndarray | None = (
+        None  # ``add(times=)``: sample times (nsteps,) in seconds; None = one sample per step
+    )
     step: int = -1  # last step pushed; -1 = never
     # The automatic aim's read of the layer's boxes per sample, (low (M, 3), high (M, 3)) or None without bounds, so
     # adding a robot does not read every other robot again. ``redraw``, ``show()`` and ``set_visible``, the pushes
     # that follow an edit of the arrays, empty it; a plain step change keeps it.
-    framed: dict[int, tuple[np.ndarray, np.ndarray] | None] = field(default_factory=dict)
+    framed: dict[int, tuple[np.ndarray, np.ndarray] | None] = field(
+        default_factory=dict
+    )
 
 
 @final
 @dataclass
 class _Tag:
     node: Any  # the frame ``/<tag>``: parent of the layers whose first tag this is
-    pose: np.ndarray | None = None  # ``set_pose``: the frame's pose (7,) in the world; None is the identity
+    pose: np.ndarray | None = (
+        None  # ``set_pose``: the frame's pose (7,) in the world; None is the identity
+    )
 
 
 @final
@@ -137,7 +157,11 @@ class Viewer:
             with needs_extra("viewer"):
                 import viser  # noqa: PLC0415 - optional dependency, imported at the boundary
 
-            server = viser.ViserServer(host=host or "127.0.0.1", port=8080 if port is None else port, verbose=False)
+            server = viser.ViserServer(
+                host=host or "127.0.0.1",
+                port=8080 if port is None else port,
+                verbose=False,
+            )
         elif host is not None or port is not None:
             raise ArgumentError(
                 f"a server passed in listens where it was made; leave out host={host!r} and port={port!r}, or leave "
@@ -149,16 +173,24 @@ class Viewer:
         self.host, self.port = server.get_host(), server.get_port()
         self.theme = theme
         self.theme.apply(server)
-        self.lock = threading.RLock()  # the playback thread pushes while the main thread adds/removes
+        self.lock = (
+            threading.RLock()
+        )  # the playback thread pushes while the main thread adds/removes
         self.sidebar = Sidebar(server, self.lock)
         self.timeline = Timeline(1, fps=fps, lock=self.lock)
-        self._pointer: tuple[str, PointerCallback] | None = None  # (kind, callback) held by on_pointer
+        self._pointer: tuple[str, PointerCallback] | None = (
+            None  # (kind, callback) held by on_pointer
+        )
         self.timeline.on_step(lambda step: self._push_all(step, force=False))
         self._entries: list[_Entry] = []
-        self._tags: dict[str, _Tag] = {}  # every tag that is a layer's first tag, by first appearance
+        self._tags: dict[
+            str, _Tag
+        ] = {}  # every tag that is a layer's first tag, by first appearance
         self._boxes: dict[str, Any] = {}  # the Layers section's checkbox per tag
         self._timeline_built = False
-        self._aimed = False  # True once the user called aim: ``add`` stops aiming by itself
+        self._aimed = (
+            False  # True once the user called aim: ``add`` stops aiming by itself
+        )
         if ground:
             self.add(GroundLayer())
 
@@ -169,7 +201,9 @@ class Viewer:
     @property
     def url(self) -> str:
         """Address to open in a browser, e.g. ``http://127.0.0.1:8080``, or ``http://[::1]:8080`` for IPv6."""
-        return f"http://{f'[{self.host}]' if ':' in self.host else self.host}:{self.port}"
+        return (
+            f"http://{f'[{self.host}]' if ':' in self.host else self.host}:{self.port}"
+        )
 
     @property
     def layers(self) -> list[Layer]:
@@ -179,7 +213,9 @@ class Viewer:
     @property
     def tags(self) -> list[str]:
         """Every tag of the added layers, in order of first appearance."""
-        return list(dict.fromkeys(tag for entry in self._entries for tag in entry.layer.tags))
+        return list(
+            dict.fromkeys(tag for entry in self._entries for tag in entry.layer.tags)
+        )
 
     def add[Added: Layer | Iterable[Layer]](
         self,
@@ -206,7 +242,9 @@ class Viewer:
         viewer is as it was.
         """
         if isinstance(layers, str) or not isinstance(layers, Layer | Iterable):
-            raise ArgumentError(f"add takes a layer or an iterable of layers, got {type(layers).__name__}")
+            raise ArgumentError(
+                f"add takes a layer or an iterable of layers, got {type(layers).__name__}"
+            )
         batch = [layers] if isinstance(layers, Layer) else list(layers)
         times = None if times is None else _as_times(times)
         pose = None if pose is None else _as_pose(pose)
@@ -236,18 +274,27 @@ class Viewer:
             self._timeline_gui()
             self._sync_layers_section()
             if not self._aimed:
-                self._point_cameras(*self._framing(None, _AZIMUTH, _ELEVATION, _FOV, remember=True), _FOV)
+                self._point_cameras(
+                    *self._framing(None, _AZIMUTH, _ELEVATION, _FOV, remember=True),
+                    _FOV,
+                )
         return layers
 
     def _check_layers(
-        self, layers: list[Layer], tags: tuple[str, ...] | None, times: np.ndarray | None, valid: np.ndarray | None
+        self,
+        layers: list[Layer],
+        tags: tuple[str, ...] | None,
+        times: np.ndarray | None,
+        valid: np.ndarray | None,
     ) -> None:
         """Refuse ``add``'s layers before anything is built: a layer already present, a name taken under its first
         tag, or ``times`` / ``valid`` of the wrong shape."""
         taken = {entry.root for entry in self._entries}
         for index, layer in enumerate(layers):
             if not isinstance(layer, Layer):
-                raise ArgumentError(f"add takes Layer objects, got {type(layer).__name__} at index {index}")
+                raise ArgumentError(
+                    f"add takes Layer objects, got {type(layer).__name__} at index {index}"
+                )
             if self._holds(layer) or any(layer is other for other in layers[:index]):
                 raise ArgumentError(
                     f"layer {layer.name!r} is already in this viewer; a layer draws in one place, so build a new one"
@@ -259,25 +306,37 @@ class Viewer:
                 )
             taken.add(f"/{tag}/{layer.name}")
             if times is not None and times.shape != (layer.nsteps,):
-                raise ShapeError(f"times must have shape ({layer.nsteps},) for layer {layer.name!r}, got {times.shape}")
+                raise ShapeError(
+                    f"times must have shape ({layer.nsteps},) for layer {layer.name!r}, got {times.shape}"
+                )
             if valid is not None:
-                shapes = [(layer.nsteps,)] + ([(layer.nsteps, layer.elements)] if layer.elements is not None else [])
+                shapes = [(layer.nsteps,)] + (
+                    [(layer.nsteps, layer.elements)]
+                    if layer.elements is not None
+                    else []
+                )
                 if valid.shape not in shapes:
                     raise ShapeError(
                         f"valid must have shape {' or '.join(map(str, shapes))} for layer {layer.name!r}, "
                         f"got {valid.shape}"
                     )
 
-    def _place(self, layer: Layer, times: np.ndarray | None, *, at: int | None = None) -> _Entry:
+    def _place(
+        self, layer: Layer, times: np.ndarray | None, *, at: int | None = None
+    ) -> _Entry:
         """Build ``layer`` (scene and sidebar) under ``/<first tag>/<layer.name>``, list it (at index ``at``) and push
         the current step to it, or remove what it built and re-raise."""
         tag = layer.tags[0]
         if tag not in self._tags:
-            self._tags[tag] = _Tag(self.server.scene.add_frame(f"/{tag}", show_axes=False))
+            self._tags[tag] = _Tag(
+                self.server.scene.add_frame(f"/{tag}", show_axes=False)
+            )
         layer.viewer = self
         layer.apply_theme(self.theme)
         root = f"/{tag}/{layer.name}"
-        entry = _Entry(layer, root, self.server.scene.add_frame(root, show_axes=False), times)
+        entry = _Entry(
+            layer, root, self.server.scene.add_frame(root, show_axes=False), times
+        )
         self._entries.insert(len(self._entries) if at is None else at, entry)
         try:
             layer.build(self.server.scene, root)
@@ -304,7 +363,10 @@ class Viewer:
         tags = [
             tag
             for tag in self.tags
-            if tag != "ground" and not all(isinstance(layer, PlotPanel | ImagePanel) for layer in self._tagged(tag))
+            if tag != "ground"
+            and not all(
+                isinstance(layer, PlotPanel | ImagePanel) for layer in self._tagged(tag)
+            )
         ]
         if len(tags) < 2:
             if self._boxes:
@@ -361,7 +423,11 @@ class Viewer:
             if tag not in self._tags:
                 raise UnknownNameError("tag", tag, valid=list(self._tags))
             pose = self._tags[tag].pose
-            return np.array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]) if pose is None else pose.copy()
+            return (
+                np.array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0])
+                if pose is None
+                else pose.copy()
+            )
 
     def set_fps(self, fps: float) -> None:
         """Play the timeline at ``fps`` steps per second, such as the frame rate of the clip on screen.
@@ -394,7 +460,11 @@ class Viewer:
             for tag in self._boxes:
                 # Through the sidebar: viser runs a checkbox's callback for a value set from code, which would show
                 # or hide every layer of the tag, not only those this call targets.
-                self.sidebar.set_value("Layers", _label(tag), value=any(layer.visible for layer in self._tagged(tag)))
+                self.sidebar.set_value(
+                    "Layers",
+                    _label(tag),
+                    value=any(layer.visible for layer in self._tagged(tag)),
+                )
 
     def set_theme(self, theme: Theme) -> None:
         """Apply ``theme`` to the page and to every layer (``Layer.apply_theme``), as at construction."""
@@ -410,7 +480,9 @@ class Viewer:
         With no argument, re-push the current step to every visible layer even if it already shows it; call this
         after editing the arrays of several layers in place (``Layer.redraw`` does it for one).
         """
-        if step is not None and (not isinstance(step, int | np.integer) or isinstance(step, bool)):
+        if step is not None and (
+            not isinstance(step, int | np.integer) or isinstance(step, bool)
+        ):
             raise ArgumentError(f"step must be an int, got {step!r}")
         if step is None or step == self.timeline.step:
             with self.lock:
@@ -439,7 +511,9 @@ class Viewer:
         ``record``; a sidebar callback may call it.
         """
         if fps is not None and not fps > 0.0:
-            raise ArgumentError(f"fps must be positive (None: the timeline's), got {fps}")
+            raise ArgumentError(
+                f"fps must be positive (None: the timeline's), got {fps}"
+            )
         path = Path(path)
         fps = self.timeline.fps if fps is None else float(fps)
         playing = self.timeline.playing
@@ -465,7 +539,8 @@ class Viewer:
         size: tuple[int, int] = (1920, 1080),
         fps: float | None = None,
         steps: Sequence[int] | None = None,
-        camera: tuple[np.ndarray | Sequence[float], np.ndarray | Sequence[float]] | None = None,
+        camera: tuple[np.ndarray | Sequence[float], np.ndarray | Sequence[float]]
+        | None = None,
         fov: float = _FOV,
         gpu: int | None = None,
         bitrate: float | None = None,
@@ -495,8 +570,14 @@ class Viewer:
         if suffix not in (".mp4", ".webm", ".png"):
             raise ArgumentError(f"record writes .mp4, .webm or .png, not {path.name!r}")
         nsteps = self.timeline.nsteps
-        whole = steps is None and suffix != ".png"  # the whole clip: framed as aim() frames it
-        steps = list(([self.timeline.step] if suffix == ".png" else range(nsteps)) if steps is None else steps)
+        whole = (
+            steps is None and suffix != ".png"
+        )  # the whole clip: framed as aim() frames it
+        steps = list(
+            ([self.timeline.step] if suffix == ".png" else range(nsteps))
+            if steps is None
+            else steps
+        )
         if not all(isinstance(step, int | np.integer) for step in steps):
             raise ArgumentError(f"steps must be integers, got {steps}")
         steps = [int(step) for step in steps]
@@ -508,9 +589,13 @@ class Viewer:
             raise ArgumentError(f"steps must lie in [0, {nsteps}), got {steps}")
         width, height = size = (int(size[0]), int(size[1]))
         if width < 2 or height < 2 or suffix != ".png" and (width % 2 or height % 2):
-            raise ArgumentError(f"size must be (width, height) with both even for a video, got {size}")
+            raise ArgumentError(
+                f"size must be (width, height) with both even for a video, got {size}"
+            )
         if fps is not None and not fps > 0.0:
-            raise ArgumentError(f"fps must be positive (None: the timeline's), got {fps}")
+            raise ArgumentError(
+                f"fps must be positive (None: the timeline's), got {fps}"
+            )
         if bitrate is not None and not bitrate > 0.0:
             raise ArgumentError(
                 f"bitrate must be positive (None: 8 Mbit/s scaled by the pixels over full HD), got {bitrate}"
@@ -518,20 +603,42 @@ class Viewer:
         if not 0.0 < fov < math.pi:
             raise ArgumentError(f"fov must lie in (0, pi) radians, got {fov}")
         if camera is not None and len(camera) != 2:
-            raise ArgumentError(f"camera must be a pair (position, look_at), got {len(camera)} items")
+            raise ArgumentError(
+                f"camera must be a pair (position, look_at), got {len(camera)} items"
+            )
         # The view aim() would choose, without moving the live browsers' cameras or ending the aim after each add.
-        framing = self._framing(None if whole else steps, _AZIMUTH, _ELEVATION, fov) if camera is None else camera
+        framing = (
+            self._framing(None if whole else steps, _AZIMUTH, _ELEVATION, fov)
+            if camera is None
+            else camera
+        )
         position, look_at = framing
-        position, look_at = np.asarray(position, dtype=np.float64), np.asarray(look_at, dtype=np.float64)
-        if position.shape not in ((3,), (len(steps), 3)) or look_at.shape != position.shape:
+        position, look_at = (
+            np.asarray(position, dtype=np.float64),
+            np.asarray(look_at, dtype=np.float64),
+        )
+        if (
+            position.shape not in ((3,), (len(steps), 3))
+            or look_at.shape != position.shape
+        ):
             raise ArgumentError(
                 f"camera must be (position, look_at), each (3,) or ({len(steps)}, 3) per step, got {position.shape} "
                 f"and {look_at.shape}"
             )
         fps = self.timeline.fps if fps is None else float(fps)
-        bits = 8e6 * width * height / (1920 * 1080) if bitrate is None else float(bitrate)
+        bits = (
+            8e6 * width * height / (1920 * 1080) if bitrate is None else float(bitrate)
+        )
         return _record(
-            self, path, steps=steps, size=size, camera=(position, look_at), fov=fov, gpu=gpu, fps=fps, bitrate=bits
+            self,
+            path,
+            steps=steps,
+            size=size,
+            camera=(position, look_at),
+            fov=fov,
+            gpu=gpu,
+            fps=fps,
+            bitrate=bits,
         )
 
     def aim(
@@ -562,15 +669,23 @@ class Viewer:
             raise ArgumentError(f"fov must lie in (0, pi) radians, got {fov}")
         if look_from is not None:
             if azimuth is not None:
-                raise ArgumentError(f"pass azimuth or look_from, not both: look_from sets the azimuth, got {azimuth}")
+                raise ArgumentError(
+                    f"pass azimuth or look_from, not both: look_from sets the azimuth, got {azimuth}"
+                )
             look_from = np.asarray(look_from, dtype=np.float64)
             if look_from.shape != (3,):
-                raise ShapeError(f"look_from must be a point (3,), got {look_from.shape}")
+                raise ShapeError(
+                    f"look_from must be a point (3,), got {look_from.shape}"
+                )
             if not np.all(np.isfinite(look_from)):
-                raise ArgumentError(f"look_from must be a finite point, got {look_from.tolist()}")
+                raise ArgumentError(
+                    f"look_from must be a finite point, got {look_from.tolist()}"
+                )
         azimuth = _AZIMUTH if azimuth is None else azimuth
         with self.lock:
-            position, look_at = self._framing(steps, azimuth, elevation, fov, look_from=look_from)
+            position, look_at = self._framing(
+                steps, azimuth, elevation, fov, look_from=look_from
+            )
             self._aimed = True
             self._point_cameras(position, look_at, fov)
         return position, look_at
@@ -588,7 +703,10 @@ class Viewer:
         """``(position, look_at)`` of ``aim``, without moving a camera; ``look_from`` replaces ``azimuth``, and
         ``remember`` keeps each layer's boxes for the next call (the automatic aim of ``add``)."""
         if steps is not None and len(steps := list(steps)) > _AIM_STEPS:
-            steps = [steps[int(index)] for index in np.linspace(0, len(steps) - 1, _AIM_STEPS).round()]
+            steps = [
+                steps[int(index)]
+                for index in np.linspace(0, len(steps) - 1, _AIM_STEPS).round()
+            ]
         lows, highs = [np.empty((0, 3))], [np.empty((0, 3))]
         for entry in self._entries:
             if entry.layer.visible:
@@ -602,18 +720,28 @@ class Viewer:
             low, high = _EMPTY_SCENE[0][None], _EMPTY_SCENE[1][None]
         middle = (low.min(axis=0) + high.max(axis=0)) / 2.0
         up = np.asarray(self.theme.up_vector)
-        side = np.cross(np.array([0.0, 0.0, 1.0]) if abs(up[2]) < 0.9 else np.array([1.0, 0.0, 0.0]), up)
+        side = np.cross(
+            np.array([0.0, 0.0, 1.0])
+            if abs(up[2]) < 0.9
+            else np.array([1.0, 0.0, 0.0]),
+            up,
+        )
         side /= np.linalg.norm(side)
         forward = np.cross(up, side)
         if look_from is not None:
-            across, ahead = float((look_from - middle) @ side), float((look_from - middle) @ forward)
+            across, ahead = (
+                float((look_from - middle) @ side),
+                float((look_from - middle) @ forward),
+            )
             if not math.hypot(across, ahead) > 1e-9:  # also NaN
                 raise ArgumentError(
                     f"look_from must be a finite point off the up axis through the middle {middle.tolist()} of what "
                     f"aim frames, got {look_from.tolist()}"
                 )
             azimuth = math.atan2(ahead, across)
-        direction = math.cos(elevation) * (math.cos(azimuth) * side + math.sin(azimuth) * forward)
+        direction = math.cos(elevation) * (
+            math.cos(azimuth) * side + math.sin(azimuth) * forward
+        )
         direction = direction + math.sin(elevation) * up
         right = np.cross(up, direction)
         right /= np.linalg.norm(right)
@@ -622,33 +750,56 @@ class Viewer:
         # near corners of that box lie far outside what a thin moving robot covers, and the robot came out half the
         # size. The corners are never listed: over a box of centre c and half extent h, x . w peaks at
         # c . w + h . |w|, so each linear bound below is one product per box.
-        centre, half = (low + high) / 2.0 - middle, (high - low) / 2.0  # (M, 3), from the middle: one box stays exact
+        centre, half = (
+            (low + high) / 2.0 - middle,
+            (high - low) / 2.0,
+        )  # (M, 3), from the middle: one box stays exact
         axes = np.stack([right, screen_up, direction])
-        seen, reach = centre @ axes.T, half @ np.abs(axes).T  # (M, 3) along the view's own axes
-        center = middle + ((seen - reach).min(axis=0) + (seen + reach).max(axis=0)) / 2.0 @ axes
+        seen, reach = (
+            centre @ axes.T,
+            half @ np.abs(axes).T,
+        )  # (M, 3) along the view's own axes
+        center = (
+            middle
+            + ((seen - reach).min(axis=0) + (seen + reach).max(axis=0)) / 2.0 @ axes
+        )
         # The nearest distance at which every corner projects inside the filled part of a 16:9 view: a corner at
         # offset o from the centre needs o . direction + |o . screen_up| / tan_y, and the same across the width.
         tan_y = _AIM_FILL * math.tan(fov / 2.0)
         tall, wide = screen_up / tan_y, right / (tan_y * _AIM_ASPECT)
-        edges = np.stack([direction + tall, direction - tall, direction + wide, direction - wide])
+        edges = np.stack(
+            [direction + tall, direction - tall, direction + wide, direction - wide]
+        )
         offsets = centre - (center - middle)
         distance = max(float((offsets @ edges.T + half @ np.abs(edges).T).max()), 1e-3)
         return center + distance * direction, center
 
-    def _read_bounds(self, entry: _Entry, steps: list[int] | None, *, remember: bool) -> tuple[np.ndarray, np.ndarray]:
+    def _read_bounds(
+        self, entry: _Entry, steps: list[int] | None, *, remember: bool
+    ) -> tuple[np.ndarray, np.ndarray]:
         """``(low (M, 3), high (M, 3))``: ``Layer.bounds`` of ``entry``'s layer (each one box or a stack of boxes) at
         the samples that timeline ``steps`` show, or at most 32 evenly spaced samples of its own when ``steps`` is
         ``None``, each sample read once, in its tag's frame; a sample its ``(T,)`` ``valid`` marks invalid is skipped.
         With ``remember`` each sample's boxes are kept in ``entry.framed`` and served from there."""
         layer = entry.layer
-        if steps is None:  # a layer's own samples: a timeline that moves or grows asks for the ones already read
-            spread = np.linspace(0, layer.nsteps - 1, min(layer.nsteps, _AIM_STEPS)).round().astype(int)
+        if (
+            steps is None
+        ):  # a layer's own samples: a timeline that moves or grows asks for the ones already read
+            spread = (
+                np.linspace(0, layer.nsteps - 1, min(layer.nsteps, _AIM_STEPS))
+                .round()
+                .astype(int)
+            )
             samples = dict.fromkeys(spread.tolist())
         else:
             samples = dict.fromkeys(self._index(entry, step) for step in steps)
         lows, highs = [np.empty((0, 3))], [np.empty((0, 3))]
         for sample in samples:
-            if layer.valid is not None and layer.valid.ndim == 1 and not layer.valid[sample]:
+            if (
+                layer.valid is not None
+                and layer.valid.ndim == 1
+                and not layer.valid[sample]
+            ):
                 continue
             if remember and sample in entry.framed:
                 boxes = entry.framed[sample]
@@ -666,10 +817,17 @@ class Viewer:
                 highs.append(boxes[1])
         return np.concatenate(lows), np.concatenate(highs)
 
-    def _point_cameras(self, position: np.ndarray, look_at: np.ndarray, fov: float) -> None:
-        for camera in [self.server.initial_camera, *(client.camera for client in self.server.get_clients().values())]:
+    def _point_cameras(
+        self, position: np.ndarray, look_at: np.ndarray, fov: float
+    ) -> None:
+        for camera in [
+            self.server.initial_camera,
+            *(client.camera for client in self.server.get_clients().values()),
+        ]:
             camera.fov = fov
-            camera.position = position  # before look_at: a client's position drags its look_at along
+            camera.position = (
+                position  # before look_at: a client's position drags its look_at along
+            )
             camera.look_at = look_at
 
     def replace(self, old: Layer, new: Layer) -> None:
@@ -685,9 +843,13 @@ class Viewer:
         with self.lock:
             entry = self._entry(old)
             if self._holds(new):
-                raise ArgumentError(f"layer {new.name!r} is already in this viewer; replace takes a new layer object")
+                raise ArgumentError(
+                    f"layer {new.name!r} is already in this viewer; replace takes a new layer object"
+                )
             root = f"/{old.tags[0]}/{new.name}"
-            if new.name != old.name and any(other.root == root for other in self._entries):
+            if new.name != old.name and any(
+                other.root == root for other in self._entries
+            ):
                 raise ArgumentError(
                     f"tag {old.tags[0]!r} already has a layer named {new.name!r}; give the new layer another name"
                 )
@@ -759,7 +921,9 @@ class Viewer:
         """Whether ``layer`` (this object, not its name) is in the viewer."""
         return any(entry.layer is layer for entry in self._entries)
 
-    def on_pointer(self, kind: Literal["click", "rect-select"], callback: PointerCallback) -> None:
+    def on_pointer(
+        self, kind: Literal["click", "rect-select"], callback: PointerCallback
+    ) -> None:
         """Route scene clicks (``kind="click"``) or box selections (``"rect-select"``) to ``callback``.
 
         A click arrives as viser's ``SceneClickEvent`` (``ray_origin``, ``ray_direction``, ``screen_pos``), a box as
@@ -783,7 +947,11 @@ class Viewer:
         if self._pointer is not None:
             kind, callback = self._pointer
             scene = self.server.scene
-            (scene.remove_click_callback if kind == "click" else scene.remove_rect_select_callback)(callback)
+            (
+                scene.remove_click_callback
+                if kind == "click"
+                else scene.remove_rect_select_callback
+            )(callback)
             self._pointer = None
 
     def _fit_timeline(self) -> None:
@@ -802,7 +970,14 @@ class Viewer:
         if entry.times is None:
             return min(step, entry.layer.nsteps - 1)
         # The tolerance keeps a sample stamped exactly on a step from rounding to the previous one.
-        index = int(np.searchsorted(entry.times, step / self.timeline.fps + 1e-9, side="right")) - 1
+        index = (
+            int(
+                np.searchsorted(
+                    entry.times, step / self.timeline.fps + 1e-9, side="right"
+                )
+            )
+            - 1
+        )
         return min(max(index, 0), entry.layer.nsteps - 1)
 
     def _push(self, entry: _Entry, step: int, *, force: bool = True) -> None:

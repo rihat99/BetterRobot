@@ -43,7 +43,11 @@ class ArrowsLayer(Layer):
                 f"origins and vectors must have the same shape, got {self.origins.shape} and {self.vectors.shape}"
             )
         super().__init__(name, self.origins.shape[0])
-        self.shaft_radius, self.head_radius, self.head_length = shaft_radius, head_radius, head_length
+        self.shaft_radius, self.head_radius, self.head_length = (
+            shaft_radius,
+            head_radius,
+            head_length,
+        )
         self.min_length = min_length
         self._elements = self.origins.shape[1]
         self._colors = step_colors(colors, self.origins.shape[:2], convert=linear_uint8)
@@ -70,7 +74,10 @@ class ArrowsLayer(Layer):
 
     @override
     def bounds(self, step: int) -> Bounds | None:
-        origins, tips = self.origins[step], self.origins[step] + self.vectors[step] * np.float32(self.scale)
+        origins, tips = (
+            self.origins[step],
+            self.origins[step] + self.vectors[step] * np.float32(self.scale),
+        )
         if self.valid is not None and self.valid.ndim == 2:
             origins, tips = origins[self.valid[step]], tips[self.valid[step]]
         return box(np.concatenate([origins, tips]))
@@ -78,9 +85,14 @@ class ArrowsLayer(Layer):
     def _shown(self, step: int) -> tuple[np.ndarray, np.ndarray]:
         """The arrows drawn at ``step``: ``points (M, 2, 3)`` (tail, tip) and ``colors (M, 3)`` uint8, without the
         ones not longer than ``min_length`` and the ones a ``(T, N)`` ``valid`` marks invalid."""
-        origins, vectors = self.origins[step], self.vectors[step] * np.float32(self.scale)
+        origins, vectors = (
+            self.origins[step],
+            self.vectors[step] * np.float32(self.scale),
+        )
         shown = np.linalg.norm(vectors, axis=-1) > self.min_length
         if self.valid is not None and self.valid.ndim == 2:
             shown &= self.valid[step]
         colors = self._colors if self._colors.ndim == 2 else self._colors[step]
-        return np.stack([origins[shown], origins[shown] + vectors[shown]], axis=1), colors[shown]
+        return np.stack(
+            [origins[shown], origins[shown] + vectors[shown]], axis=1
+        ), colors[shown]

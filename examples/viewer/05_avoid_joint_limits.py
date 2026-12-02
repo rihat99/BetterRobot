@@ -28,59 +28,121 @@ from better_robot.viewer.tools import PoseGizmo
 import avoidance  # beside this file: the command line, robots and scripted run the avoidance demos share
 
 FRAME = "panda_hand"
-STEP, TURN, TICKS = 0.02, 4.5, 800  # rad per tick (the box needs no small step), rad, ticks of the scripted path
-FORMS = ("rows", "cost", "off")  # the GUI's choices: the limits as the box, as a cost term, or no limits
+STEP, TURN, TICKS = (
+    0.02,
+    4.5,
+    800,
+)  # rad per tick (the box needs no small step), rad, ticks of the scripted path
+FORMS = (
+    "rows",
+    "cost",
+    "off",
+)  # the GUI's choices: the limits as the box, as a cost term, or no limits
 AMBER, RED = (0.95, 0.65, 0.1), (0.9, 0.1, 0.1)
 
 
 def main() -> None:
     args = avoidance.arguments()
     model, q0, geometry = avoidance.load("panda")  # q0 (1, nq): the ready pose
-    start = forward_kinematics(model, q0).frame_poses[:, model.frame_id(FRAME)]  # (1, 7)
+    start = forward_kinematics(model, q0).frame_poses[
+        :, model.frame_id(FRAME)
+    ]  # (1, 7)
     lower, upper = model.lower_position_limit, model.upper_position_limit
 
     def unbounded() -> optim.Problem:
         """``terms.ik_problem`` without its bounds."""
-        problem = optim.Problem({"q": q0}, manifolds={"q": terms.RobotManifold(model)}, data={f"target/{FRAME}": start})
+        problem = optim.Problem(
+            {"q": q0},
+            manifolds={"q": terms.RobotManifold(model)},
+            data={f"target/{FRAME}": start},
+        )
         state = problem.cached(terms.kinematic_state(model), name="state")
-        problem.residual(f"pose/{FRAME}", terms.frame_pose(model, frame=FRAME, target=f"target/{FRAME}", state=state))
+        problem.residual(
+            f"pose/{FRAME}",
+            terms.frame_pose(model, frame=FRAME, target=f"target/{FRAME}", state=state),
+        )
         return problem
 
-    problems = {"rows": terms.ik_problem(model, {FRAME: start}, q0=q0), "cost": unbounded(), "off": unbounded()}
-    problems["cost"].residual("limits", terms.joint_limits(model, margin=0.05), weight=1e3)
+    problems = {
+        "rows": terms.ik_problem(model, {FRAME: start}, q0=q0),
+        "cost": unbounded(),
+        "off": unbounded(),
+    }
+    problems["cost"].residual(
+        "limits", terms.joint_limits(model, margin=0.05), weight=1e3
+    )
 
-    def tick(form: str, target: torch.Tensor, x: dict, warm: optim.QPSolution | None) -> tuple:
+    def tick(
+        form: str, target: torch.Tensor, x: dict, warm: optim.QPSolution | None
+    ) -> tuple:
         """One ``track`` step toward ``target (1, 7)``."""
-        return optim.track(problems[form].with_(data={f"target/{FRAME}": target}), x, warm=warm, step=STEP)
+        return optim.track(
+            problems[form].with_(data={f"target/{FRAME}": target}),
+            x,
+            warm=warm,
+            step=STEP,
+        )
 
     def look(q: torch.Tensor) -> tuple[np.ndarray, np.ndarray]:
         """The arm's joint positions ``(T, 7, 3)`` and how far each joint is inside its range ``(T, 7)`` (negative
         past a limit) of ``q (T, nq)``."""
         poses = forward_kinematics(model, q).joint_poses
-        return poses[:, 1:8, :3].numpy(), torch.minimum(q - lower, upper - q)[:, :7].numpy()
+        return poses[:, 1:8, :3].numpy(), torch.minimum(q - lower, upper - q)[
+            :, :7
+        ].numpy()
 
     viewer = avoidance.viewer(check=args.check)
 
-    def draw(group: str, q: torch.Tensor, offset: tuple[float, float, float] = (0.0, 0.0, 0.0)) -> list:
+    def draw(
+        group: str,
+        q: torch.Tensor,
+        offset: tuple[float, float, float] = (0.0, 0.0, 0.0),
+    ) -> list:
         """The robot at ``q (T, nq)`` and a marker on each joint at (amber) or past (red) its limit, under ``group``."""
         joints, inside = look(q)
         radii = np.full(7, 0.07)
         layers = [
-            RobotVisual(model, q, name="robot", geometry=geometry, root=avoidance.URDFS["panda"]),
-            SpheresLayer("at the limit", joints, radii=radii, colors=AMBER, opacity=0.8),
-            SpheresLayer("past the limit", joints, radii=radii, colors=RED, opacity=0.8),
+            RobotVisual(
+                model, q, name="robot", geometry=geometry, root=avoidance.URDFS["panda"]
+            ),
+            SpheresLayer(
+                "at the limit", joints, radii=radii, colors=AMBER, opacity=0.8
+            ),
+            SpheresLayer(
+                "past the limit", joints, radii=radii, colors=RED, opacity=0.8
+            ),
         ]
         viewer.add(layers[:1], tags=group, pose=offset)
-        viewer.add(layers[1:2], tags=(group, "markers"), pose=offset, valid=np.abs(inside) <= 1e-3)
-        viewer.add(layers[2:], tags=(group, "markers"), pose=offset, valid=inside < -1e-3)
+        viewer.add(
+            layers[1:2],
+            tags=(group, "markers"),
+            pose=offset,
+            valid=np.abs(inside) <= 1e-3,
+        )
+        viewer.add(
+            layers[2:], tags=(group, "markers"), pose=offset, valid=inside < -1e-3
+        )
         return layers
 
     if not (args.check or args.record):
-        follow(viewer, tick, look, draw("robot", q0), x=dict(problems["rows"].variables), start=start[0])
+        follow(
+            viewer,
+            tick,
+            look,
+            draw("robot", q0),
+            x=dict(problems["rows"].variables),
+            start=start[0],
+        )
         return
-    alpha = 0.5 - 0.5 * torch.cos(torch.linspace(0, 2 * math.pi, TICKS, dtype=torch.float64))
-    turns = lie.so3.exp(torch.stack([0 * alpha, 0 * alpha, TURN * alpha], dim=-1))  # (TICKS, 4) about hand z
-    path = torch.cat([start[:, :3].expand(TICKS, 3), lie.so3.compose(start[:, 3:], turns)], dim=-1)  # (TICKS, 7)
+    alpha = 0.5 - 0.5 * torch.cos(
+        torch.linspace(0, 2 * math.pi, TICKS, dtype=torch.float64)
+    )
+    turns = lie.so3.exp(
+        torch.stack([0 * alpha, 0 * alpha, TURN * alpha], dim=-1)
+    )  # (TICKS, 4) about hand z
+    path = torch.cat(
+        [start[:, :3].expand(TICKS, 3), lie.so3.compose(start[:, 3:], turns)], dim=-1
+    )  # (TICKS, 7)
     for side, form in enumerate(("off", "rows")):
         q, seconds = avoidance.run(tick, form, dict(problems[form].variables), path)
         inside = look(q)[1]
@@ -88,12 +150,22 @@ def main() -> None:
             f"limits {form:4s}: deepest joint {max(0.0, -inside.min()):.5f} rad past its limit "
             f"(panda_joint{int(inside.min(0).argmin()) + 1}), tick {1e3 * seconds:.1f} ms (median)"
         )
-        draw(form, q[::8], (0.0, 1.0 * side - 0.5, 0.0))  # every 8th tick: 100 Hz ticks at twice real time
+        draw(
+            form, q[::8], (0.0, 1.0 * side - 0.5, 0.0)
+        )  # every 8th tick: 100 Hz ticks at twice real time
     if args.record:
         avoidance.record(viewer, args.record)
 
 
-def follow(viewer: Viewer, tick: Callable, look: Callable, robot: list, *, x: dict, start: torch.Tensor) -> None:
+def follow(
+    viewer: Viewer,
+    tick: Callable,
+    look: Callable,
+    robot: list,
+    *,
+    x: dict,
+    start: torch.Tensor,
+) -> None:
     """Track a gizmo that starts at ``start (7,)`` until Ctrl-C, with the form the GUI selects, and redraw
     ``robot``'s layers after every tick."""
     with viewer.sidebar.section("Joint limits"):  # after the Robot and Layers sections
@@ -106,7 +178,9 @@ def follow(viewer: Viewer, tick: Callable, look: Callable, robot: list, *, x: di
         began = time.perf_counter()
         if form.value != last:  # another program: the warm start no longer fits
             warm, last = None, form.value
-        x, warm = tick(form.value, torch.from_numpy(gizmo.pose).to(start)[None], x, warm)
+        x, warm = tick(
+            form.value, torch.from_numpy(gizmo.pose).to(start)[None], x, warm
+        )
         seconds = time.perf_counter() - began
         joints, inside = look(x["q"])
         robot[0].update(x["q"])

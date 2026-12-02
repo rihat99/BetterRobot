@@ -26,34 +26,59 @@ def _takes_model_and_state(function: object) -> bool:
 
 
 STATE_FUNCTIONS = sorted(
-    name for package in PACKAGES for name in package.__all__ if _takes_model_and_state(getattr(package, name))
+    name
+    for package in PACKAGES
+    for name in package.__all__
+    if _takes_model_and_state(getattr(package, name))
 )
 
 
 @pytest.mark.parametrize("name", STATE_FUNCTIONS)
 def test_state_of_another_model_is_rejected(name: str) -> None:
-    function, (model, state), kwargs = build_case(name, torch.float64, torch.device("cpu"))
-    function(model.with_values(armature=model.armature + 0.1), state, **kwargs)  # same robot, new values: fine
+    function, (model, state), kwargs = build_case(
+        name, torch.float64, torch.device("cpu")
+    )
+    function(
+        model.with_values(armature=model.armature + 0.1), state, **kwargs
+    )  # same robot, new values: fine
     with pytest.raises(ModelError, match="whose structure differs"):
-        function(two_link_arm(torch.float64, axes=((1.0, 0.0, 0.0), (1.0, 0.0, 0.0))), state, **kwargs)
-    with pytest.raises(DtypeMismatchError, match=r"state\.dtype=torch\.float64 != model\.dtype=torch\.float32"):
+        function(
+            two_link_arm(torch.float64, axes=((1.0, 0.0, 0.0), (1.0, 0.0, 0.0))),
+            state,
+            **kwargs,
+        )
+    with pytest.raises(
+        DtypeMismatchError,
+        match=r"state\.dtype=torch\.float64 != model\.dtype=torch\.float32",
+    ):
         function(model.to(dtype=torch.float32), state, **kwargs)
     with pytest.raises(TypeError, match="state must be a KinematicState"):
         function(model, state.q, **kwargs)
 
 
 @pytest.mark.parametrize("name", STATE_FUNCTIONS)
-def test_state_of_a_copy_with_other_placements_or_a_wider_value_batch_is_rejected(name: str) -> None:
+def test_state_of_a_copy_with_other_placements_or_a_wider_value_batch_is_rejected(
+    name: str,
+) -> None:
     """The state's poses come from its model's placements: a copy with other placements would read stale poses, and
     a value batch wider than the state's has no state row to pair with."""
-    function, (model, state), kwargs = build_case(name, torch.float64, torch.device("cpu"))
+    function, (model, state), kwargs = build_case(
+        name, torch.float64, torch.device("cpu")
+    )
     for field in ("joint_placements", "frame_placements"):
         moved = getattr(model, field).clone()
         moved[..., -1, 0] += 5.0
         with pytest.raises(ModelError, match=f"other {field}"):
             function(model.with_values(**{field: moved}), state, **kwargs)
     with pytest.raises(ShapeError, match=r"does not broadcast to the state batch \(\)"):
-        function(model.with_values(body_inertias=model.body_inertias.expand(2, -1, -1)), state, **kwargs)
+        function(
+            model.with_values(body_inertias=model.body_inertias.expand(2, -1, -1)),
+            state,
+            **kwargs,
+        )
     # A deepcopy holds equal placements in tensors of its own; the message names that cause and the fix.
-    with pytest.raises(ModelError, match=r"after copy\.deepcopy, .* recompute the state with forward_kinematics"):
+    with pytest.raises(
+        ModelError,
+        match=r"after copy\.deepcopy, .* recompute the state with forward_kinematics",
+    ):
         function(copy.deepcopy(model), state, **kwargs)

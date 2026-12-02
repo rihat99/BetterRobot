@@ -102,16 +102,24 @@ def _static_jacobian(model, q, *, joint_id=None, frame_id=None, reference):
 def _finite_diff_dot(model, q, v, *, joint_id=None, frame_id=None, reference):
     q_plus = integrate(model, q, v * _FD_DT)
     q_minus = integrate(model, q, -v * _FD_DT)
-    j_plus = _static_jacobian(model, q_plus, joint_id=joint_id, frame_id=frame_id, reference=reference)
-    j_minus = _static_jacobian(model, q_minus, joint_id=joint_id, frame_id=frame_id, reference=reference)
+    j_plus = _static_jacobian(
+        model, q_plus, joint_id=joint_id, frame_id=frame_id, reference=reference
+    )
+    j_minus = _static_jacobian(
+        model, q_minus, joint_id=joint_id, frame_id=frame_id, reference=reference
+    )
     return (j_plus - j_minus) / (2.0 * _FD_DT)
 
 
 def _getter_dot(model, q, v, *, joint_id=None, frame_id=None, reference):
     state = forward_kinematics(model, q)
     if joint_id is not None:
-        return joint_jacobian_time_variation(model, state, v=v, joint=joint_id, reference=reference)
-    return frame_jacobian_time_variation(model, state, v=v, frame=frame_id, reference=reference)
+        return joint_jacobian_time_variation(
+            model, state, v=v, joint=joint_id, reference=reference
+        )
+    return frame_jacobian_time_variation(
+        model, state, v=v, frame=frame_id, reference=reference
+    )
 
 
 # ── finite-difference cross-checks ────────────────────────────────────────────
@@ -153,7 +161,9 @@ def test_jacrev_equals_jacfwd(chain):
 
     def evaluate(q_value, v_value):
         state = forward_kinematics(chain, q_value)
-        return joint_jacobian_time_variation(chain, state, v=v_value, joint=joint_id, reference="world")
+        return joint_jacobian_time_variation(
+            chain, state, v=v_value, joint=joint_id, reference="world"
+        )
 
     for argnums in (0, 1):
         reverse = torch.func.jacrev(evaluate, argnums=argnums)(q, v)
@@ -169,7 +179,9 @@ def test_time_variation_compiles_fullgraph(chain):
 
     def evaluate(q_value, v_value):
         state = forward_kinematics(chain, q_value)
-        return joint_jacobian_time_variation(chain, state, v=v_value, joint=joint_id, reference="world")
+        return joint_jacobian_time_variation(
+            chain, state, v=v_value, joint=joint_id, reference="world"
+        )
 
     compiled = torch.compile(evaluate, fullgraph=True, backend="eager")
     torch.testing.assert_close(compiled(q, v), evaluate(q, v))

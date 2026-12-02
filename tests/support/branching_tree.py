@@ -88,7 +88,11 @@ def make_branching_tree_body() -> IRModel:
     for joint_name in JOINT_NAMES:
         builder.add_body(joint_name, mass=70.0 / 24.0)
     builder.add_joint(
-        "root", kind=JointFreeFlyer(), parent="world", child=JOINT_NAMES[0], origin=se3.from_translation(offsets[0])
+        "root",
+        kind=JointFreeFlyer(),
+        parent="world",
+        child=JOINT_NAMES[0],
+        origin=se3.from_translation(offsets[0]),
     )
     for index in range(1, len(JOINT_NAMES)):
         builder.add_joint(

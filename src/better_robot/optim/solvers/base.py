@@ -66,7 +66,9 @@ class State:
     done: torch.Tensor = field(repr=False)  #: ``(B,)`` bool, per-problem convergence.
     solver: type[Solver]  #: the solver kind that made this state.
     iteration: int = 0  #: steps taken so far; 0 inside a ``Phase.step`` hook, whose count ``run`` keeps.
-    extra: dict[str, Any] = field(default_factory=dict, repr=False)  #: solver-owned (damping, moments, ...).
+    extra: dict[str, Any] = field(
+        default_factory=dict, repr=False
+    )  #: solver-owned (damping, moments, ...).
 
 
 DIAGNOSTICS = ("grad_norm", "step_norm", "accepted", "damping", "violation")
@@ -86,7 +88,11 @@ class Solver(ABC):
     @override
     def __repr__(self) -> str:
         # a setting left at None takes the dtype's default, so only the set ones are printed
-        settings = ", ".join(f"{name}={value!r}" for name, value in vars(self).items() if value is not None)
+        settings = ", ".join(
+            f"{name}={value!r}"
+            for name, value in vars(self).items()
+            if value is not None
+        )
         return f"{type(self).__name__}({settings})"
 
     @abstractmethod
@@ -99,10 +105,13 @@ class Solver(ABC):
         ``state`` was made for (see ``State``)."""
 
 
-def select(mask: torch.Tensor, new: dict[str, torch.Tensor], old: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+def select(
+    mask: torch.Tensor, new: dict[str, torch.Tensor], old: dict[str, torch.Tensor]
+) -> dict[str, torch.Tensor]:
     """Per batch element, take ``new`` where ``mask: (B,)`` is true, else ``old``."""
     return {
-        name: torch.where(mask.reshape(-1, *([1] * (value.ndim - 1))), value, old[name]) for name, value in new.items()
+        name: torch.where(mask.reshape(-1, *([1] * (value.ndim - 1))), value, old[name])
+        for name, value in new.items()
     }
 
 
@@ -130,7 +139,12 @@ def selected_terms(
 
 
 def nielsen(
-    state: State, decrease: torch.Tensor, predicted: torch.Tensor, taken: torch.Tensor, *, most: float
+    state: State,
+    decrease: torch.Tensor,
+    predicted: torch.Tensor,
+    taken: torch.Tensor,
+    *,
+    most: float,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """The damping and growth, each ``(B,)``, after a step from ``state`` (``extra["damping"]`` and
     ``extra["growth"]``), by Nielsen's rule on the ratio of the ``decrease`` of the loss to the ``predicted`` one.
@@ -143,8 +157,12 @@ def nielsen(
     damping, growth = state.extra["damping"], state.extra["growth"]
     ratio = decrease / predicted.clamp_min(1e-30)
     factor = (1.0 - (2.0 * ratio - 1.0) ** 3).clamp(min=1.0 / 3.0, max=most)
-    new_damping = (damping * torch.where(taken, factor, torch.where(state.done, 1.0, growth))).clamp(1e-12, 1e12)
-    return new_damping, torch.where(taken, 2.0, torch.where(state.done, growth, growth * 2.0))
+    new_damping = (
+        damping * torch.where(taken, factor, torch.where(state.done, 1.0, growth))
+    ).clamp(1e-12, 1e12)
+    return new_damping, torch.where(
+        taken, 2.0, torch.where(state.done, growth, growth * 2.0)
+    )
 
 
 def cost_only(problem: Problem, solver: Solver) -> None:
@@ -161,7 +179,9 @@ def tolerances(
     dtype: torch.dtype, gradient: float | None, loss: float | None, step: float | None
 ) -> tuple[float, float, float]:
     """Fill unset tolerances with values the dtype can resolve (gradient, relative loss, step)."""
-    default_gradient, default_loss, default_step = (1e-8, 1e-12, 1e-10) if dtype == torch.float64 else (1e-7, 0.0, 0.0)
+    default_gradient, default_loss, default_step = (
+        (1e-8, 1e-12, 1e-10) if dtype == torch.float64 else (1e-7, 0.0, 0.0)
+    )
     return (
         default_gradient if gradient is None else gradient,
         default_loss if loss is None else loss,
@@ -170,7 +190,9 @@ def tolerances(
 
 
 def no_step(
-    g: torch.Tensor, bounds: tuple[torch.Tensor, torch.Tensor] | None, loss: torch.Tensor
+    g: torch.Tensor,
+    bounds: tuple[torch.Tensor, torch.Tensor] | None,
+    loss: torch.Tensor,
 ) -> dict[str, torch.Tensor]:
     """The diagnostic keys of a state no step has made, from the gradient ``g: (B, n)`` at its ``x`` and the step
     bounds there: ``init`` writes them so that its state has the keys of a stepped one (one `kinematics.compiled` key
@@ -182,11 +204,15 @@ def no_step(
     }
 
 
-def unblocked(g: torch.Tensor, bounds: tuple[torch.Tensor, torch.Tensor] | None) -> torch.Tensor | bool:
+def unblocked(
+    g: torch.Tensor, bounds: tuple[torch.Tensor, torch.Tensor] | None
+) -> torch.Tensor | bool:
     """``(B, n)`` mask of the coordinates not held by an active step bound that the gradient ``g`` pushes against."""
     return True if bounds is None else ~blocked(g, *bounds)
 
 
-def projected(g: torch.Tensor, bounds: tuple[torch.Tensor, torch.Tensor] | None) -> torch.Tensor:
+def projected(
+    g: torch.Tensor, bounds: tuple[torch.Tensor, torch.Tensor] | None
+) -> torch.Tensor:
     """Gradient ``(B, n)`` with the entries that push against an active step bound zeroed."""
     return g * unblocked(g, bounds)

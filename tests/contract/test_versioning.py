@@ -8,7 +8,11 @@ import tomllib
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-DEPRECATION_WARNINGS = {"DeprecationWarning", "PendingDeprecationWarning", "FutureWarning"}
+DEPRECATION_WARNINGS = {
+    "DeprecationWarning",
+    "PendingDeprecationWarning",
+    "FutureWarning",
+}
 
 
 def test_version_is_pre_1_0() -> None:

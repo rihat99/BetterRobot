@@ -76,14 +76,21 @@ def from_matrix_raw(R: torch.Tensor) -> torch.Tensor:
     # 4 q_xyz q_xyzᵀ = R + Rᵀ + (1 - trace) I; 4 qw q_xyz = vee(R - Rᵀ); 4 qw² = 1 + trace.
     transpose = R.mT
     block = R + transpose + (1.0 - trace).unsqueeze(-1) * eye
-    skew = (R - transpose).flatten(-2)  # (..., 9); entries (2, 1), (0, 2), (1, 0) are 7, 2, 3
+    skew = (R - transpose).flatten(
+        -2
+    )  # (..., 9); entries (2, 1), (0, 2), (1, 0) are 7, 2, 3
     axial = torch.stack([skew[..., 7], skew[..., 2], skew[..., 3]], dim=-1)
     rows = torch.cat(
-        [torch.cat([block, axial.unsqueeze(-1)], dim=-1), torch.cat([axial, 1.0 + trace], dim=-1).unsqueeze(-2)],
+        [
+            torch.cat([block, axial.unsqueeze(-1)], dim=-1),
+            torch.cat([axial, 1.0 + trace], dim=-1).unsqueeze(-2),
+        ],
         dim=-2,
     )  # (..., 4, 4) = 4 q qᵀ
     # argmax returns the first of equal entries; flipped, the last, which the sign rule above asks for.
-    index = torch.where(trace > 0, 3, 2 - diagonal.flip(-1).argmax(-1, keepdim=True))  # (..., 1)
+    index = torch.where(
+        trace > 0, 3, 2 - diagonal.flip(-1).argmax(-1, keepdim=True)
+    )  # (..., 1)
     row = rows.gather(-2, index.unsqueeze(-1).expand(*index.shape, 4)).squeeze(-2)
     return row / row.norm(dim=-1, keepdim=True)
 
@@ -96,7 +103,9 @@ def identity(
 ) -> torch.Tensor:
     """SO3 identity quaternion ``(*batch_shape, 4)``."""
     out = torch.zeros((*batch_shape, 4), device=device, dtype=dtype)
-    out[..., 3].fill_(1.0)  # a stored Python number would be read back with .item() on CUDA
+    out[..., 3].fill_(
+        1.0
+    )  # a stored Python number would be read back with .item() on CUDA
     return out
 
 
@@ -145,7 +154,9 @@ def log_raw(q: torch.Tensor) -> torch.Tensor:
     # O((s / qw)⁴). Both formulas are unchanged when q is scaled, so the branches agree in value and in each partial
     # derivative at the cutoff, also for a q of norm not exactly 1. The clamp keeps the zero quaternion (padding, a
     # zeroed buffer) at a zero log with a finite gradient; it changes no q of squared norm above 1e-30.
-    factor_taylor = 6.0 * qw / torch.addcmul(sin_half2, qw, qw, value=3.0).clamp(min=1e-30)
+    factor_taylor = (
+        6.0 * qw / torch.addcmul(sin_half2, qw, qw, value=3.0).clamp(min=1e-30)
+    )
     factor = torch.where(use_taylor, factor_taylor, factor_full)
     return factor * qxyz
 
@@ -165,7 +176,9 @@ def exp_raw(w: torch.Tensor) -> torch.Tensor:
     half = theta / 2.0
     sin_half_over_theta_full = torch.sin(half) / theta.clamp(min=1e-30)
     sin_half_over_theta_taylor = 0.5 - theta2 / 48.0
-    sin_half_over_theta = torch.where(use_taylor, sin_half_over_theta_taylor, sin_half_over_theta_full)
+    sin_half_over_theta = torch.where(
+        use_taylor, sin_half_over_theta_taylor, sin_half_over_theta_full
+    )
     qxyz = sin_half_over_theta * w
     qw = torch.where(use_taylor, 1.0 - theta2 / 8.0, torch.cos(half))
     return torch.cat([qxyz, qw], dim=-1)
@@ -242,14 +255,19 @@ def to_euler(q: torch.Tensor) -> torch.Tensor:
     q = normalize_raw(q)
     qx, qy, qz, qw = q.unbind(dim=-1)
     sin_pitch = 2.0 * (qw * qy - qz * qx)
-    roll_sin, roll_cos = 2.0 * (qw * qx + qy * qz), 1.0 - 2.0 * (qx.square() + qy.square())
+    roll_sin, roll_cos = (
+        2.0 * (qw * qx + qy * qz),
+        1.0 - 2.0 * (qx.square() + qy.square()),
+    )
     # The regular formulas read atan2(~0, ~0) when cos(pitch) = hypot(roll_sin, roll_cos) is
     # rounding-sized; the band is set in angle (sqrt(eps) rad) because a sine band of a few
     # ulps is ~1e-3 rad in float32. Masked inputs keep both branches' gradients finite
     # (C-DIFF-3) and leave every other input bit-identical.
     lock = torch.hypot(roll_sin, roll_cos) < math.sqrt(torch.finfo(q.dtype).eps)
     zero, one = torch.zeros_like(qx), torch.ones_like(qx)
-    roll = torch.atan2(torch.where(lock, zero, roll_sin), torch.where(lock, one, roll_cos))
+    roll = torch.atan2(
+        torch.where(lock, zero, roll_sin), torch.where(lock, one, roll_cos)
+    )
     pitch = torch.asin(torch.where(lock, zero, sin_pitch).clamp(-1.0, 1.0))
     yaw = torch.atan2(
         torch.where(lock, zero, 2.0 * (qw * qz + qx * qy)),
@@ -257,9 +275,13 @@ def to_euler(q: torch.Tensor) -> torch.Tensor:
     )
     # At the lock q = +/-(qy(+/-pi/2) * qx(roll - +/-yaw)), so tan(combined / 2) = qx / qw for both signs.
     lock_qx, lock_qw = torch.where(lock, qx, zero), torch.where(lock, qw, one)
-    lock_roll = torch.atan2(2.0 * lock_qx * lock_qw, lock_qw.square() - lock_qx.square())
+    lock_roll = torch.atan2(
+        2.0 * lock_qx * lock_qw, lock_qw.square() - lock_qx.square()
+    )
     roll = torch.where(lock, lock_roll, roll)
-    pitch = torch.where(lock, torch.copysign(torch.full_like(pitch, math.pi / 2), sin_pitch), pitch)
+    pitch = torch.where(
+        lock, torch.copysign(torch.full_like(pitch, math.pi / 2), sin_pitch), pitch
+    )
     return torch.stack((roll, pitch, yaw), dim=-1)
 
 
@@ -277,7 +299,9 @@ def from_axis_angle_raw(axis: torch.Tensor, angle: torch.Tensor) -> torch.Tensor
     sin_h = torch.sin(half)
     cos_h = torch.cos(half)
     qxyz = sin_h.unsqueeze(-1) * axis
-    qw = cos_h.unsqueeze(-1).expand(*qxyz.shape[:-1], 1)  # the batch of axis and angle together
+    qw = cos_h.unsqueeze(-1).expand(
+        *qxyz.shape[:-1], 1
+    )  # the batch of axis and angle together
     return torch.cat([qxyz, qw], dim=-1)
 
 
@@ -305,11 +329,16 @@ def slerp(
     of ``q1``/``q2`` (scalar or tensor accepted; ``t`` outside ``[0, 1]``
     extrapolates along the geodesic).
     """
-    tensors: dict[str, tuple[object, tuple[int, ...]]] = {"q1": (q1, (4,)), "q2": (q2, (4,))}
+    tensors: dict[str, tuple[object, tuple[int, ...]]] = {
+        "q1": (q1, (4,)),
+        "q2": (q2, (4,)),
+    }
     if isinstance(t, torch.Tensor):
         tensors["t"] = (t, ())
     check_tensors(**tensors)
-    t = torch.as_tensor(t, dtype=q1.dtype, device=q1.device).unsqueeze(-1)  # (..., 1): t has no event axis
+    t = torch.as_tensor(t, dtype=q1.dtype, device=q1.device).unsqueeze(
+        -1
+    )  # (..., 1): t has no event axis
 
     dot = (q1 * q2).sum(dim=-1, keepdim=True)
     q2 = torch.where(dot < 0, -q2, q2)

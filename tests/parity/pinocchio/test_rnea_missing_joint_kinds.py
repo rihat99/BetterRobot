@@ -7,7 +7,13 @@ import pinocchio as pin
 import pytest
 import torch
 
-from better_robot.model.joints import JointHelical, JointPlanar, JointRevolute, JointRevoluteUnbounded, JointTranslation
+from better_robot.model.joints import (
+    JointHelical,
+    JointPlanar,
+    JointRevolute,
+    JointRevoluteUnbounded,
+    JointTranslation,
+)
 from better_robot.io import ModelBuilder, build_model
 from better_robot.dynamics import inverse_dynamics
 from better_robot.kinematics import forward_kinematics

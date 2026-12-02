@@ -21,12 +21,19 @@ def test_only_the_decided_packages_exist() -> None:
     on_disk = {
         path.stem
         for path in SRC.iterdir()
-        if not path.name.startswith("_") and (path.suffix == ".py" or any(path.glob("*.py")))
+        if not path.name.startswith("_")
+        and (path.suffix == ".py" or any(path.glob("*.py")))
     }
-    listed = {name for name in better_robot.__all__ if inspect.ismodule(getattr(better_robot, name))}
+    listed = {
+        name
+        for name in better_robot.__all__
+        if inspect.ismodule(getattr(better_robot, name))
+    }
     assert sorted(on_disk) == sorted(listed)
 
 
 def test_raw_kernels_are_not_public() -> None:
     """Raw tensor passes stay below the state API: no ``*_raw`` name anywhere in the ``__all__`` tree."""
-    assert [path for path in public_objects("better_robot") if path.endswith("_raw")] == []
+    assert [
+        path for path in public_objects("better_robot") if path.endswith("_raw")
+    ] == []

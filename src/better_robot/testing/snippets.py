@@ -28,9 +28,13 @@ from typing import final
 __all__ = ["check_page", "outputs_match"]
 
 _FENCE = re.compile(
-    r"^(?P<indent>[ \t]*)```[ \t]*python(?P<info>[^\n]*)\n(?P<body>.*?)^(?P=indent)```[ \t]*$", re.M | re.S
+    r"^(?P<indent>[ \t]*)```[ \t]*python(?P<info>[^\n]*)\n(?P<body>.*?)^(?P=indent)```[ \t]*$",
+    re.M | re.S,
 )
-_OUTPUT = re.compile(r"(?P<indent>[ \t]*)```[ \t]*output[^\n]*\n(?P<body>.*?)^[ \t]*```[ \t]*$", re.M | re.S)
+_OUTPUT = re.compile(
+    r"(?P<indent>[ \t]*)```[ \t]*output[^\n]*\n(?P<body>.*?)^[ \t]*```[ \t]*$",
+    re.M | re.S,
+)
 _REASON = re.compile(r'data-reason="(?P<reason>[^"]*[^"\s][^"]*)"')
 _PYTHON_TAG = r"(?i:python|py|py3|python3|pycon|ipython)"
 # Every Python fence but the one the runner reads, ```python: another tag or case (```Python), four backticks or
@@ -88,12 +92,15 @@ def _page_fences(text: str) -> list[_Fence]:
     for match in _FENCE.finditer(text):
         indent = match["indent"]
         body = "".join(
-            line[len(indent) :] if line.startswith(indent) else line for line in match["body"].splitlines(True)
+            line[len(indent) :] if line.startswith(indent) else line
+            for line in match["body"].splitlines(True)
         )
         docked = _OUTPUT.match(text, match.end() + 1)
         output = None
         if docked:
-            output = "".join(line[len(indent) :] for line in docked["body"].splitlines(True))
+            output = "".join(
+                line[len(indent) :] for line in docked["body"].splitlines(True)
+            )
         reason = _REASON.search(match["info"])
         fences.append(
             _Fence(
@@ -120,7 +127,10 @@ def _numbers_match(expected: str, actual: str) -> bool:
 
 
 def _line_matches(expected: str, actual: str) -> bool:
-    expected_numbers, actual_numbers = _NUMBER.findall(expected), _NUMBER.findall(actual)
+    expected_numbers, actual_numbers = (
+        _NUMBER.findall(expected),
+        _NUMBER.findall(actual),
+    )
     return (
         _NUMBER.split(expected) == _NUMBER.split(actual)
         and len(expected_numbers) == len(actual_numbers)
@@ -144,7 +154,11 @@ def outputs_match(expected: str, actual: str) -> bool:
 
 
 def check_page(
-    page: Path, *, root: Path, folder_reasons: Mapping[str, str] | None = None, timeout_s: float = 120.0
+    page: Path,
+    *,
+    root: Path,
+    folder_reasons: Mapping[str, str] | None = None,
+    timeout_s: float = 120.0,
 ) -> int:
     """Run ``page``'s fences once and raise ``AssertionError`` on any problem; return the number of compared outputs.
 
@@ -155,20 +169,38 @@ def check_page(
     of the run.
     """
     name = page.relative_to(root).as_posix()
-    folder_reason = next((r for folder, r in (folder_reasons or {}).items() if name.startswith(folder)), None)
+    folder_reason = next(
+        (r for folder, r in (folder_reasons or {}).items() if name.startswith(folder)),
+        None,
+    )
     text = page.read_text()
     fences = _page_fences(text)
     problems = [
         f"{name}:{line} a Python fence the runner does not read: write ```python"
-        for line in (text.count("\n", 0, m.start()) + 1 for m in _UNREAD_PYTHON.finditer(text))
+        for line in (
+            text.count("\n", 0, m.start()) + 1 for m in _UNREAD_PYTHON.finditer(text)
+        )
     ]
     if folder_reason is None:
-        problems += [f"{name}:{f.line} opts out without data-reason" for f in fences if not f.runs and not f.reason]
-    problems += [f"{name}:{f.line} output under a fence that does not run" for f in fences if f.output and not f.runs]
+        problems += [
+            f"{name}:{f.line} opts out without data-reason"
+            for f in fences
+            if not f.runs and not f.reason
+        ]
+    problems += [
+        f"{name}:{f.line} output under a fence that does not run"
+        for f in fences
+        if f.output and not f.runs
+    ]
     running = [fence for fence in fences if fence.runs]
     compared = 0
     if running:
-        env = {**os.environ, "CUDA_VISIBLE_DEVICES": "", "OMP_NUM_THREADS": "2", "MPLBACKEND": "Agg"}
+        env = {
+            **os.environ,
+            "CUDA_VISIBLE_DEVICES": "",
+            "OMP_NUM_THREADS": "2",
+            "MPLBACKEND": "Agg",
+        }
         completed = subprocess.run(
             [sys.executable, "-c", _RUNNER, *(fence.body for fence in running)],
             cwd=root,
@@ -179,16 +211,23 @@ def check_page(
             check=False,
         )
         assert completed.returncode == 0, f"{name} failed:\n{completed.stderr[-4000:]}"
-        assert "__SNIPPET_OUTPUTS__" in completed.stderr, f"{name}: a fence ended the interpreter before the last fence"
+        assert "__SNIPPET_OUTPUTS__" in completed.stderr, (
+            f"{name}: a fence ended the interpreter before the last fence"
+        )
         outputs = json.loads(completed.stderr.rsplit("__SNIPPET_OUTPUTS__", 1)[1])
         if os.environ.get("BR_DOCS_CAPTURE") == "1":
-            target = Path(os.environ.get("BR_DOCS_CAPTURE_DIR", "/tmp/br_docs_outputs")) / f"{name}.outputs.json"
+            target = (
+                Path(os.environ.get("BR_DOCS_CAPTURE_DIR", "/tmp/br_docs_outputs"))
+                / f"{name}.outputs.json"
+            )
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(json.dumps(outputs, indent=1))
         for fence, actual in zip(running, outputs, strict=True):
             if fence.output is None:
                 if actual.strip():
-                    problems.append(f"{name}:{fence.line} prints but has no output fence:\n{actual}")
+                    problems.append(
+                        f"{name}:{fence.line} prints but has no output fence:\n{actual}"
+                    )
                 continue
             compared += 1
             if not outputs_match(fence.output, actual):

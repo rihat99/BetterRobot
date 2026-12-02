@@ -26,14 +26,32 @@ def main() -> int:
         description="Write, check or diff the public-API snapshot of a package.",
     )
     parser.add_argument("package", help="the importable package, such as better_robot")
-    parser.add_argument("snapshot", type=Path, help="its snapshot, such as tests/contract/public_api.json")
+    parser.add_argument(
+        "snapshot",
+        type=Path,
+        help="its snapshot, such as tests/contract/public_api.json",
+    )
     action = parser.add_mutually_exclusive_group(required=True)
-    action.add_argument("--write", action="store_true", help="rewrite the snapshot from the installed package")
-    action.add_argument("--check", action="store_true", help="print the differences; exit 1 when there are any")
-    action.add_argument("--diff", action="store_true", help="print the differences from an older snapshot")
+    action.add_argument(
+        "--write",
+        action="store_true",
+        help="rewrite the snapshot from the installed package",
+    )
+    action.add_argument(
+        "--check",
+        action="store_true",
+        help="print the differences; exit 1 when there are any",
+    )
+    action.add_argument(
+        "--diff",
+        action="store_true",
+        help="print the differences from an older snapshot",
+    )
     arguments = parser.parse_args()
     if arguments.write:
-        arguments.snapshot.write_text(json.dumps(public_api(arguments.package), indent=2, sort_keys=True) + "\n")
+        arguments.snapshot.write_text(
+            json.dumps(public_api(arguments.package), indent=2, sort_keys=True) + "\n"
+        )
         return 0
     lines = snapshot_differences(arguments.package, arguments.snapshot)
     sys.stdout.write("".join(f"{line}\n" for line in lines))

@@ -18,7 +18,32 @@ from better_robot.model import JointSpherical
 def make_branching_tree() -> br.Model:
     """A 24-body tree: a free-flyer root and 23 spherical joints, each 15 cm above its parent."""
     names = [f"j{index}" for index in range(24)]
-    parents = (-1, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 12, 12, 13, 14, 16, 17, 18, 19, 20, 21)
+    parents = (
+        -1,
+        0,
+        0,
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        12,
+        12,
+        12,
+        13,
+        14,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+    )
     builder = br.ModelBuilder("branching_tree")
     for name in names:
         builder.add_body(name)
@@ -36,12 +61,20 @@ def make_branching_tree() -> br.Model:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--no-viewer", action="store_true", help="Skip the viser viewer (useful in CI)")
-    parser.add_argument("--check", action="store_true", help="build the scene on the stand-in server and exit")
+    parser.add_argument(
+        "--no-viewer", action="store_true", help="Skip the viser viewer (useful in CI)"
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="build the scene on the stand-in server and exit",
+    )
     args = parser.parse_args()
 
     model = make_branching_tree()
-    print(f"Branching-tree body: njoints={model.njoints}, nq={model.nq}, nframes={model.nframes}")
+    print(
+        f"Branching-tree body: njoints={model.njoints}, nq={model.nq}, nframes={model.nframes}"
+    )
 
     # Forward kinematics at neutral pose
     q0 = model.q_neutral
@@ -49,8 +82,14 @@ def main() -> None:
     print(f"Root position: {state.joint_poses[0, :3]}")
 
     if not args.no_viewer:
-        viewer = br.Viewer(server=br.testing.FakeServer()) if args.check else br.Viewer(port=8081)
-        viewer.add(br.viewer.RobotVisual(model))  # no meshes for a programmatic body: the skeleton
+        viewer = (
+            br.Viewer(server=br.testing.FakeServer())
+            if args.check
+            else br.Viewer(port=8081)
+        )
+        viewer.add(
+            br.viewer.RobotVisual(model)
+        )  # no meshes for a programmatic body: the skeleton
         viewer.show()
         if args.check:
             print(f"{len(viewer.layers)} layers built on the stand-in server")

@@ -42,7 +42,9 @@ class MeshLayer(Layer):
         super().__init__(name, self.vertices.shape[0])
         self.faces = as_triangles(faces, vertices=self.vertices.shape[1])
         self.color = color
-        self.colors = None if colors is None else rgb_uint8(colors, (self.vertices.shape[1],))
+        self.colors = (
+            None if colors is None else rgb_uint8(colors, (self.vertices.shape[1],))
+        )
         self._store_opacity(opacity)
         self.flat_shading = flat_shading
         # (colour, vertex rows, faces into those rows) of each node; none for a static coloured mesh (one GLB node).
@@ -52,13 +54,18 @@ class MeshLayer(Layer):
         elif self.nsteps > 1:
             self._parts = _split_by_colour(self.faces, self.colors)
         self._nodes: list[tuple[Any, np.ndarray | slice]] = []
-        self._glb: tuple[Any, np.ndarray] | None = None  # a static coloured mesh: its node and the vertices it holds
+        self._glb: tuple[Any, np.ndarray] | None = (
+            None  # a static coloured mesh: its node and the vertices it holds
+        )
 
     @override
     def build(self, scene: Any, root: str) -> None:
         self._nodes = []
         if self.colors is not None and self.nsteps == 1:
-            self._glb = self._track(scene.add_glb(f"{root}/mesh", self._export())), self.vertices[0].copy()
+            self._glb = (
+                self._track(scene.add_glb(f"{root}/mesh", self._export())),
+                self.vertices[0].copy(),
+            )
             return
         for index, (colour, rows, faces) in enumerate(self._parts):
             node = scene.add_mesh_simple(
@@ -99,16 +106,22 @@ class MeshLayer(Layer):
         # darker than a plain mesh: give the matte one of the plain meshes. glTF's vertex colours are linear, the
         # plain meshes' sRGB; without normals the mesh is drawn faceted.
         assert self.colors is not None
-        visual = TextureVisuals(material=PBRMaterial(metallicFactor=0.0, roughnessFactor=1.0))
+        visual = TextureVisuals(
+            material=PBRMaterial(metallicFactor=0.0, roughnessFactor=1.0)
+        )
         linear = linear_uint8(self.colors / 255.0)
-        visual.vertex_attributes["color"] = np.concatenate([linear, np.full_like(linear[:, :1], 255)], 1)
+        visual.vertex_attributes["color"] = np.concatenate(
+            [linear, np.full_like(linear[:, :1], 255)], 1
+        )
         mesh = Trimesh(self.vertices[0], self.faces, visual=visual, process=False)
         glb = mesh.export(file_type="glb", include_normals=not self.flat_shading)
         assert isinstance(glb, bytes)
         return glb
 
 
-def _split_by_colour(faces: np.ndarray, colors: np.ndarray) -> list[tuple[np.ndarray, np.ndarray | slice, np.ndarray]]:
+def _split_by_colour(
+    faces: np.ndarray, colors: np.ndarray
+) -> list[tuple[np.ndarray, np.ndarray | slice, np.ndarray]]:
     """``faces (F, 3)`` grouped by the colour of their first vertex (``colors (V, 3)`` uint8): per colour, the colour,
     the vertex rows its faces use and those faces indexing the rows."""
     palette, which = np.unique(colors[faces[:, 0]], axis=0, return_inverse=True)
@@ -143,7 +156,9 @@ class MeshSpec:
 
     @override
     def __repr__(self) -> str:
-        return f"MeshSpec(V={len(self.vertices)}, F={len(self.faces)}, body={self.body})"
+        return (
+            f"MeshSpec(V={len(self.vertices)}, F={len(self.faces)}, body={self.body})"
+        )
 
 
 @final
@@ -154,7 +169,14 @@ class RigidMeshLayer(Layer):
     ``viewer.show()`` updates the scene (live tools).
     """
 
-    def __init__(self, name: str, meshes: list[MeshSpec], *, body_poses: np.ndarray, opacity: float = 1.0) -> None:
+    def __init__(
+        self,
+        name: str,
+        meshes: list[MeshSpec],
+        *,
+        body_poses: np.ndarray,
+        opacity: float = 1.0,
+    ) -> None:
         self.body_poses = as_frames(body_poses, 2, name="body_poses", width=7)
         super().__init__(name, self.body_poses.shape[0])
         n_bodies = self.body_poses.shape[1]
@@ -170,17 +192,33 @@ class RigidMeshLayer(Layer):
         self._store_opacity(opacity)
         self._bodies = np.array([spec.body for spec in meshes], dtype=np.int64)
         self._origins = (
-            np.stack([spec.origin for spec in meshes]).astype(np.float32) if meshes else np.zeros((0, 7), np.float32)
+            np.stack([spec.origin for spec in meshes]).astype(np.float32)
+            if meshes
+            else np.zeros((0, 7), np.float32)
         )
         # (M, 8, 3): the corners of each mesh's box in its body frame, what ``bounds`` moves per step.
-        lows = [np.asarray(spec.vertices, np.float32).reshape(-1, 3).min(axis=0) for spec in meshes]
-        highs = [np.asarray(spec.vertices, np.float32).reshape(-1, 3).max(axis=0) for spec in meshes]
+        lows = [
+            np.asarray(spec.vertices, np.float32).reshape(-1, 3).min(axis=0)
+            for spec in meshes
+        ]
+        highs = [
+            np.asarray(spec.vertices, np.float32).reshape(-1, 3).max(axis=0)
+            for spec in meshes
+        ]
         self._corners = np.array(
-            [np.stack(np.meshgrid(*zip(low, high)), -1).reshape(8, 3) for low, high in zip(lows, highs)], np.float32
+            [
+                np.stack(np.meshgrid(*zip(low, high)), -1).reshape(8, 3)
+                for low, high in zip(lows, highs)
+            ],
+            np.float32,
         ).reshape(-1, 8, 3)
         self._nodes: list[Any] = []
-        self._plain: list[Any] = []  # the nodes of meshes without their own colours, which take an opacity
-        self._own: list[tuple[Any, Any]] = []  # (node, trimesh) of each mesh with its own colours: a GLB
+        self._plain: list[
+            Any
+        ] = []  # the nodes of meshes without their own colours, which take an opacity
+        self._own: list[
+            tuple[Any, Any]
+        ] = []  # (node, trimesh) of each mesh with its own colours: a GLB
 
     @override
     def build(self, scene: Any, root: str) -> None:
@@ -188,8 +226,14 @@ class RigidMeshLayer(Layer):
         for index, spec in enumerate(self.meshes):
             name = f"{root}/mesh_{index}"
             if spec.trimesh is not None:
-                shadows = {key: value for key, value in self._surface().items() if key != "opacity"}
-                node = scene.add_glb(name, glb_data=_glb(spec.trimesh, self.opacity), **shadows)
+                shadows = {
+                    key: value
+                    for key, value in self._surface().items()
+                    if key != "opacity"
+                }
+                node = scene.add_glb(
+                    name, glb_data=_glb(spec.trimesh, self.opacity), **shadows
+                )
                 self._own.append((node, spec.trimesh))
             else:
                 node = scene.add_mesh_simple(
@@ -208,7 +252,9 @@ class RigidMeshLayer(Layer):
             return None
         # The corners of each mesh's own box stand in for its vertices: a clip of 300 k vertices frames in a millisecond.
         world = self._world(step)
-        corners = so3.act(torch.from_numpy(world[:, None, 3:]), torch.from_numpy(self._corners)).numpy()
+        corners = so3.act(
+            torch.from_numpy(world[:, None, 3:]), torch.from_numpy(self._corners)
+        ).numpy()
         return box(corners + world[:, None, :3])
 
     @override
@@ -222,7 +268,8 @@ class RigidMeshLayer(Layer):
     def _world(self, step: int) -> np.ndarray:
         """World poses ``(M, 7)`` of the meshes at ``step``: each body's pose composed with the mesh's origin."""
         return se3.compose(
-            torch.from_numpy(self.body_poses[step, self._bodies]), torch.from_numpy(self._origins)
+            torch.from_numpy(self.body_poses[step, self._bodies]),
+            torch.from_numpy(self._origins),
         ).numpy()
 
     def set_opacity(self, opacity: float) -> None:
@@ -250,10 +297,17 @@ def _glb(mesh: Any, opacity: float) -> bytes:
             if not isinstance(material, PBRMaterial):
                 material = mesh.visual.material = material.to_pbr()
         else:
-            colors, material = mesh.visual.vertex_colors, PBRMaterial(metallicFactor=1.0, roughnessFactor=1.0)
+            colors, material = (
+                mesh.visual.vertex_colors,
+                PBRMaterial(metallicFactor=1.0, roughnessFactor=1.0),
+            )
             mesh.visual = TextureVisuals(material=material)
             mesh.visual.vertex_attributes["color"] = colors
-        factor = material.baseColorFactor if material.baseColorFactor is not None else np.full(4, 255, np.uint8)
+        factor = (
+            material.baseColorFactor
+            if material.baseColorFactor is not None
+            else np.full(4, 255, np.uint8)
+        )
         material.baseColorFactor = [*factor[:3], round(float(factor[3]) * opacity)]
         material.alphaMode = "BLEND"
     glb = mesh.export(file_type="glb")
@@ -281,12 +335,16 @@ class SpheresLayer(Layer):
         super().__init__(name, self.centers.shape[0])
         self.radii = np.ascontiguousarray(radii, dtype=np.float32)
         if self.radii.shape != (self.centers.shape[1],):
-            raise ShapeError(f"radii must be (S,) = ({self.centers.shape[1]},), one per sphere, got {self.radii.shape}")
+            raise ShapeError(
+                f"radii must be (S,) = ({self.centers.shape[1]},), one per sphere, got {self.radii.shape}"
+            )
         self._colors = step_colors(colors, self.centers.shape[:2], convert=linear_uint8)
         self._store_opacity(opacity)
         self._elements = self.centers.shape[1]
         self._spheres: Any = None
-        self._scales = self.radii.copy()  # the radii the node holds: a push writes them only when they change
+        self._scales = (
+            self.radii.copy()
+        )  # the radii the node holds: a push writes them only when they change
 
     @override
     def build(self, scene: Any, root: str) -> None:
@@ -299,10 +357,14 @@ class SpheresLayer(Layer):
                 f"{root}/spheres",
                 sphere.vertices.astype(np.float32),
                 sphere.faces.astype(np.uint32),
-                batched_wxyzs=np.tile(np.array([1.0, 0.0, 0.0, 0.0], np.float32), (n, 1)),
+                batched_wxyzs=np.tile(
+                    np.array([1.0, 0.0, 0.0, 0.0], np.float32), (n, 1)
+                ),
                 batched_positions=self.centers[0],
                 batched_scales=self._scales,
-                batched_colors=self._colors if self._colors.ndim == 2 else self._colors[0],
+                batched_colors=self._colors
+                if self._colors.ndim == 2
+                else self._colors[0],
                 **self._surface(),
                 lod="off",
             )
@@ -321,8 +383,14 @@ class SpheresLayer(Layer):
         if self._colors.ndim == 3:
             self._spheres.batched_colors = self._colors[step]
         # Radius 0 hides an invalid sphere.
-        scales = self.radii * self.valid[step] if self.valid is not None and self.valid.ndim == 2 else self.radii
-        if not np.array_equal(scales, self._scales):  # an edit of radii, or another mask
+        scales = (
+            self.radii * self.valid[step]
+            if self.valid is not None and self.valid.ndim == 2
+            else self.radii
+        )
+        if not np.array_equal(
+            scales, self._scales
+        ):  # an edit of radii, or another mask
             self._spheres.batched_scales = self._scales = scales.copy()
 
     def set_opacity(self, opacity: float) -> None:

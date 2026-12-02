@@ -26,8 +26,12 @@ def _model_pair():
     inertia = torch.diag(torch.tensor([0.2, 0.3, 0.4]))
     builder = ModelBuilder("mimic_dynamics")
     root = builder.add_body("root", mass=1.0, inertia=inertia)
-    first = builder.add_body("first", mass=1.3, com=torch.tensor([0.2, 0.0, 0.0]), inertia=inertia)
-    second = builder.add_body("second", mass=0.7, com=torch.tensor([0.25, 0.0, 0.0]), inertia=inertia)
+    first = builder.add_body(
+        "first", mass=1.3, com=torch.tensor([0.2, 0.0, 0.0]), inertia=inertia
+    )
+    second = builder.add_body(
+        "second", mass=0.7, com=torch.tensor([0.25, 0.0, 0.0]), inertia=inertia
+    )
     builder.add_joint(
         "source",
         kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
@@ -52,7 +56,10 @@ def _model_pair():
     constrained_ir = builder.finalize()
     full_ir = dataclasses.replace(
         constrained_ir,
-        joints=[dataclasses.replace(joint, mimic_source=None) for joint in constrained_ir.joints],
+        joints=[
+            dataclasses.replace(joint, mimic_source=None)
+            for joint in constrained_ir.joints
+        ],
     )
     return (
         build_model(constrained_ir, dtype=torch.float64),
@@ -110,7 +117,11 @@ def test_projected_aba_matches_reduced_mass_and_bias_solve() -> None:
     bias_full = inverse_dynamics(full, state_full, v=v_full, a=torch.zeros_like(v_full))
     reduced_mass = EXPANSION.mT @ mass_full @ EXPANSION
     reduced_bias = bias_full @ EXPANSION
-    expected = torch.linalg.solve(reduced_mass, (tau - reduced_bias).unsqueeze(-1)).squeeze(-1)
+    expected = torch.linalg.solve(
+        reduced_mass, (tau - reduced_bias).unsqueeze(-1)
+    ).squeeze(-1)
 
-    actual = forward_dynamics(constrained, forward_kinematics(constrained, q), v=v, tau=tau)
+    actual = forward_dynamics(
+        constrained, forward_kinematics(constrained, q), v=v, tau=tau
+    )
     torch.testing.assert_close(actual, expected, rtol=1e-11, atol=1e-11)

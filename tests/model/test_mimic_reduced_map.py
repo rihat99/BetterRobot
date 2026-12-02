@@ -9,7 +9,13 @@ import torch
 
 from better_robot.exceptions import ModelError
 from better_robot.io import ModelBuilder, build_model
-from better_robot.kinematics.configuration import difference, full_configuration, full_tangent, integrate, mimic_plan
+from better_robot.kinematics.configuration import (
+    difference,
+    full_configuration,
+    full_tangent,
+    integrate,
+    mimic_plan,
+)
 from better_robot.model.joints import (
     JointHelical,
     JointPrismatic,
@@ -68,8 +74,12 @@ def test_reduced_and_full_layouts_and_affine_expansion_are_explicit() -> None:
     assert model.mimic_multipliers[target] == -2.0
     assert model.mimic_offsets[target] == 0.25
     plan = mimic_plan(model, dtype=torch.float64, device=_CPU)
-    torch.testing.assert_close(plan.q_expansion, torch.tensor([[1.0], [-2.0]], dtype=torch.float64))
-    torch.testing.assert_close(plan.q_offset, torch.tensor([0.0, 0.25], dtype=torch.float64))
+    torch.testing.assert_close(
+        plan.q_expansion, torch.tensor([[1.0], [-2.0]], dtype=torch.float64)
+    )
+    torch.testing.assert_close(
+        plan.q_offset, torch.tensor([0.0, 0.25], dtype=torch.float64)
+    )
     torch.testing.assert_close(plan.v_expansion, plan.q_expansion)
 
     q = torch.tensor([[[-0.1], [0.2]]], dtype=torch.float64, requires_grad=True)
@@ -86,10 +96,16 @@ def test_reduced_and_full_layouts_and_affine_expansion_are_explicit() -> None:
     "factory",
     (
         pytest.param(lambda: JointRevolute(axis=(0.0, 0.0, 1.0)), id="revolute_z"),
-        pytest.param(lambda: JointRevolute(axis=(0.6, 0.8, 0.0)), id="revolute_unaligned"),
+        pytest.param(
+            lambda: JointRevolute(axis=(0.6, 0.8, 0.0)), id="revolute_unaligned"
+        ),
         pytest.param(lambda: JointPrismatic(axis=(1.0, 0.0, 0.0)), id="prismatic_x"),
-        pytest.param(lambda: JointPrismatic(axis=(0.6, 0.0, 0.8)), id="prismatic_unaligned"),
-        pytest.param(lambda: JointHelical(axis=(0.0, 0.0, 1.0), pitch=0.2), id="helical"),
+        pytest.param(
+            lambda: JointPrismatic(axis=(0.6, 0.0, 0.8)), id="prismatic_unaligned"
+        ),
+        pytest.param(
+            lambda: JointHelical(axis=(0.0, 0.0, 1.0), pitch=0.2), id="helical"
+        ),
     ),
 )
 def test_every_supported_concrete_scalar_kind_builds_a_reduced_map(factory) -> None:
@@ -129,13 +145,22 @@ def test_every_supported_concrete_scalar_kind_builds_a_reduced_map(factory) -> N
     )
 
 
-def test_mimic_chains_resolve_to_the_public_root_with_composed_multiplier_and_offset() -> None:
+def test_mimic_chains_resolve_to_the_public_root_with_composed_multiplier_and_offset() -> (
+    None
+):
     builder = ModelBuilder("chain")
     root = builder.add_body("root")
     a = builder.add_body("a")
     b = builder.add_body("b")
     c = builder.add_body("c")
-    builder.add_joint("a_joint", kind=JointRevolute(axis=(0.0, 0.0, 1.0)), parent=root, child=a, lower=-2.0, upper=2.0)
+    builder.add_joint(
+        "a_joint",
+        kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
+        parent=root,
+        child=a,
+        lower=-2.0,
+        upper=2.0,
+    )
     builder.add_joint(
         "b_joint",
         kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
@@ -175,13 +200,27 @@ def test_cycles_and_unsupported_manifold_mimics_fail_at_build() -> None:
     root = cycle.add_body("root")
     a = cycle.add_body("a")
     b = cycle.add_body("b")
-    cycle.add_joint("a_joint", kind=JointRevolute(axis=(0.0, 0.0, 1.0)), parent=root, child=a, mimic_source="b_joint")
-    cycle.add_joint("b_joint", kind=JointRevolute(axis=(0.0, 0.0, 1.0)), parent=root, child=b, mimic_source="a_joint")
+    cycle.add_joint(
+        "a_joint",
+        kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
+        parent=root,
+        child=a,
+        mimic_source="b_joint",
+    )
+    cycle.add_joint(
+        "b_joint",
+        kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
+        parent=root,
+        child=b,
+        mimic_source="a_joint",
+    )
     with pytest.raises(ModelError, match="cycle"):
         build_model(cycle.finalize())
 
     ir = _mimic_ir()
-    target_index = next(i for i, joint in enumerate(ir.joints) if joint.name == "target_joint")
+    target_index = next(
+        i for i, joint in enumerate(ir.joints) if joint.name == "target_joint"
+    )
     ir.joints[target_index] = dataclasses.replace(
         ir.joints[target_index],
         joint=JointSpherical(),
@@ -208,7 +247,9 @@ def test_zero_multiplier_is_constant_only_when_offset_satisfies_target_limits() 
         pytest.param((None, None), (None, None), 0.0, 0.0, id="neither_limited"),
     ),
 )
-def test_a_missing_velocity_or_effort_limit_is_no_limit_in_the_mimic_reduction(source, target, velocity, effort):
+def test_a_missing_velocity_or_effort_limit_is_no_limit_in_the_mimic_reduction(
+    source, target, velocity, effort
+):
     """A stored 0.0 means no limit: a target without one leaves the source's, and a source without one takes the
     target's divided by the multiplier |-2| (velocity); an effort sum with an unlimited side stays unlimited."""
     ir = _mimic_ir()
@@ -235,7 +276,9 @@ def test_public_manifold_permutation_and_plans_skip_mimic_targets() -> None:
     q = torch.tensor([0.1], dtype=torch.float64)
     v = torch.tensor([-0.2], dtype=torch.float64)
     torch.testing.assert_close(difference(model, q, integrate(model, q, v)), v)
-    assert model.random_configuration(generator=torch.Generator().manual_seed(0)).shape == (model.nq,)
+    assert model.random_configuration(
+        generator=torch.Generator().manual_seed(0)
+    ).shape == (model.nq,)
 
     perm_q, perm_v = model.q_permutation(("target_joint", "source_joint"))
     torch.testing.assert_close(perm_q, torch.tensor([0]))

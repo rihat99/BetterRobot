@@ -22,7 +22,11 @@ Bounds = tuple[np.ndarray, np.ndarray]
 
 
 def as_frames(
-    array: np.ndarray | object, event_ndim: int, *, name: str = "array", width: int | None = None
+    array: np.ndarray | object,
+    event_ndim: int,
+    *,
+    name: str = "array",
+    width: int | None = None,
 ) -> np.ndarray:
     """Promote an array to ``(T, ...)`` float32: a static array (no leading axis) becomes ``T = 1``.
 
@@ -37,7 +41,9 @@ def as_frames(
         out = out[None]
     if out.ndim != event_ndim + 1 or (width is not None and out.shape[-1] != width):
         last = "" if width is None else f" with a last axis of {width}"
-        raise ShapeError(f"{name} must have {event_ndim} or {event_ndim + 1} axes{last}, got shape {out.shape}")
+        raise ShapeError(
+            f"{name} must have {event_ndim} or {event_ndim + 1} axes{last}, got shape {out.shape}"
+        )
     return np.ascontiguousarray(out)
 
 
@@ -61,10 +67,16 @@ def from_z(direction: np.ndarray) -> np.ndarray:
     """
     unit = torch.from_numpy(np.asarray(direction, dtype=np.float64))
     norm = torch.linalg.norm(unit, dim=-1, keepdim=True)
-    unit = torch.where(norm > 1e-12, unit / norm.clamp_min(1e-12), unit.new_tensor([0.0, 0.0, 1.0]))
-    turn = torch.stack([-unit[..., 1], unit[..., 0], torch.zeros_like(unit[..., 0])], dim=-1)  # z x unit
+    unit = torch.where(
+        norm > 1e-12, unit / norm.clamp_min(1e-12), unit.new_tensor([0.0, 0.0, 1.0])
+    )
+    turn = torch.stack(
+        [-unit[..., 1], unit[..., 0], torch.zeros_like(unit[..., 0])], dim=-1
+    )  # z x unit
     sine = torch.linalg.norm(turn, dim=-1, keepdim=True)
-    axis = torch.where(sine > 1e-9, turn / sine.clamp_min(1e-9), unit.new_tensor([1.0, 0.0, 0.0]))
+    axis = torch.where(
+        sine > 1e-9, turn / sine.clamp_min(1e-9), unit.new_tensor([1.0, 0.0, 0.0])
+    )
     return so3.exp(axis * torch.atan2(sine, unit[..., 2:])).numpy()
 
 
@@ -73,7 +85,9 @@ def as_triangles(faces: np.ndarray, *, vertices: int) -> np.ndarray:
     ``ShapeError``, an index outside ``[0, vertices)`` ``ArgumentError`` (the browser would draw it from garbage)."""
     index = np.asarray(faces)
     if index.ndim != 2 or index.shape[1] != 3:
-        raise ShapeError(f"faces must be (F, 3) vertex indices of triangles, got {index.shape}")
+        raise ShapeError(
+            f"faces must be (F, 3) vertex indices of triangles, got {index.shape}"
+        )
     if index.size and (np.min(index) < 0 or np.max(index) >= vertices):
         raise ArgumentError(
             f"faces must index the {vertices} vertices, from 0 to {vertices - 1}; got {np.min(index)} to {np.max(index)}"
@@ -107,13 +121,19 @@ class Layer(ABC):
     valid: np.ndarray | None = None
     #: The viewer the layer is in, set by ``Viewer.add`` and cleared by ``Viewer.remove``; ``redraw`` goes through it.
     viewer: Viewer | None = None
-    _elements: int | None = None  # set by a layer that hides single elements; read through ``elements``
+    _elements: int | None = (
+        None  # set by a layer that hides single elements; read through ``elements``
+    )
     #: Opacity in ``(0, 1]`` (1 is opaque) of the surfaces a mesh layer draws; ``set_opacity`` changes it.
     opacity: float = 1.0
 
-    def __init__(self, name: str, nsteps: int = 1, *, tags: str | Sequence[str] = ()) -> None:
+    def __init__(
+        self, name: str, nsteps: int = 1, *, tags: str | Sequence[str] = ()
+    ) -> None:
         if nsteps < 1:
-            raise ArgumentError(f"layer {name!r}: nsteps must be at least 1, got {nsteps}")
+            raise ArgumentError(
+                f"layer {name!r}: nsteps must be at least 1, got {nsteps}"
+            )
         self.name = name
         self.nsteps = nsteps
         self.tags = as_tags(tags) or (name,)
@@ -184,7 +204,9 @@ class Layer(ABC):
         The mesh layers implement it; a layer without surfaces (points, frames, lines, the grid, a panel) raises
         ``ArgumentError``.
         """
-        raise ArgumentError(f"{type(self).__name__} {self.name!r} draws no surface to fade; set_opacity is for meshes")
+        raise ArgumentError(
+            f"{type(self).__name__} {self.name!r} draws no surface to fade; set_opacity is for meshes"
+        )
 
     def dispose(self) -> None:
         """Remove every tracked handle from the scene, the last tracked first: a child node goes before its parent,
@@ -199,7 +221,9 @@ class Layer(ABC):
 
     def _store_opacity(self, opacity: float) -> None:
         """Keep ``opacity`` once it is in ``(0, 1]``: the one check of the constructors and ``set_opacity``."""
-        if not isinstance(opacity, Real) or not 0.0 < opacity <= 1.0:  # a string is no number, though float() reads one
+        if (
+            not isinstance(opacity, Real) or not 0.0 < opacity <= 1.0
+        ):  # a string is no number, though float() reads one
             raise ArgumentError(f"opacity must be in (0, 1], got {opacity!r}")
         self.opacity = float(opacity)
 
@@ -208,7 +232,11 @@ class Layer(ABC):
         or caught by a see-through surface. The shadow map ignores opacity: a glass at 0.2 would throw a solid shadow
         and wear the shadows of what it holds."""
         solid = self.opacity >= 1.0
-        return {"opacity": None if solid else self.opacity, "cast_shadow": solid, "receive_shadow": solid}
+        return {
+            "opacity": None if solid else self.opacity,
+            "cast_shadow": solid,
+            "receive_shadow": solid,
+        }
 
     def _fade(self, opacity: float, surfaces: list[Any] | None = None) -> None:
         """``set_opacity`` of a mesh layer: keep ``opacity`` and write ``_surface`` to ``surfaces`` (every tracked

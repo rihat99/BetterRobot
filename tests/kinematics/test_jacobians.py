@@ -13,7 +13,12 @@ from better_robot.io.builder import ModelBuilder
 from better_robot.io import build_model
 from better_robot.model import JointFreeFlyer, JointRevolute
 from better_robot.kinematics import forward_kinematics
-from better_robot.kinematics import frame_jacobian, integrate, joint_jacobian, point_jacobian
+from better_robot.kinematics import (
+    frame_jacobian,
+    integrate,
+    joint_jacobian,
+    point_jacobian,
+)
 from tests.support.robots import g1_urdf, one_revolute_arm_ir
 
 
@@ -79,20 +84,35 @@ def test_point_jacobian_matches_finite_differences_on_a_floating_base():
     model = load(g1_urdf(), root_joint=JointFreeFlyer(), dtype=torch.float64)
     generator = torch.Generator().manual_seed(0)
     q = integrate(
-        model, model.q_neutral.expand(3, -1), 0.3 * torch.randn(3, model.nv, generator=generator, dtype=torch.float64)
+        model,
+        model.q_neutral.expand(3, -1),
+        0.3 * torch.randn(3, model.nv, generator=generator, dtype=torch.float64),
     )
-    frames = ["left_ankle_roll_link", "right_wrist_yaw_link", "left_ankle_roll_link", "pelvis"]
+    frames = [
+        "left_ankle_roll_link",
+        "right_wrist_yaw_link",
+        "left_ankle_roll_link",
+        "pelvis",
+    ]
     points = 0.1 * torch.randn(len(frames), 3, generator=generator, dtype=torch.float64)
     ids = [model.frame_id(frame) for frame in frames]
 
     def positions(configuration):
-        transform = forward_kinematics(model, configuration).frame_transforms[..., ids, :, :]
-        return (transform[..., :3] @ points.unsqueeze(-1)).squeeze(-1) + transform[..., 3]
+        transform = forward_kinematics(model, configuration).frame_transforms[
+            ..., ids, :, :
+        ]
+        return (transform[..., :3] @ points.unsqueeze(-1)).squeeze(-1) + transform[
+            ..., 3
+        ]
 
     eps = 1e-6
     numeric = torch.stack(
         [
-            (positions(integrate(model, q, eps * e)) - positions(integrate(model, q, -eps * e))) / (2 * eps)
+            (
+                positions(integrate(model, q, eps * e))
+                - positions(integrate(model, q, -eps * e))
+            )
+            / (2 * eps)
             for e in torch.eye(model.nv, dtype=torch.float64)
         ],
         dim=-1,

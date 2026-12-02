@@ -18,7 +18,9 @@ def _as_pose(pose: np.ndarray) -> np.ndarray:
     """``pose`` as float32 ``(7,)``; another shape raises ``ShapeError``."""
     pose = np.asarray(pose, dtype=np.float32)
     if pose.shape != (7,):
-        raise ShapeError(f"pose must be (7,) = [x, y, z, qx, qy, qz, qw], got {pose.shape}")
+        raise ShapeError(
+            f"pose must be (7,) = [x, y, z, qx, qy, qz, qw], got {pose.shape}"
+        )
     return pose
 
 
@@ -62,15 +64,23 @@ class PoseGizmo:
             position=pose[:3],
             wxyz=pose[[6, 3, 4, 5]],
         )
-        self._callbacks: list[Callable[[np.ndarray], None]] = [on_change] if on_change else []
+        self._callbacks: list[Callable[[np.ndarray], None]] = (
+            [on_change] if on_change else []
+        )
         self._condition = threading.Condition()
         self._pending: np.ndarray | None = None
         self._busy = False
         self._closed = False
-        self._error: BaseException | None = None  # what a callback raised; the worker stopped on it
-        self._worker = threading.Thread(target=self._run, name=f"gizmo:{name}", daemon=True)
+        self._error: BaseException | None = (
+            None  # what a callback raised; the worker stopped on it
+        )
+        self._worker = threading.Thread(
+            target=self._run, name=f"gizmo:{name}", daemon=True
+        )
         self._worker.start()
-        self.handle.on_update(lambda _: self._submit())  # also fires on the drag's end phase
+        self.handle.on_update(
+            lambda _: self._submit()
+        )  # also fires on the drag's end phase
 
     @override
     def __repr__(self) -> str:
@@ -80,7 +90,9 @@ class PoseGizmo:
     def pose(self) -> np.ndarray:
         """Current pose ``(7,)`` in ``[x, y, z, qx, qy, qz, qw]`` order."""
         wxyz = np.asarray(self.handle.wxyz, dtype=np.float32)
-        return np.concatenate([np.asarray(self.handle.position, dtype=np.float32), wxyz[[1, 2, 3, 0]]])
+        return np.concatenate(
+            [np.asarray(self.handle.position, dtype=np.float32), wxyz[[1, 2, 3, 0]]]
+        )
 
     @pose.setter
     def pose(self, pose: np.ndarray) -> None:
@@ -98,7 +110,10 @@ class PoseGizmo:
         Raises what a callback raised, on every call once the worker has stopped on it.
         """
         with self._condition:
-            idle = self._condition.wait_for(lambda: not self._busy and (self._pending is None or self._closed), timeout)
+            idle = self._condition.wait_for(
+                lambda: not self._busy and (self._pending is None or self._closed),
+                timeout,
+            )
         if self._error is not None:
             raise self._error
         return idle
@@ -125,9 +140,13 @@ class PoseGizmo:
     def _run(self) -> None:
         while True:
             with self._condition:
-                self._condition.wait_for(lambda: self._pending is not None or self._closed)
+                self._condition.wait_for(
+                    lambda: self._pending is not None or self._closed
+                )
                 pose = self._pending
-                if self._closed or pose is None:  # remove() clears the pending pose as it closes
+                if (
+                    self._closed or pose is None
+                ):  # remove() clears the pending pose as it closes
                     return
                 self._pending, self._busy = None, True
             try:

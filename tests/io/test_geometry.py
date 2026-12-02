@@ -8,8 +8,22 @@ from pathlib import Path
 import pytest
 
 from better_robot.exceptions import UnknownNameError
-from better_robot.io import ModelBuilder, build_geometry, build_model, load, load_geometry
-from better_robot.model import AttachedShape, Box, Capsule, Cylinder, JointFixed, Mesh, Sphere
+from better_robot.io import (
+    ModelBuilder,
+    build_geometry,
+    build_model,
+    load,
+    load_geometry,
+)
+from better_robot.model import (
+    AttachedShape,
+    Box,
+    Capsule,
+    Cylinder,
+    JointFixed,
+    Mesh,
+    Sphere,
+)
 
 IDENTITY = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0)
 
@@ -35,15 +49,33 @@ def test_urdf_shapes_round_trip(tmp_path: Path) -> None:
     model = load(path)
     geometry = load_geometry(path, model)
     assert [attached.body for attached in geometry.shapes] == [model.body_id("arm")] * 5
-    assert [attached.collision for attached in geometry.shapes] == [False, False, False, False, True]
-    sphere, box, cylinder, mesh, collision_box = (attached.shape for attached in geometry.shapes)
-    assert sphere == Sphere(radius=0.05, placement=(0.0, 0.0, 0.1, 0.0, 0.0, 0.0, 1.0), color=(1.0, 0.0, 0.0, 1.0))
-    assert box == Box(size=(0.1, 0.2, 0.3), placement=IDENTITY, color=(0.0, 1.0, 0.0, 0.5))
+    assert [attached.collision for attached in geometry.shapes] == [
+        False,
+        False,
+        False,
+        False,
+        True,
+    ]
+    sphere, box, cylinder, mesh, collision_box = (
+        attached.shape for attached in geometry.shapes
+    )
+    assert sphere == Sphere(
+        radius=0.05,
+        placement=(0.0, 0.0, 0.1, 0.0, 0.0, 0.0, 1.0),
+        color=(1.0, 0.0, 0.0, 1.0),
+    )
+    assert box == Box(
+        size=(0.1, 0.2, 0.3), placement=IDENTITY, color=(0.0, 1.0, 0.0, 0.5)
+    )
     assert cylinder == Cylinder(radius=0.02, length=0.4, placement=IDENTITY)
-    assert mesh == Mesh(uri="package://shapes/arm.stl", scale=(1.0, 2.0, 3.0), placement=IDENTITY)
+    assert mesh == Mesh(
+        uri="package://shapes/arm.stl", scale=(1.0, 2.0, 3.0), placement=IDENTITY
+    )
     assert isinstance(collision_box, Box) and collision_box.size == (0.1, 0.1, 0.1)
     half = math.sin(math.pi / 4)
-    assert collision_box.placement == pytest.approx((0.0, 0.0, 0.2, 0.0, 0.0, half, half), abs=1e-6)
+    assert collision_box.placement == pytest.approx(
+        (0.0, 0.0, 0.2, 0.0, 0.0, half, half), abs=1e-6
+    )
 
 
 def test_an_mjcf_geom_takes_the_colour_mujoco_draws_it_in(tmp_path: Path) -> None:
@@ -75,7 +107,9 @@ def test_builder_capsule_reaches_geometry() -> None:
     ir = _capsule_arm().finalize()
     model = build_model(ir)
     capsule = AttachedShape(
-        body=model.body_id("link"), shape=Capsule(radius=0.1, length=0.5, placement=IDENTITY), collision=True
+        body=model.body_id("link"),
+        shape=Capsule(radius=0.1, length=0.5, placement=IDENTITY),
+        collision=True,
     )
     assert build_geometry(ir, model).shapes == (capsule,)
 

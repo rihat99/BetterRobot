@@ -12,12 +12,20 @@ from ..manifolds import CIRCLE, EUCLIDEAN, JointManifold
 from .base import JointModel, _axis_column, _uniform, check_axis
 
 
-def _random_angle(generator: torch.Generator, lower: torch.Tensor, upper: torch.Tensor) -> torch.Tensor:
+def _random_angle(
+    generator: torch.Generator, lower: torch.Tensor, upper: torch.Tensor
+) -> torch.Tensor:
     """Uniform angle ``(1,)`` in ``[lower, upper]``; a missing limit is one turn from the other, and ``[-pi, pi]``
     replaces two missing limits."""
     finite_lower, finite_upper = torch.isfinite(lower), torch.isfinite(upper)
-    lower = torch.where(finite_lower, lower, torch.where(finite_upper, upper - 2.0 * torch.pi, -torch.pi))
-    upper = torch.where(finite_upper, upper, torch.where(finite_lower, lower + 2.0 * torch.pi, torch.pi))
+    lower = torch.where(
+        finite_lower,
+        lower,
+        torch.where(finite_upper, upper - 2.0 * torch.pi, -torch.pi),
+    )
+    upper = torch.where(
+        finite_upper, upper, torch.where(finite_lower, lower + 2.0 * torch.pi, torch.pi)
+    )
     return _uniform(generator, lower, upper)
 
 
@@ -48,7 +56,9 @@ class JointRevolute(JointModel):
         return torch.zeros(1)
 
     @override
-    def random(self, generator: torch.Generator, *, lower: torch.Tensor, upper: torch.Tensor) -> torch.Tensor:
+    def random(
+        self, generator: torch.Generator, *, lower: torch.Tensor, upper: torch.Tensor
+    ) -> torch.Tensor:
         return _random_angle(generator, lower, upper)
 
 
@@ -68,7 +78,9 @@ class JointRevoluteUnbounded(JointModel):
 
     @override
     def placement(self, q: torch.Tensor) -> torch.Tensor:
-        return se3.from_axis_angle_raw(q.new_tensor(self.axis), torch.atan2(q[..., 1], q[..., 0]))
+        return se3.from_axis_angle_raw(
+            q.new_tensor(self.axis), torch.atan2(q[..., 1], q[..., 0])
+        )
 
     @override
     def motion_subspace(self, q: torch.Tensor) -> torch.Tensor:
@@ -79,7 +91,13 @@ class JointRevoluteUnbounded(JointModel):
         return torch.tensor([1.0, 0.0])
 
     @override
-    def random(self, generator: torch.Generator, *, lower: torch.Tensor, upper: torch.Tensor) -> torch.Tensor:
+    def random(
+        self, generator: torch.Generator, *, lower: torch.Tensor, upper: torch.Tensor
+    ) -> torch.Tensor:
         # Drawn in the limits' dtype: a float32 (cos, sin) pair cast to float64 is not unit.
-        angle = (torch.rand(1, generator=generator, dtype=lower.dtype, device=lower.device) * 2.0 - 1.0) * torch.pi
+        angle = (
+            torch.rand(1, generator=generator, dtype=lower.dtype, device=lower.device)
+            * 2.0
+            - 1.0
+        ) * torch.pi
         return torch.cat((torch.cos(angle), torch.sin(angle)))

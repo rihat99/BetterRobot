@@ -17,7 +17,13 @@ from typing import TYPE_CHECKING, TypeGuard, final, override
 
 import torch
 
-from ..exceptions import ArgumentError, DeviceMismatchError, DtypeMismatchError, ModelError, ShapeError
+from ..exceptions import (
+    ArgumentError,
+    DeviceMismatchError,
+    DtypeMismatchError,
+    ModelError,
+    ShapeError,
+)
 from ..kinematics import KinematicState
 from ..lie.checks import check_index_tensor, check_tensor
 from ..model.model import Model
@@ -55,12 +61,25 @@ class RobotSpheres:
         """Check the three tables' types, dtypes, devices and shapes (one id, offset and radius per sphere)."""
         check_index_tensor("frame_ids", self.frame_ids, shape=("S",))
         count = self.frame_ids.shape[0]
-        check_tensor("offsets", self.offsets, shape=(count, 3), device=self.frame_ids.device, owner="frame_ids")
         check_tensor(
-            "radii", self.radii, shape=(count,), dtype=self.offsets.dtype, device=self.offsets.device, owner="offsets"
+            "offsets",
+            self.offsets,
+            shape=(count, 3),
+            device=self.frame_ids.device,
+            owner="frame_ids",
+        )
+        check_tensor(
+            "radii",
+            self.radii,
+            shape=(count,),
+            dtype=self.offsets.dtype,
+            device=self.offsets.device,
+            owner="offsets",
         )
         if self.radii.ndim != 1:
-            raise ShapeError(f"radii must have shape ({count},), one radius per sphere, got {tuple(self.radii.shape)}")
+            raise ShapeError(
+                f"radii must have shape ({count},), one radius per sphere, got {tuple(self.radii.shape)}"
+            )
 
     @override
     def __repr__(self) -> str:
@@ -69,7 +88,9 @@ class RobotSpheres:
 
     @classmethod
     def from_frames(
-        cls, model: Model, spheres: Mapping[str | int, Sequence[tuple[Sequence[float], float]]]
+        cls,
+        model: Model,
+        spheres: Mapping[str | int, Sequence[tuple[Sequence[float], float]]],
     ) -> RobotSpheres:
         """Build from ``{frame name or id: [(offset xyz, radius), ...]}``, in the model's dtype and device.
 
@@ -85,11 +106,18 @@ class RobotSpheres:
                 radii.append(radius)
         return cls(
             frame_ids=torch.tensor(frame_ids, dtype=torch.long, device=model.device),
-            offsets=torch.tensor(offsets, dtype=model.dtype, device=model.device).reshape(-1, 3),
+            offsets=torch.tensor(
+                offsets, dtype=model.dtype, device=model.device
+            ).reshape(-1, 3),
             radii=torch.tensor(radii, dtype=model.dtype, device=model.device),
         )
 
-    def to(self, *, device: torch.device | str | None = None, dtype: torch.dtype | None = None) -> RobotSpheres:
+    def to(
+        self,
+        *,
+        device: torch.device | str | None = None,
+        dtype: torch.dtype | None = None,
+    ) -> RobotSpheres:
         """Return the spheres on ``device``, floating ``offsets``/``radii`` in ``dtype``; ``frame_ids`` stay ``long``.
 
         As ``Tensor.to``, a tensor already on that device in that dtype is shared, not copied.
@@ -121,7 +149,9 @@ class RobotSpheres:
         return translation + (rotation * self.offsets[..., None, :]).sum(-1)
 
 
-def load_spheres(path: str | Path, model: Model) -> tuple[RobotSpheres, list[tuple[str, str]]]:
+def load_spheres(
+    path: str | Path, model: Model
+) -> tuple[RobotSpheres, list[tuple[str, str]]]:
     """The spheres of the sphere file at ``path`` on ``model``'s frames, and the frame pairs its self-collision ignores.
 
     A sphere file is JSON: ``"spheres"`` maps a frame name to its spheres ``[x, y, z, radius]`` (centre in that
@@ -141,13 +171,21 @@ def load_spheres(path: str | Path, model: Model) -> tuple[RobotSpheres, list[tup
         raise ModelError(f"{path}: not JSON: {error}") from error
     spheres = data.get("spheres") if isinstance(data, dict) else None
     ignore = data.get("ignore", []) if isinstance(data, dict) else None
-    if not (_sphere_table(spheres) and isinstance(ignore, list) and all(_ignore_row(row) for row in ignore)):
+    if not (
+        _sphere_table(spheres)
+        and isinstance(ignore, list)
+        and all(_ignore_row(row) for row in ignore)
+    ):
         raise ModelError(
             f'{path}: a sphere file holds "spheres": {{frame: [[x, y, z, radius], ...]}} with finite numbers and '
             'positive radii, and "ignore": [[frame, frame, reason], ...]'
         )
     robot = RobotSpheres.from_frames(
-        model, {frame: [(row[:3], row[3]) for row in entries] for frame, entries in spheres.items()}
+        model,
+        {
+            frame: [(row[:3], row[3]) for row in entries]
+            for frame, entries in spheres.items()
+        },
     )
     return robot, [(first, second) for first, second, _ in ignore]
 
@@ -160,7 +198,9 @@ def _sphere_table(spheres: object) -> TypeGuard[dict[str, list[list[float]]]]:
             isinstance(row, list)
             and len(row) == 4
             and all(
-                isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+                isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value)
                 for value in row
             )
             and row[3] > 0
@@ -172,7 +212,11 @@ def _sphere_table(spheres: object) -> TypeGuard[dict[str, list[list[float]]]]:
 
 def _ignore_row(row: object) -> bool:
     """Whether ``row`` is ``[frame_a, frame_b, reason]``, three strings."""
-    return isinstance(row, list) and len(row) == 3 and all(isinstance(value, str) for value in row)
+    return (
+        isinstance(row, list)
+        and len(row) == 3
+        and all(isinstance(value, str) for value in row)
+    )
 
 
 def self_collision_pairs(
@@ -188,7 +232,9 @@ def self_collision_pairs(
     (frame names or frame ids, either order; body ids are not accepted, since an int is read as a
     frame id), e.g. links whose meshes overlap at every reachable ``q``.
     """
-    ignored = {frozenset((model.frame_id(a), model.frame_id(b))) for a, b in (ignore or ())}
+    ignored = {
+        frozenset((model.frame_id(a), model.frame_id(b))) for a, b in (ignore or ())
+    }
     parents = model.parent_joint_ids
 
     def body(joint: int) -> int:
@@ -209,16 +255,26 @@ def self_collision_pairs(
             body_i, body_j = body_of[frame_i], body_of[frame_ids[j]]
             if frozenset((frame_i, frame_ids[j])) in ignored:
                 continue
-            if body_i != body_j and body(parents[body_i]) != body_j and body(parents[body_j]) != body_i:
+            if (
+                body_i != body_j
+                and body(parents[body_i]) != body_j
+                and body(parents[body_j]) != body_i
+            ):
                 pairs.append((i, j))
-    return torch.tensor(pairs, dtype=torch.long, device=spheres.frame_ids.device).reshape(-1, 2)
+    return torch.tensor(
+        pairs, dtype=torch.long, device=spheres.frame_ids.device
+    ).reshape(-1, 2)
 
 
-def self_distances(spheres: RobotSpheres, state: KinematicState, *, pairs: torch.Tensor) -> torch.Tensor:
+def self_distances(
+    spheres: RobotSpheres, state: KinematicState, *, pairs: torch.Tensor
+) -> torch.Tensor:
     """Signed distances ``(B..., P)`` between the sphere pairs ``pairs: (P, 2)``. Raises as `RobotSpheres.centers`, and
     ``ShapeError``/``DtypeMismatchError``/``DeviceMismatchError`` for ``pairs`` that is not a ``(P, 2)`` long tensor
     on the spheres' device."""
-    check_index_tensor("pairs", pairs, shape=("P", 2), device=spheres.frame_ids.device, owner="spheres")
+    check_index_tensor(
+        "pairs", pairs, shape=("P", 2), device=spheres.frame_ids.device, owner="spheres"
+    )
     centers = spheres.centers(state)
     first, second = pairs[:, 0], pairs[:, 1]
     try:  # as in centers: torch's range error (CPU) translated, no per-call read of the indices
@@ -228,7 +284,12 @@ def self_distances(spheres: RobotSpheres, state: KinematicState, *, pairs: torch
         raise ArgumentError(
             f"pairs holds a sphere index outside [0, {count}); build it with self_collision_pairs(model, spheres)"
         ) from error
-    return sphere_sphere_raw(centers[..., first, :], radius_a, center_b=centers[..., second, :], radius_b=radius_b)
+    return sphere_sphere_raw(
+        centers[..., first, :],
+        radius_a,
+        center_b=centers[..., second, :],
+        radius_b=radius_b,
+    )
 
 
 def _check_attached(name: str, values: torch.Tensor, state: KinematicState) -> None:
@@ -238,7 +299,9 @@ def _check_attached(name: str, values: torch.Tensor, state: KinematicState) -> N
         raise TypeError(f"state must be a KinematicState, got {type(state).__name__}")
     dtype, device = state.frame_transforms.dtype, state.frame_transforms.device
     if values.dtype != dtype:
-        raise DtypeMismatchError(f"{name}.dtype={values.dtype} != state.dtype={dtype}; pass {name}.to(dtype={dtype})")
+        raise DtypeMismatchError(
+            f"{name}.dtype={values.dtype} != state.dtype={dtype}; pass {name}.to(dtype={dtype})"
+        )
     if values.device != device:
         raise DeviceMismatchError(
             f"{name}.device={values.device} != state.device={device}; pass {name}.to(device={device})"

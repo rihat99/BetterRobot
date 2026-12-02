@@ -22,18 +22,30 @@ KNOTS, FPS = 120, 30.0
 
 
 def main() -> None:
-    model = br.load(g1_description.URDF_PATH, root_joint=br.JointFreeFlyer(), dtype=torch.float64)
-    markers = [n for n in model.frame_names if any(k in n for k in ("pelvis", "ankle_roll", "wrist_yaw", "head"))][:6]
+    model = br.load(
+        g1_description.URDF_PATH, root_joint=br.JointFreeFlyer(), dtype=torch.float64
+    )
+    markers = [
+        n
+        for n in model.frame_names
+        if any(k in n for k in ("pelvis", "ankle_roll", "wrist_yaw", "head"))
+    ][:6]
     marker_ids = [model.frame_id(n) for n in markers]
 
     # Synthetic clip: a walking-like reference, markers with noise and a few gross outliers.
     generator = torch.Generator().manual_seed(0)
     phase = torch.linspace(0, 6.28, KNOTS, dtype=torch.float64)[:, None]
     q_true = model.q_neutral.repeat(KNOTS, 1)
-    q_true[:, 7:] += 0.4 * torch.sin(phase + torch.arange(model.nq - 7, dtype=torch.float64))
+    q_true[:, 7:] += 0.4 * torch.sin(
+        phase + torch.arange(model.nq - 7, dtype=torch.float64)
+    )
     q_true[:, 0] += 0.5 * phase[:, 0] / 6.28
-    true_positions = forward_kinematics(model, q_true[None]).frame_poses[:, :, marker_ids, :3]  # (1, T, M, 3)
-    observed = true_positions + 0.005 * torch.randn(true_positions.shape, generator=generator, dtype=torch.float64)
+    true_positions = forward_kinematics(model, q_true[None]).frame_poses[
+        :, :, marker_ids, :3
+    ]  # (1, T, M, 3)
+    observed = true_positions + 0.005 * torch.randn(
+        true_positions.shape, generator=generator, dtype=torch.float64
+    )
     outliers = torch.rand(true_positions.shape[:-1], generator=generator) < 0.02
     observed[outliers] += 0.5
 
@@ -51,14 +63,22 @@ def main() -> None:
         kernel=optim.Huber(delta=0.03),
         window=1,
     )
-    problem.residual("smooth", terms.finite_difference(model, order=2, dt=1 / FPS), weight=1e-5)
-    problem.residual("rest", lambda q: q[..., 7:] - model.q_neutral[7:], weight=1e-3, window=1)
+    problem.residual(
+        "smooth", terms.finite_difference(model, order=2, dt=1 / FPS), weight=1e-5
+    )
+    problem.residual(
+        "rest", lambda q: q[..., 7:] - model.q_neutral[7:], weight=1e-3, window=1
+    )
 
     root_only = torch.zeros(KNOTS, model.nv, dtype=torch.bool)
     root_only[:, :6] = True
     phases = [
         optim.Phase(
-            optim.LevenbergMarquardt(), 5, name="root", free={"q": root_only.flatten()}, weights={"smooth": 0.0}
+            optim.LevenbergMarquardt(),
+            5,
+            name="root",
+            free={"q": root_only.flatten()},
+            weights={"smooth": 0.0},
         ),
         optim.Phase(optim.LBFGS(), 30, name="lbfgs"),
         optim.Phase(optim.LevenbergMarquardt(), 15, name="lm"),

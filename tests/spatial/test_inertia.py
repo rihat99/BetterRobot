@@ -27,7 +27,9 @@ TOLERANCE = 1e-12
 F64 = torch.float64
 
 
-def _random_inertia(seed: int, batch: int = 5) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+def _random_inertia(
+    seed: int, batch: int = 5
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Seeded ``mass (batch,)``, ``com (batch, 3)`` and symmetric positive ``rotational_inertia (batch, 3, 3)``."""
     generator = torch.Generator().manual_seed(seed)
     spread = torch.randn(batch, 3, 3, generator=generator, dtype=F64)
@@ -36,10 +38,16 @@ def _random_inertia(seed: int, batch: int = 5) -> tuple[torch.Tensor, torch.Tens
     return mass, com, spread @ spread.mT + 0.1 * torch.eye(3, dtype=F64)
 
 
-def _momentum_closed_form(mass: torch.Tensor, com: torch.Tensor, rotational: torch.Tensor, twist: torch.Tensor):
+def _momentum_closed_form(
+    mass: torch.Tensor, com: torch.Tensor, rotational: torch.Tensor, twist: torch.Tensor
+):
     """``I * v`` written out as Pinocchio's ``Inertia::__mult__``: ``f = m (v - c × w)``, ``n = I_c w + c × f``."""
-    linear = mass[..., None] * (twist[..., :3] - torch.linalg.cross(com, twist[..., 3:]))
-    angular = (rotational @ twist[..., 3:, None]).squeeze(-1) + torch.linalg.cross(com, linear)
+    linear = mass[..., None] * (
+        twist[..., :3] - torch.linalg.cross(com, twist[..., 3:])
+    )
+    angular = (rotational @ twist[..., 3:, None]).squeeze(-1) + torch.linalg.cross(
+        com, linear
+    )
     return torch.cat([linear, angular], dim=-1)
 
 
@@ -59,12 +67,18 @@ def test_inertia_from_mass_com_packs_the_layout(seed: int) -> None:
 
 
 def test_inertia_from_mass_com_stores_the_symmetric_part_and_broadcasts() -> None:
-    rotational = torch.tensor([[1.0, 0.2, 0.0], [0.4, 2.0, 0.0], [0.0, 0.0, 3.0]], dtype=F64)
+    rotational = torch.tensor(
+        [[1.0, 0.2, 0.0], [0.4, 2.0, 0.0], [0.0, 0.0, 3.0]], dtype=F64
+    )
     inertia = inertia_from_mass_com(
-        torch.tensor(2.0, dtype=F64), torch.zeros(4, 3, dtype=F64), rotational_inertia=rotational
+        torch.tensor(2.0, dtype=F64),
+        torch.zeros(4, 3, dtype=F64),
+        rotational_inertia=rotational,
     )
     assert inertia.shape == (4, 10)
-    torch.testing.assert_close(inertia[0, 4:10], torch.tensor([1.0, 2.0, 3.0, 0.3, 0.0, 0.0], dtype=F64))
+    torch.testing.assert_close(
+        inertia[0, 4:10], torch.tensor([1.0, 2.0, 3.0, 0.3, 0.0, 0.0], dtype=F64)
+    )
 
 
 @pytest.mark.parametrize("seed", SEEDS)
@@ -78,10 +92,14 @@ def test_rotational_inertia_unpacks_the_stored_entries(seed: int) -> None:
 @pytest.mark.parametrize("seed", SEEDS)
 def test_inertia_matrix_times_twist_is_the_momentum(seed: int) -> None:
     mass, com, rotational = _random_inertia(seed)
-    twist = torch.randn(5, 6, generator=torch.Generator().manual_seed(seed + 100), dtype=F64)
+    twist = torch.randn(
+        5, 6, generator=torch.Generator().manual_seed(seed + 100), dtype=F64
+    )
     inertia = inertia_from_mass_com(mass, com, rotational_inertia=rotational)
     momentum = (inertia_matrix(inertia) @ twist.unsqueeze(-1)).squeeze(-1)
-    error = float((momentum - _momentum_closed_form(mass, com, rotational, twist)).abs().max())
+    error = float(
+        (momentum - _momentum_closed_form(mass, com, rotational, twist)).abs().max()
+    )
     assert error <= TOLERANCE
 
 
@@ -98,14 +116,25 @@ def test_inertia_matrix_with_the_com_at_the_origin_is_block_diagonal() -> None:
 @pytest.mark.parametrize("seed", SEEDS)
 def test_shapes_match_pinocchio(seed: int) -> None:
     generator = torch.Generator().manual_seed(seed)
-    mass, radius, length = (torch.rand(3, generator=generator, dtype=F64) + 0.2).unbind()
+    mass, radius, length = (
+        torch.rand(3, generator=generator, dtype=F64) + 0.2
+    ).unbind()
     size = torch.rand(3, generator=generator, dtype=F64) + 0.1
     semi_axes = torch.rand(3, generator=generator, dtype=F64) + 0.1
     m, r, h = float(mass), float(radius), float(length)
     cases = {
-        "sphere": (inertia_of_sphere(mass, radius=radius), pin.Inertia.FromSphere(m, r)),
-        "box": (inertia_of_box(mass, size=size), pin.Inertia.FromBox(m, *size.tolist())),
-        "capsule": (inertia_of_capsule(mass, radius=radius, length=length), pin.Inertia.FromCapsule(m, r, h)),
+        "sphere": (
+            inertia_of_sphere(mass, radius=radius),
+            pin.Inertia.FromSphere(m, r),
+        ),
+        "box": (
+            inertia_of_box(mass, size=size),
+            pin.Inertia.FromBox(m, *size.tolist()),
+        ),
+        "capsule": (
+            inertia_of_capsule(mass, radius=radius, length=length),
+            pin.Inertia.FromCapsule(m, r, h),
+        ),
         "ellipsoid": (
             inertia_of_ellipsoid(mass, semi_axes=semi_axes),
             pin.Inertia.FromEllipsoid(m, *semi_axes.tolist()),
@@ -116,7 +145,9 @@ def test_shapes_match_pinocchio(seed: int) -> None:
         assert float(inertia[0]) == m, name
         assert torch.equal(inertia[1:4], torch.zeros(3, dtype=F64)), name
         assert torch.equal(inertia[7:10], torch.zeros(3, dtype=F64)), name
-        error = float(np.abs(_principal_moments(inertia) - np.diag(oracle.inertia)).max())
+        error = float(
+            np.abs(_principal_moments(inertia) - np.diag(oracle.inertia)).max()
+        )
         assert error <= TOLERANCE, name
 
 
@@ -124,8 +155,13 @@ def test_shape_limits_reduce_to_the_sphere() -> None:
     """A capsule of length 0 and an ellipsoid with equal semi-axes are spheres of the same mass and radius."""
     mass, radius = torch.tensor(3.0, dtype=F64), torch.tensor(0.7, dtype=F64)
     sphere = inertia_of_sphere(mass, radius=radius)
-    torch.testing.assert_close(inertia_of_capsule(mass, radius=radius, length=torch.tensor(0.0, dtype=F64)), sphere)
-    torch.testing.assert_close(inertia_of_ellipsoid(mass, semi_axes=radius.expand(3)), sphere)
+    torch.testing.assert_close(
+        inertia_of_capsule(mass, radius=radius, length=torch.tensor(0.0, dtype=F64)),
+        sphere,
+    )
+    torch.testing.assert_close(
+        inertia_of_ellipsoid(mass, semi_axes=radius.expand(3)), sphere
+    )
     cube = inertia_of_box(mass, size=torch.full((3,), 2.0, dtype=F64))
     torch.testing.assert_close(cube[4:7], torch.full((3,), 3.0 * 8.0 / 12.0, dtype=F64))
 
@@ -136,29 +172,47 @@ def test_a_capsule_of_radius_zero_is_a_rod_and_of_both_zero_a_point() -> None:
     mass, length = torch.tensor(3.0, dtype=F64), torch.tensor(2.0, dtype=F64)
     radius = torch.tensor(0.0, dtype=F64, requires_grad=True)
     rod = inertia_of_capsule(mass, radius=radius, length=length)
-    expected = torch.tensor([3.0, 0, 0, 0, 1.0, 1.0, 0, 0, 0, 0], dtype=F64)  # 3 * 2^2 / 12 = 1
+    expected = torch.tensor(
+        [3.0, 0, 0, 0, 1.0, 1.0, 0, 0, 0, 0], dtype=F64
+    )  # 3 * 2^2 / 12 = 1
     torch.testing.assert_close(rod.detach(), expected, rtol=0.0, atol=1e-15)
     (gradient,) = torch.autograd.grad(rod.sum(), radius)
     assert torch.isfinite(gradient)
-    point = inertia_of_capsule(mass, radius=torch.tensor(0.0, dtype=F64), length=torch.tensor(0.0, dtype=F64))
-    torch.testing.assert_close(point, torch.tensor([3.0, 0, 0, 0, 0, 0, 0, 0, 0, 0], dtype=F64), rtol=0.0, atol=0.0)
+    point = inertia_of_capsule(
+        mass, radius=torch.tensor(0.0, dtype=F64), length=torch.tensor(0.0, dtype=F64)
+    )
+    torch.testing.assert_close(
+        point,
+        torch.tensor([3.0, 0, 0, 0, 0, 0, 0, 0, 0, 0], dtype=F64),
+        rtol=0.0,
+        atol=0.0,
+    )
 
 
 def test_shapes_broadcast_and_keep_the_dtype() -> None:
     mass = torch.tensor([1.0, 2.0])
     assert inertia_of_sphere(mass, radius=torch.tensor(0.5)).shape == (2, 10)
     assert inertia_of_box(mass[:, None], size=torch.ones(3, 3)).shape == (2, 3, 10)
-    assert inertia_of_capsule(mass, radius=torch.tensor(0.1), length=torch.tensor([0.2, 0.3])).shape == (2, 10)
+    assert inertia_of_capsule(
+        mass, radius=torch.tensor(0.1), length=torch.tensor([0.2, 0.3])
+    ).shape == (2, 10)
     ellipsoid = inertia_of_ellipsoid(mass, semi_axes=torch.ones(2, 3))
     assert ellipsoid.shape == (2, 10)
     assert ellipsoid.dtype == torch.float32
 
 
 def test_shapes_are_differentiable() -> None:
-    mass, radius, length = (torch.tensor(value, dtype=F64, requires_grad=True) for value in (1.5, 0.3, 0.8))
-    assert torch.autograd.gradcheck(lambda m, r, h: inertia_of_capsule(m, radius=r, length=h), (mass, radius, length))
+    mass, radius, length = (
+        torch.tensor(value, dtype=F64, requires_grad=True) for value in (1.5, 0.3, 0.8)
+    )
+    assert torch.autograd.gradcheck(
+        lambda m, r, h: inertia_of_capsule(m, radius=r, length=h),
+        (mass, radius, length),
+    )
     semi_axes = torch.tensor([0.2, 0.3, 0.4], dtype=F64, requires_grad=True)
-    assert torch.autograd.gradcheck(lambda m, a: inertia_of_ellipsoid(m, semi_axes=a), (mass, semi_axes))
+    assert torch.autograd.gradcheck(
+        lambda m, a: inertia_of_ellipsoid(m, semi_axes=a), (mass, semi_axes)
+    )
 
 
 @pytest.mark.parametrize(
@@ -177,7 +231,9 @@ def test_shapes_are_differentiable() -> None:
             id="integer",
         ),
         pytest.param(
-            lambda: inertia_of_sphere(torch.tensor(1.0), radius=torch.tensor(0.1, dtype=F64)),
+            lambda: inertia_of_sphere(
+                torch.tensor(1.0), radius=torch.tensor(0.1, dtype=F64)
+            ),
             ValueError,
             r"radius.dtype=torch.float64 != mass.dtype=torch.float32",
             id="dtype",
@@ -195,14 +251,18 @@ def test_shapes_are_differentiable() -> None:
             id="semi-axes",
         ),
         pytest.param(
-            lambda: inertia_from_mass_com(torch.tensor(1.0), torch.zeros(3), rotational_inertia=torch.eye(4)),
+            lambda: inertia_from_mass_com(
+                torch.tensor(1.0), torch.zeros(3), rotational_inertia=torch.eye(4)
+            ),
             ValueError,
             r"rotational_inertia must have shape \(..., 3, 3\)",
             id="rotational-inertia",
         ),
         pytest.param(
             lambda: inertia_from_mass_com(
-                torch.tensor(1.0), torch.zeros(3, dtype=F64), rotational_inertia=torch.eye(3)
+                torch.tensor(1.0),
+                torch.zeros(3, dtype=F64),
+                rotational_inertia=torch.eye(3),
             ),
             ValueError,
             "com.dtype",
@@ -210,7 +270,9 @@ def test_shapes_are_differentiable() -> None:
         ),
     ],
 )
-def test_constructors_reject_wrong_types_shapes_and_dtypes(build, error: type, match: str) -> None:
+def test_constructors_reject_wrong_types_shapes_and_dtypes(
+    build, error: type, match: str
+) -> None:
     with pytest.raises(error, match=match):
         build()
 

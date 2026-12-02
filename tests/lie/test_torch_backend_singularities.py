@@ -45,7 +45,12 @@ def _input(name: str, theta: float, dtype: torch.dtype) -> torch.Tensor:
     V coefficients."""
     omega = torch.tensor([theta, 0.0, 0.0], dtype=dtype)
     xi = torch.cat([torch.tensor([0.1, -0.2, 0.3], dtype=dtype), omega])
-    return {"so3_exp": omega, "so3_log": so3.exp(omega), "se3_exp": xi, "se3_log": se3.exp(xi)}[name]
+    return {
+        "so3_exp": omega,
+        "so3_log": so3.exp(omega),
+        "se3_exp": xi,
+        "se3_log": se3.exp(xi),
+    }[name]
 
 
 @pytest.mark.parametrize(
@@ -87,7 +92,9 @@ def test_so3_exp_sum_gradient_at_identity_is_finite_and_correct() -> None:
         ("se3_log", se3.log),
     ],
 )
-@pytest.mark.parametrize("cutoff_ratio", [0.5, 2.0], ids=["taylor_branch", "full_branch"])
+@pytest.mark.parametrize(
+    "cutoff_ratio", [0.5, 2.0], ids=["taylor_branch", "full_branch"]
+)
 def test_fp32_gradcheck_on_both_sides_of_taylor_cutoff(name, op, cutoff_ratio) -> None:
     """Exercise both branches without finite-difference samples crossing them.
 
@@ -96,12 +103,18 @@ def test_fp32_gradcheck_on_both_sides_of_taylor_cutoff(name, op, cutoff_ratio) -
     tolerances account for fp32 output quantization divided by that step.
     """
     # log switches at tan²(theta / 2) = _LOG_SERIES_FP32, about theta² / 4; exp at theta² = _taylor_theta2
-    cutoff = 4.0 * _LOG_SERIES_FP32 if name.endswith("log") else _taylor_theta2(torch.float32)
+    cutoff = (
+        4.0 * _LOG_SERIES_FP32
+        if name.endswith("log")
+        else _taylor_theta2(torch.float32)
+    )
     theta = math.sqrt(cutoff) * cutoff_ratio
     value = _input(name, theta, torch.float32).requires_grad_(True)
 
     with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", message="Input #0 requires gradient and is not a double precision")
+        warnings.filterwarnings(
+            "ignore", message="Input #0 requires gradient and is not a double precision"
+        )
         assert torch.autograd.gradcheck(
             op,
             (value,),
@@ -111,16 +124,23 @@ def test_fp32_gradcheck_on_both_sides_of_taylor_cutoff(name, op, cutoff_ratio) -
         )
 
 
-def _round_trip_derivatives(group: str, theta: float, dtype: torch.dtype) -> tuple[torch.Tensor, torch.Tensor]:
+def _round_trip_derivatives(
+    group: str, theta: float, dtype: torch.dtype
+) -> tuple[torch.Tensor, torch.Tensor]:
     """Jacobian ``(8, n, n)`` and Hessian ``(8, n, n, n)`` of ``log(exp(x))`` at 8 tangents with rotation angle
     ``theta`` about seeded random axes; the SE3 ones carry a translation, which exposes the V coefficients."""
     generator = torch.Generator().manual_seed(0)
-    axis = torch.nn.functional.normalize(torch.randn(8, 3, generator=generator, dtype=torch.float64), dim=-1)
+    axis = torch.nn.functional.normalize(
+        torch.randn(8, 3, generator=generator, dtype=torch.float64), dim=-1
+    )
     if group == "so3":
         x, fn = theta * axis, lambda w: so3.log(so3.exp(w))
     else:
         translation = torch.randn(8, 3, generator=generator, dtype=torch.float64)
-        x, fn = torch.cat([translation, theta * axis], dim=-1), lambda xi: se3.log(se3.exp(xi))
+        x, fn = (
+            torch.cat([translation, theta * axis], dim=-1),
+            lambda xi: se3.log(se3.exp(xi)),
+        )
     x = x.to(dtype)
     jacobian = torch.func.vmap(torch.func.jacrev(fn))(x)
     return jacobian, torch.func.vmap(torch.func.jacrev(torch.func.jacrev(fn)))(x)
@@ -139,10 +159,30 @@ def test_log_exp_round_trip_derivatives_around_the_series_cutoffs(group, dtype) 
     eps = torch.finfo(dtype).eps
     switch = math.sqrt(_taylor_theta2(dtype))
     tangents_switch = math.sqrt(_series_theta2(dtype))
-    angles = [0.0, 1e-9, 0.5 * switch, 0.999 * switch, 1.001 * switch, 2.0 * switch, 0.05, 0.199, 0.201, 1.0, 3.0]
+    angles = [
+        0.0,
+        1e-9,
+        0.5 * switch,
+        0.999 * switch,
+        1.001 * switch,
+        2.0 * switch,
+        0.05,
+        0.199,
+        0.201,
+        1.0,
+        3.0,
+    ]
     for theta in angles + [0.999 * tangents_switch, 1.001 * tangents_switch]:
         jacobian, hessian = _round_trip_derivatives(group, theta, dtype)
         eye = torch.eye(jacobian.shape[-1], dtype=dtype).expand_as(jacobian)
-        torch.testing.assert_close(jacobian, eye, atol=32 * eps, rtol=0.0, msg=lambda text: f"theta={theta}: {text}")
+        torch.testing.assert_close(
+            jacobian,
+            eye,
+            atol=32 * eps,
+            rtol=0.0,
+            msg=lambda text: f"theta={theta}: {text}",
+        )
         bound = 32 * eps / max(theta, switch)
-        assert hessian.abs().max() <= bound, f"theta={theta}: |hessian| {hessian.abs().max():.2e} > {bound:.2e}"
+        assert hessian.abs().max() <= bound, (
+            f"theta={theta}: |hessian| {hessian.abs().max():.2e} > {bound:.2e}"
+        )

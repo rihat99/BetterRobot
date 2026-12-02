@@ -18,21 +18,36 @@ from better_robot.kinematics import KinematicState, forward_kinematics
 from better_robot.model import Model
 from tests.support.cases import failures
 
-from ._public_ops import CASE_NAMES, NOT_DRIVEN, PUBLIC_FUNCTIONS, build_case, tensors_of
+from ._public_ops import (
+    CASE_NAMES,
+    NOT_DRIVEN,
+    PUBLIC_FUNCTIONS,
+    build_case,
+    tensors_of,
+)
 
 BATCHES = ((2,), (3, 1))
 
 
 def _tensor_inputs(args: tuple, kwargs: dict) -> list[tuple[str | int, torch.Tensor]]:
     """Plain tensor arguments after the model (the state is a record, not an input tensor)."""
-    positional = [(index, value) for index, value in enumerate(args) if isinstance(value, torch.Tensor)]
-    return positional + [(name, value) for name, value in kwargs.items() if isinstance(value, torch.Tensor)]
+    positional = [
+        (index, value)
+        for index, value in enumerate(args)
+        if isinstance(value, torch.Tensor)
+    ]
+    return positional + [
+        (name, value)
+        for name, value in kwargs.items()
+        if isinstance(value, torch.Tensor)
+    ]
 
 
 ROBOT_CASES_WITH_TENSOR_INPUTS = tuple(
     name
     for name in CASE_NAMES
-    if "." not in name and _tensor_inputs(*build_case(name, torch.float64, torch.device("cpu"))[1:])
+    if "." not in name
+    and _tensor_inputs(*build_case(name, torch.float64, torch.device("cpu"))[1:])
 )
 
 
@@ -76,8 +91,15 @@ def test_the_cases_inertia_is_a_body_in_every_variant() -> None:
     """The cases' inertia ``[m, c, Ixx, Iyy, Izz, Ixy, Ixz, Iyz]`` is a body's: its 6x6 matrix is positive definite in
     every variant. Written in another order, it read Iyy = Izz = 0 with products of inertia 0.03 and 0.04."""
     for variant in range(3):
-        _, (inertia,), _ = build_case("spatial.inertia_matrix", torch.float64, torch.device("cpu"), variant=variant)
-        assert bool((torch.linalg.eigvalsh(spatial.inertia_matrix(inertia)) > 0).all()), inertia
+        _, (inertia,), _ = build_case(
+            "spatial.inertia_matrix",
+            torch.float64,
+            torch.device("cpu"),
+            variant=variant,
+        )
+        assert bool(
+            (torch.linalg.eigvalsh(spatial.inertia_matrix(inertia)) > 0).all()
+        ), inertia
 
 
 def _stacked(values: list[Any], batch: tuple[int, ...], model: Model | None) -> Any:
@@ -87,24 +109,42 @@ def _stacked(values: list[Any], batch: tuple[int, ...], model: Model | None) -> 
     if isinstance(first, torch.Tensor) and first.is_floating_point():
         return torch.stack(values).reshape(*batch, *first.shape)
     if isinstance(first, KinematicState):
-        return forward_kinematics(model, torch.stack([value.q for value in values]).reshape(*batch, *first.q.shape))
+        return forward_kinematics(
+            model,
+            torch.stack([value.q for value in values]).reshape(*batch, *first.q.shape),
+        )
     return first
 
 
 def _check_batch(name: str, batch: tuple[int, ...]) -> None:
-    variants = [build_case(name, torch.float64, torch.device("cpu"), variant=k) for k in range(math.prod(batch))]
+    variants = [
+        build_case(name, torch.float64, torch.device("cpu"), variant=k)
+        for k in range(math.prod(batch))
+    ]
     fn, args, kwargs = variants[0]
     model = args[0] if isinstance(args[0], Model) else None
-    batched_args = [_stacked([case[1][i] for case in variants], batch, model) for i in range(len(args))]
-    batched_kwargs = {key: _stacked([case[2][key] for case in variants], batch, model) for key in kwargs}
+    batched_args = [
+        _stacked([case[1][i] for case in variants], batch, model)
+        for i in range(len(args))
+    ]
+    batched_kwargs = {
+        key: _stacked([case[2][key] for case in variants], batch, model)
+        for key in kwargs
+    }
     results = tensors_of(fn(*batched_args, **batched_kwargs))
     for k, (_, element_args, element_kwargs) in enumerate(variants):
         index = tuple(int(i) for i in torch.unravel_index(torch.tensor(k), batch))
         expected = tensors_of(fn(*element_args, **element_kwargs))
         assert len(results) == len(expected), name
         for result, alone in zip(results, expected, strict=True):
-            assert result.shape == (*batch, *alone.shape), f"{name}: {tuple(result.shape)} for {batch} + {alone.shape}"
-            torch.testing.assert_close(result[index], alone, msg=f"{name}: element {index} differs from its call alone")
+            assert result.shape == (*batch, *alone.shape), (
+                f"{name}: {tuple(result.shape)} for {batch} + {alone.shape}"
+            )
+            torch.testing.assert_close(
+                result[index],
+                alone,
+                msg=f"{name}: element {index} differs from its call alone",
+            )
 
 
 @pytest.mark.parametrize("name", CASE_NAMES)

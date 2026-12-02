@@ -17,7 +17,11 @@ EDGE_TEST = REPO / "tests" / "contract" / "test_layer_dependencies.py"
 
 def _edge_table() -> dict[str, set[str]]:
     tree = ast.parse(EDGE_TEST.read_text())
-    node = next(n for n in tree.body if isinstance(n, ast.AnnAssign) and ast.unparse(n.target) == "ALLOWED")
+    node = next(
+        n
+        for n in tree.body
+        if isinstance(n, ast.AnnAssign) and ast.unparse(n.target) == "ALLOWED"
+    )
     return {
         key.value: {element.value for element in getattr(value, "elts", ())}
         for key, value in zip(node.value.keys, node.value.values)
@@ -26,7 +30,10 @@ def _edge_table() -> dict[str, set[str]]:
 
 def _codemap() -> dict[str, set[str]]:
     rows = re.findall(r"^(\w+) +-> (.+)$", PAGE.read_text(), re.MULTILINE)
-    return {unit: set() if imports == "nothing" else set(imports.split()) for unit, imports in rows}
+    return {
+        unit: set() if imports == "nothing" else set(imports.split())
+        for unit, imports in rows
+    }
 
 
 def test_codemap_matches_edge_table() -> None:

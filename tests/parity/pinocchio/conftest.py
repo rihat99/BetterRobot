@@ -67,7 +67,11 @@ def panda_both():
     pin_data = pin_model.createData()
 
     # A body's frame carries the body's name, which is the URDF link name Pinocchio knows.
-    frame_map = {name: pin_model.getFrameId(name) for name in br_model.frame_names if pin_model.existFrame(name)}
+    frame_map = {
+        name: pin_model.getFrameId(name)
+        for name in br_model.frame_names
+        if pin_model.existFrame(name)
+    }
 
     return br_model, pin_model, pin_data, frame_map
 
@@ -110,7 +114,9 @@ def g1_both():
     br_m = br.load(g1_urdf(), root_joint=JointFreeFlyer(), dtype=torch.float64)
     pin_m = pin.buildModelFromUrdf(str(g1_urdf()), pin.JointModelFreeFlyer())
     pin_d = pin_m.createData()
-    perm_q, perm_v = br_m.q_permutation([pin_m.names[i] for i in range(1, pin_m.njoints)])
+    perm_q, perm_v = br_m.q_permutation(
+        [pin_m.names[i] for i in range(1, pin_m.njoints)]
+    )
     return br_m, pin_m, pin_d, perm_q, perm_v
 
 
@@ -120,8 +126,24 @@ _OTHER_AXIS = (-2.0 / 5.25**0.5, 0.5 / 5.25**0.5, 1.0 / 5.25**0.5)
 #: The tree of `mixed_both` in Pinocchio's depth-first order: joint, parent body, child body, the two joint kinds,
 #: and the joint placement as a translation and a rotation vector. The free flyer moves ``torso``.
 _MIXED_JOINTS = (
-    ("neck", "torso", "head", JointSpherical(), pin.JointModelSpherical(), (0.05, -0.02, 0.4), (0.3, -0.2, 0.1)),
-    ("hip", "head", "plate", JointPlanar(), pin.JointModelPlanar(), (0.0, 0.1, 0.15), (-0.4, 0.2, 0.5)),
+    (
+        "neck",
+        "torso",
+        "head",
+        JointSpherical(),
+        pin.JointModelSpherical(),
+        (0.05, -0.02, 0.4),
+        (0.3, -0.2, 0.1),
+    ),
+    (
+        "hip",
+        "head",
+        "plate",
+        JointPlanar(),
+        pin.JointModelPlanar(),
+        (0.0, 0.1, 0.15),
+        (-0.4, 0.2, 0.5),
+    ),
     (
         "wheel",
         "plate",
@@ -183,7 +205,11 @@ def _mixed_inertia(index: int) -> tuple[float, np.ndarray, np.ndarray]:
     """Mass, centre of mass and a full, positive definite rotational inertia of body ``index``, from its own seed."""
     generator = np.random.default_rng(100 + index)
     factor = generator.normal(size=(3, 3))
-    return 0.5 + 0.3 * index, generator.uniform(-0.1, 0.1, 3), 0.01 * (factor @ factor.T + 3.0 * np.eye(3))
+    return (
+        0.5 + 0.3 * index,
+        generator.uniform(-0.1, 0.1, 3),
+        0.01 * (factor @ factor.T + 3.0 * np.eye(3)),
+    )
 
 
 @pytest.fixture(scope="module")
@@ -197,21 +223,44 @@ def mixed_both():
     builder = ModelBuilder(name="mixed_joint_kinds")
     for index, body in enumerate(bodies):
         mass, com, inertia = _mixed_inertia(index)
-        builder.add_body(body, mass=mass, com=torch.from_numpy(com), inertia=torch.from_numpy(inertia))
+        builder.add_body(
+            body,
+            mass=mass,
+            com=torch.from_numpy(com),
+            inertia=torch.from_numpy(inertia),
+        )
     for name, parent, child, br_kind, _, translation, rotation in _MIXED_JOINTS:
         origin = np.concatenate([translation, Rot.from_rotvec(rotation).as_quat()])
-        builder.add_joint(name, kind=br_kind, parent=parent, child=child, origin=torch.from_numpy(origin))
-    br_m = build_model(builder.finalize(), root_joint=JointFreeFlyer(), dtype=torch.float64)
+        builder.add_joint(
+            name,
+            kind=br_kind,
+            parent=parent,
+            child=child,
+            origin=torch.from_numpy(origin),
+        )
+    br_m = build_model(
+        builder.finalize(), root_joint=JointFreeFlyer(), dtype=torch.float64
+    )
 
     pin_m = pin.Model()
-    joint_of = {"torso": pin_m.addJoint(0, pin.JointModelFreeFlyer(), pin.SE3.Identity(), "root_joint")}
+    joint_of = {
+        "torso": pin_m.addJoint(
+            0, pin.JointModelFreeFlyer(), pin.SE3.Identity(), "root_joint"
+        )
+    }
     for name, parent, child, _, pin_kind, translation, rotation in _MIXED_JOINTS:
-        placement = pin.SE3(Rot.from_rotvec(rotation).as_matrix(), np.array(translation))
+        placement = pin.SE3(
+            Rot.from_rotvec(rotation).as_matrix(), np.array(translation)
+        )
         joint_of[child] = pin_m.addJoint(joint_of[parent], pin_kind, placement, name)
     for index, body in enumerate(bodies):
         mass, com, inertia = _mixed_inertia(index)
-        pin_m.appendBodyToJoint(joint_of[body], pin.Inertia(mass, com, inertia), pin.SE3.Identity())
-    perm_q, perm_v = br_m.q_permutation([pin_m.names[i] for i in range(1, pin_m.njoints)])
+        pin_m.appendBodyToJoint(
+            joint_of[body], pin.Inertia(mass, com, inertia), pin.SE3.Identity()
+        )
+    perm_q, perm_v = br_m.q_permutation(
+        [pin_m.names[i] for i in range(1, pin_m.njoints)]
+    )
     return br_m, pin_m, pin_m.createData(), perm_q, perm_v
 
 
@@ -226,7 +275,9 @@ def sample_pinocchio_q(pin_model: "pin.Model", n: int, seed: int) -> np.ndarray:
         if kind in ("JointModelFreeFlyer", "JointModelSpherical"):
             start += 3 if kind == "JointModelFreeFlyer" else 0
             quaternion = generator.normal(size=(n, 4))
-            quaternion *= (sign * np.sign(quaternion[:, 3]) / np.linalg.norm(quaternion, axis=1))[:, None]
+            quaternion *= (
+                sign * np.sign(quaternion[:, 3]) / np.linalg.norm(quaternion, axis=1)
+            )[:, None]
             q[:, start : start + 4] = quaternion
         elif kind in ("JointModelPlanar", "JointModelRUBX", "JointModelRUBZ"):
             start += 2 if kind == "JointModelPlanar" else 0
@@ -237,8 +288,16 @@ def sample_pinocchio_q(pin_model: "pin.Model", n: int, seed: int) -> np.ndarray:
 
 def _build_spherical_chain():
     """2-body chain: spherical joint + revolute RZ. Same in BR and Pinocchio."""
-    mass1, com1, I1 = 1.5, torch.tensor([0.0, 0.0, -0.2]), torch.diag(torch.tensor([0.04, 0.05, 0.01]))
-    mass2, com2, I2 = 0.8, torch.tensor([0.0, 0.0, -0.15]), torch.diag(torch.tensor([0.02, 0.02, 0.005]))
+    mass1, com1, I1 = (
+        1.5,
+        torch.tensor([0.0, 0.0, -0.2]),
+        torch.diag(torch.tensor([0.04, 0.05, 0.01])),
+    )
+    mass2, com2, I2 = (
+        0.8,
+        torch.tensor([0.0, 0.0, -0.15]),
+        torch.diag(torch.tensor([0.02, 0.02, 0.005])),
+    )
     rz_offset = torch.tensor([0.0, 0.0, -0.4])
 
     b = ModelBuilder(name="sph_chain")
@@ -264,7 +323,12 @@ def _build_spherical_chain():
         pin.Inertia(float(mass1), com1.numpy().astype(float), I1.numpy().astype(float)),
         pin.SE3.Identity(),
     )
-    j_rz_id = pin_m.addJoint(j_sph_id, pin.JointModelRZ(), pin.SE3(np.eye(3), rz_offset.numpy().astype(float)), "j_rz")
+    j_rz_id = pin_m.addJoint(
+        j_sph_id,
+        pin.JointModelRZ(),
+        pin.SE3(np.eye(3), rz_offset.numpy().astype(float)),
+        "j_rz",
+    )
     pin_m.appendBodyToJoint(
         j_rz_id,
         pin.Inertia(float(mass2), com2.numpy().astype(float), I2.numpy().astype(float)),

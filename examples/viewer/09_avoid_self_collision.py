@@ -33,33 +33,62 @@ import avoidance  # beside this file: the command line, robots and scripted run 
 ROBOTS = {  # IK frames (the first follows the target), step per tick, closest pairs as rows, QP iterations
     "panda": (("panda_hand",), 0.005, 8, 20),
     "g1": (
-        ("left_rubber_hand", "right_rubber_hand", "left_ankle_roll_link", "right_ankle_roll_link"),
+        (
+            "left_rubber_hand",
+            "right_rubber_hand",
+            "left_ankle_roll_link",
+            "right_ankle_roll_link",
+        ),
         0.0063,
         64,
         100,  # many pairs press at once: 20 iterations leave more steps inexact
     ),
 }
-PATH = {"panda": (-0.3, 0.15, -0.35), "g1": (-0.15, -0.35, 0.05)}  # the scripted target's far point, from its start
+PATH = {
+    "panda": (-0.3, 0.15, -0.35),
+    "g1": (-0.15, -0.35, 0.05),
+}  # the scripted target's far point, from its start
 MARGIN, TICKS, RED = 0.02, 800, (0.9, 0.1, 0.1)
-FORMS = ("rows", "cost", "off")  # the GUI's choices: the pairs as rows, as a cost term, or not checked
+FORMS = (
+    "rows",
+    "cost",
+    "off",
+)  # the GUI's choices: the pairs as rows, as a cost term, or not checked
 
 
 def main() -> None:
     args = avoidance.arguments(ROBOTS)
     model, q0, geometry = avoidance.load(args.robot)
     frames, step, closest, iterations = ROBOTS[args.robot]
-    spheres, ignore = collision.load_spheres(collision.SPHERE_SETS / f"{args.robot}.json", model)
-    pairs = collision.self_collision_pairs(model, spheres, ignore=ignore)  # (P, 2) sphere indices
-    apart = collision.self_distances(spheres, forward_kinematics(model, q0), pairs=pairs)[0]  # (P,) at the start
-    margin = (apart - 1e-3).clamp(max=MARGIN)  # (P,): a pair that starts closer keeps its start distance less 1 mm
-    start = forward_kinematics(model, q0).frame_poses[:, [model.frame_id(f) for f in frames]]  # (1, F, 7)
-    problems = {form: terms.ik_problem(model, dict(zip(frames, start.unbind(1))), q0=q0) for form in FORMS}
-    row = terms.self_clearance(spheres, pairs=pairs, margin=margin, hinge=False, closest=closest)
+    spheres, ignore = collision.load_spheres(
+        collision.SPHERE_SETS / f"{args.robot}.json", model
+    )
+    pairs = collision.self_collision_pairs(
+        model, spheres, ignore=ignore
+    )  # (P, 2) sphere indices
+    apart = collision.self_distances(
+        spheres, forward_kinematics(model, q0), pairs=pairs
+    )[0]  # (P,) at the start
+    margin = (apart - 1e-3).clamp(
+        max=MARGIN
+    )  # (P,): a pair that starts closer keeps its start distance less 1 mm
+    start = forward_kinematics(model, q0).frame_poses[
+        :, [model.frame_id(f) for f in frames]
+    ]  # (1, F, 7)
+    problems = {
+        form: terms.ik_problem(model, dict(zip(frames, start.unbind(1))), q0=q0)
+        for form in FORMS
+    }
+    row = terms.self_clearance(
+        spheres, pairs=pairs, margin=margin, hinge=False, closest=closest
+    )
     problems["rows"].inequality("self", row, upper=0.0)
     cost = terms.self_clearance(spheres, pairs=pairs, margin=margin, closest=closest)
     problems["cost"].residual("self", cost, weight=1e3)
 
-    def tick(form: str, target: torch.Tensor, x: dict, warm: optim.QPSolution | None) -> tuple:
+    def tick(
+        form: str, target: torch.Tensor, x: dict, warm: optim.QPSolution | None
+    ) -> tuple:
         """One ``track`` step toward ``target (1, 7)`` for the first frame; the others hold their start poses."""
         problem = problems[form].with_(data={f"target/{frames[0]}": target})
         return optim.track(problem, x, warm=warm, step=step, iterations=iterations)
@@ -76,7 +105,11 @@ def main() -> None:
 
     viewer = avoidance.viewer(check=args.check)
 
-    def draw(group: str, q: torch.Tensor, offset: tuple[float, float, float] = (0.0, 0.0, 0.0)) -> list:
+    def draw(
+        group: str,
+        q: torch.Tensor,
+        offset: tuple[float, float, float] = (0.0, 0.0, 0.0),
+    ) -> list:
         """The robot at ``q (T, nq)``, its spheres and the ones of a pair inside its margin (red), under ``group``."""
         centers, red, _ = look(q)
         radii = spheres.radii.numpy()
@@ -90,9 +123,20 @@ def main() -> None:
         return layers
 
     if not (args.check or args.record):
-        follow(viewer, tick, look, draw("robot", q0), x=dict(problems["rows"].variables), start=start[0, 0])
+        follow(
+            viewer,
+            tick,
+            look,
+            draw("robot", q0),
+            x=dict(problems["rows"].variables),
+            start=start[0, 0],
+        )
         return
-    alpha = 0.5 - 0.5 * torch.cos(torch.linspace(0, 2 * math.pi, TICKS, dtype=torch.float64))[:, None]
+    alpha = (
+        0.5
+        - 0.5
+        * torch.cos(torch.linspace(0, 2 * math.pi, TICKS, dtype=torch.float64))[:, None]
+    )
     path = start[:, 0].repeat(TICKS, 1)  # (TICKS, 7): into the body and back
     path[:, :3] += alpha * torch.tensor(PATH[args.robot], dtype=torch.float64)
     for side, form in enumerate(("off", "rows")):
@@ -103,16 +147,31 @@ def main() -> None:
         )
         offset = (0.0, 1.2 * side - 0.6, 0.0)
         draw(form, q[::8], offset)  # every 8th tick: 100 Hz ticks at twice real time
-        target = SpheresLayer("target", path[::8, None, :3].numpy(), radii=np.array([0.02]), colors=(0.1, 0.3, 0.9))
+        target = SpheresLayer(
+            "target",
+            path[::8, None, :3].numpy(),
+            radii=np.array([0.02]),
+            colors=(0.1, 0.3, 0.9),
+        )
         viewer.add([target], tags=form, pose=offset)
     if args.record:
         avoidance.record(viewer, args.record)
 
 
-def follow(viewer: Viewer, tick: Callable, look: Callable, robot: list, *, x: dict, start: torch.Tensor) -> None:
+def follow(
+    viewer: Viewer,
+    tick: Callable,
+    look: Callable,
+    robot: list,
+    *,
+    x: dict,
+    start: torch.Tensor,
+) -> None:
     """Track a gizmo that starts at ``start (7,)`` until Ctrl-C, with the form the GUI selects, and redraw
     ``robot``'s layers after every tick."""
-    with viewer.sidebar.section("Self-collision"):  # after the Robot and Layers sections
+    with viewer.sidebar.section(
+        "Self-collision"
+    ):  # after the Robot and Layers sections
         form = viewer.sidebar.gui.add_dropdown("Form", FORMS)
         readout = viewer.sidebar.gui.add_markdown("")
     gizmo = PoseGizmo(viewer, "target", pose=start.numpy(), scale=0.2)
@@ -122,16 +181,16 @@ def follow(viewer: Viewer, tick: Callable, look: Callable, robot: list, *, x: di
         began = time.perf_counter()
         if form.value != last:  # another row count: the warm start no longer fits
             warm, last = None, form.value
-        x, warm = tick(form.value, torch.from_numpy(gizmo.pose).to(start)[None], x, warm)
+        x, warm = tick(
+            form.value, torch.from_numpy(gizmo.pose).to(start)[None], x, warm
+        )
         seconds = time.perf_counter() - began
         centers, red, clearance = look(x["q"])
         robot[0].update(x["q"])
         robot[1].centers[:] = centers
         robot[1].valid[:] = red
         robot[1].redraw()
-        readout.content = (
-            f"deepest pair **{1e3 * clearance.min():.1f} mm** outside its margin  \ntick {1e3 * seconds:.1f} ms"
-        )
+        readout.content = f"deepest pair **{1e3 * clearance.min():.1f} mm** outside its margin  \ntick {1e3 * seconds:.1f} ms"
         time.sleep(max(0.0, 0.01 - (time.perf_counter() - began)))
 
 

@@ -39,7 +39,9 @@ def tensors_of(obj: Any) -> list[torch.Tensor]:
     return [value for value in values if isinstance(value, torch.Tensor)]
 
 
-def _kinematic_cases(dtype: torch.dtype, device: torch.device, scale: float) -> dict[str, Case]:
+def _kinematic_cases(
+    dtype: torch.dtype, device: torch.device, scale: float
+) -> dict[str, Case]:
     model = two_link_arm(dtype, device)
 
     def tensor(*values: float) -> torch.Tensor:
@@ -67,16 +69,27 @@ def _kinematic_cases(dtype: torch.dtype, device: torch.device, scale: float) -> 
             (model, state),
             {"v": v, "joint": 2},
         ),
-        "inverse_dynamics": (dynamics.inverse_dynamics, (model, state), {"v": v, "a": a}),
+        "inverse_dynamics": (
+            dynamics.inverse_dynamics,
+            (model, state),
+            {"v": v, "a": a},
+        ),
         "mass_matrix": (dynamics.mass_matrix, (model, state), {}),
-        "forward_dynamics": (dynamics.forward_dynamics, (model, state), {"v": v, "tau": a}),
+        "forward_dynamics": (
+            dynamics.forward_dynamics,
+            (model, state),
+            {"v": v, "tau": a},
+        ),
         "centroidal_map": (dynamics.centroidal_map, (model, state), {}),
         "centroidal_momentum": (dynamics.centroidal_momentum, (model, state), {"v": v}),
         "center_of_mass": (dynamics.center_of_mass, (model, state), {}),
         "contact_wrenches": (
             dynamics.contact_wrenches,
             (model, state),
-            {"forces": tensor(1.0, 0.0, -2.0, 0.5, 0.3, 0.1).reshape(2, 3), "frames": [frame, "link1"]},
+            {
+                "forces": tensor(1.0, 0.0, -2.0, 0.5, 0.3, 0.1).reshape(2, 3),
+                "frames": [frame, "link1"],
+            },
         ),
         "integrate": (kinematics.integrate, (model, q, v), {}),
         "difference": (kinematics.difference, (model, q, a), {}),
@@ -84,7 +97,9 @@ def _kinematic_cases(dtype: torch.dtype, device: torch.device, scale: float) -> 
     }
 
 
-def _lie_spatial_cases(dtype: torch.dtype, device: torch.device, scale: float) -> dict[str, Case]:
+def _lie_spatial_cases(
+    dtype: torch.dtype, device: torch.device, scale: float
+) -> dict[str, Case]:
     def tensor(*values: float) -> torch.Tensor:
         return torch.tensor(values, dtype=dtype, device=device)
 
@@ -96,10 +111,15 @@ def _lie_spatial_cases(dtype: torch.dtype, device: torch.device, scale: float) -
     # [m, c, Ixx, Iyy, Izz, Ixy, Ixz, Iyz]
     inertia = scale * tensor(1.0, 0.1, 0.0, 0.0, 0.02, 0.03, 0.04, 0.0, 0.0, 0.0)
     axis = tensor(1.0, 2.0, 2.0) / 3.0
-    angle, fraction, mass = (torch.tensor(scale * value, dtype=dtype, device=device) for value in (0.7, 0.3, 2.0))
+    angle, fraction, mass = (
+        torch.tensor(scale * value, dtype=dtype, device=device)
+        for value in (0.7, 0.3, 2.0)
+    )
     point, sizes = scale * tensor(0.1, -0.2, 0.3), scale * tensor(0.3, 0.2, 0.1)
     source = scale * tensor(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0).reshape(5, 3)
-    cube = scale * torch.cartesian_prod(*3 * [tensor(-0.5, 0.5)])  # vertex 4 x + 2 y + z
+    cube = scale * torch.cartesian_prod(
+        *3 * [tensor(-0.5, 0.5)]
+    )  # vertex 4 x + 2 y + z
     cube_faces = [[0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4]]
     cube_faces += [[2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5]]
     faces = torch.tensor(cube_faces, device=device)
@@ -132,12 +152,28 @@ def _lie_spatial_cases(dtype: torch.dtype, device: torch.device, scale: float) -
         "so3.to_matrix": (so3.to_matrix, (rot_a,), {}),
         "tangents.hat_se3": (tangents.hat_se3, (twist,), {}),
         "tangents.hat_so3": (tangents.hat_so3, (twist[3:],), {}),
-        "tangents.left_jacobian_inverse_se3": (tangents.left_jacobian_inverse_se3, (twist,), {}),
-        "tangents.left_jacobian_inverse_so3": (tangents.left_jacobian_inverse_so3, (twist[3:],), {}),
+        "tangents.left_jacobian_inverse_se3": (
+            tangents.left_jacobian_inverse_se3,
+            (twist,),
+            {},
+        ),
+        "tangents.left_jacobian_inverse_so3": (
+            tangents.left_jacobian_inverse_so3,
+            (twist[3:],),
+            {},
+        ),
         "tangents.left_jacobian_se3": (tangents.left_jacobian_se3, (twist,), {}),
         "tangents.left_jacobian_so3": (tangents.left_jacobian_so3, (twist[3:],), {}),
-        "tangents.right_jacobian_inverse_se3": (tangents.right_jacobian_inverse_se3, (twist,), {}),
-        "tangents.right_jacobian_inverse_so3": (tangents.right_jacobian_inverse_so3, (twist[3:],), {}),
+        "tangents.right_jacobian_inverse_se3": (
+            tangents.right_jacobian_inverse_se3,
+            (twist,),
+            {},
+        ),
+        "tangents.right_jacobian_inverse_so3": (
+            tangents.right_jacobian_inverse_so3,
+            (twist[3:],),
+            {},
+        ),
         "tangents.right_jacobian_se3": (tangents.right_jacobian_se3, (twist,), {}),
         "tangents.right_jacobian_so3": (tangents.right_jacobian_so3, (twist[3:],), {}),
         "tangents.vee_se3": (tangents.vee_se3, (tangents.hat_se3(twist),), {}),
@@ -154,17 +190,31 @@ def _lie_spatial_cases(dtype: torch.dtype, device: torch.device, scale: float) -
             (mass, point),
             {"rotational_inertia": torch.diag(sizes)},
         ),
-        "spatial.inertia_of_sphere": (spatial.inertia_of_sphere, (mass,), {"radius": angle}),
+        "spatial.inertia_of_sphere": (
+            spatial.inertia_of_sphere,
+            (mass,),
+            {"radius": angle},
+        ),
         "spatial.inertia_of_box": (spatial.inertia_of_box, (mass,), {"size": sizes}),
-        "spatial.inertia_of_capsule": (spatial.inertia_of_capsule, (mass,), {"radius": fraction, "length": angle}),
-        "spatial.inertia_of_ellipsoid": (spatial.inertia_of_ellipsoid, (mass,), {"semi_axes": sizes}),
+        "spatial.inertia_of_capsule": (
+            spatial.inertia_of_capsule,
+            (mass,),
+            {"radius": fraction, "length": angle},
+        ),
+        "spatial.inertia_of_ellipsoid": (
+            spatial.inertia_of_ellipsoid,
+            (mass,),
+            {"semi_axes": sizes},
+        ),
         "spatial.inertia_of_mesh": (spatial.inertia_of_mesh, (cube, faces), {}),
     }
 
 
 def _functions(prefix: str, module: ModuleType) -> dict[str, Callable[..., Any]]:
     return {
-        f"{prefix}{name}": getattr(module, name) for name in module.__all__ if inspect.isfunction(getattr(module, name))
+        f"{prefix}{name}": getattr(module, name)
+        for name in module.__all__
+        if inspect.isfunction(getattr(module, name))
     }
 
 
@@ -193,11 +243,16 @@ NOT_DRIVEN: dict[str, str] = {
 }
 
 
-def build_case(name: str, dtype: torch.dtype, device: torch.device, *, variant: int = 0) -> Case:
+def build_case(
+    name: str, dtype: torch.dtype, device: torch.device, *, variant: int = 0
+) -> Case:
     """The ``(fn, args, kwargs)`` triple of entry point ``name`` in ``dtype`` on ``device``; ``variant`` scales
     every input by ``1 + variant / 10``, which keeps it valid."""
     scale = 1.0 + variant / 10
-    return {**_kinematic_cases(dtype, device, scale), **_lie_spatial_cases(dtype, device, scale)}[name]
+    return {
+        **_kinematic_cases(dtype, device, scale),
+        **_lie_spatial_cases(dtype, device, scale),
+    }[name]
 
 
 CASE_NAMES: tuple[str, ...] = tuple(

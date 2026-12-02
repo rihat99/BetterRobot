@@ -40,32 +40,49 @@ def _paths(problems: list[str]) -> list[str]:
 
 def test_a_clean_repository_has_no_problem(tmp_path: Path) -> None:
     root = _repo(tmp_path, CLEAN)
-    assert repository.layout_problems(root, package="toy", top_level=TOP_LEVEL, suites={"contract"}) == []
+    assert (
+        repository.layout_problems(
+            root, package="toy", top_level=TOP_LEVEL, suites={"contract"}
+        )
+        == []
+    )
     assert repository.agent_file_problems(root) == []
 
 
 def test_each_layout_break_is_a_line(tmp_path: Path) -> None:
-    files = {**CLEAN, "notes.txt": "", "./src/toy/io/__init__.py": "", "./tests/misc/test_x.py": ""}
+    files = {
+        **CLEAN,
+        "notes.txt": "",
+        "./src/toy/io/__init__.py": "",
+        "./tests/misc/test_x.py": "",
+    }
     root = _repo(tmp_path, {**files, "big.bin": "x" * (1024 * 1024 + 1)})
     (root / "CLAUDE.md").rename(root / "AGENTS.txt")
     (root / "link").symlink_to("AGENTS.txt")
     (root / "empty" / "__pycache__").mkdir(parents=True)
     subprocess.run(["git", "add", "-A"], cwd=root, check=True)
 
-    problems = repository.layout_problems(root, package="toy", top_level=TOP_LEVEL, suites={"contract"})
+    problems = repository.layout_problems(
+        root, package="toy", top_level=TOP_LEVEL, suites={"contract"}
+    )
 
     assert _paths(problems) == [
         "AGENTS.txt", "big.bin", "link", "notes.txt", "CLAUDE.md", "./src/toy/io", "./tests/misc", "big.bin", "link",
         "empty", "./empty/__pycache__",
     ]  # fmt: skip
-    assert [line[line.index("(principle") :] for line in problems] == ["(principle 9.1)"] * 5 + [
-        "(principle 9.2)"
-    ] * 2 + ["(principle 9.3)"] * 2 + ["(principle 9.6)"] * 2
+    assert [line[line.index("(principle") :] for line in problems] == [
+        "(principle 9.1)"
+    ] * 5 + ["(principle 9.2)"] * 2 + ["(principle 9.3)"] * 2 + ["(principle 9.6)"] * 2
     allowed = repository.layout_problems(
         root, package="toy", top_level=(TOP_LEVEL | {"AGENTS.txt", "big.bin", "link", "notes.txt"}) - {"CLAUDE.md"},
         suites={"contract", "misc"}, large_on_purpose={"big.bin"},
     )  # fmt: skip
-    assert _paths(allowed) == ["./src/toy/io", "link", "empty", "./empty/__pycache__"]  # a symlink is never allowed
+    assert _paths(allowed) == [
+        "./src/toy/io",
+        "link",
+        "empty",
+        "./empty/__pycache__",
+    ]  # a symlink is never allowed
 
 
 def test_each_agent_file_break_is_a_line(tmp_path: Path) -> None:
@@ -82,7 +99,9 @@ def test_each_agent_file_break_is_a_line(tmp_path: Path) -> None:
     (root / ".gitignore").write_text(".claude/*\n!.claude/skills/\n")
     (root / ".claude" / "rules").mkdir()
     (root / ".claude" / "rules" / "new.md").write_text("")
-    (root / ".cursorrules").write_text("")  # ignored or not, it steers the agent of whoever has it
+    (root / ".cursorrules").write_text(
+        ""
+    )  # ignored or not, it steers the agent of whoever has it
     (root / ".git" / "info" / "exclude").write_text(".cursorrules\n")
 
     problems = repository.agent_file_problems(root)
@@ -91,5 +110,9 @@ def test_each_agent_file_break_is_a_line(tmp_path: Path) -> None:
         "./.claude/skills/release/SKILL.md", "CLAUDE.md", "./src/toy/core/CLAUDE.md", "./src/toy/core/CLAUDE.md",
         "AGENTS.md", "./.cursor/rules/style.mdc", ".cursorrules", "./docs/GEMINI.md", ".gitignore",
     ]  # fmt: skip
-    assert "NEVER" in problems[0] and "201 lines, limit 200" in problems[1] and "61 lines, limit 60" in problems[2]
+    assert (
+        "NEVER" in problems[0]
+        and "201 lines, limit 200" in problems[1]
+        and "61 lines, limit 60" in problems[2]
+    )
     assert "MUST" in problems[3] and "settings.json" in problems[-1]

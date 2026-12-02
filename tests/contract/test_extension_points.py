@@ -22,17 +22,26 @@ def _module_mutables(tree: ast.Module) -> set[str]:
     names: set[str] = set()
     for node in tree.body:
         targets = (
-            node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []
+            node.targets
+            if isinstance(node, ast.Assign)
+            else [node.target]
+            if isinstance(node, ast.AnnAssign)
+            else []
         )
         value = node.value if isinstance(node, (ast.Assign, ast.AnnAssign)) else None
-        literal = isinstance(value, (ast.Dict, ast.List, ast.Set, ast.DictComp, ast.ListComp, ast.SetComp))
+        literal = isinstance(
+            value,
+            (ast.Dict, ast.List, ast.Set, ast.DictComp, ast.ListComp, ast.SetComp),
+        )
         constructor = (
             isinstance(value, ast.Call)
             and isinstance(value.func, ast.Name)
             and value.func.id in {"dict", "list", "set"}
         )
         if literal or constructor:
-            names.update(target.id for target in targets if isinstance(target, ast.Name))
+            names.update(
+                target.id for target in targets if isinstance(target, ast.Name)
+            )
     return names
 
 
@@ -50,7 +59,9 @@ def _registries(file: Path) -> list[str]:
         written = (
             isinstance(node, ast.Assign)
             and any(
-                isinstance(t, ast.Subscript) and isinstance(t.value, ast.Name) and t.value.id in mutables
+                isinstance(t, ast.Subscript)
+                and isinstance(t.value, ast.Name)
+                and t.value.id in mutables
                 for t in node.targets
             )
         ) or (
@@ -71,28 +82,45 @@ def _registries(file: Path) -> list[str]:
 
 def test_src_defines_no_registry() -> None:
     found = sorted({site for file in SRC.rglob("*.py") for site in _registries(file)})
-    assert found == [], f"a registry or register_* function; extend through a base class or a plain function: {found}"
+    assert found == [], (
+        f"a registry or register_* function; extend through a base class or a plain function: {found}"
+    )
 
 
 def test_normal_equations_come_from_a_sink() -> None:
     """C-EXT-7: every ``*Sink`` has ``add(columns_a, columns_b, values, *, shared)`` and ``finish(g)`` returning a
     public normal with ``solve``, ``restrict`` and ``predicted_decrease``; no optim module but ``linear.py`` builds a
     normal."""
-    sinks = [value for name, value in vars(linear).items() if name.endswith("Sink") and inspect.isclass(value)]
+    sinks = [
+        value
+        for name, value in vars(linear).items()
+        if name.endswith("Sink") and inspect.isclass(value)
+    ]
     assert sinks
     for sink in sinks:
         parameters = inspect.signature(sink.add).parameters
-        assert list(parameters) == ["self", "columns_a", "columns_b", "values", "shared"], sink
+        assert list(parameters) == [
+            "self",
+            "columns_a",
+            "columns_b",
+            "values",
+            "shared",
+        ], sink
         assert parameters["shared"].kind is inspect.Parameter.KEYWORD_ONLY, sink
         assert list(inspect.signature(sink.finish).parameters) == ["self", "g"], sink
         normal = getattr(optim, inspect.signature(sink.finish).return_annotation)
-        assert all(callable(getattr(normal, method, None)) for method in ("solve", "restrict", "predicted_decrease"))
+        assert all(
+            callable(getattr(normal, method, None))
+            for method in ("solve", "restrict", "predicted_decrease")
+        )
     normals = {"Normal", "BandedNormal", "ArrowNormal"}
     built = [
         f"{path.name}: {node.func.id}"
         for path in sorted((SRC / "optim").rglob("*.py"))
         if path.name != "linear.py"
         for node in ast.walk(ast.parse(path.read_text()))
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in normals
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in normals
     ]
     assert not built, f"normal equations built outside a sink: {built}"

@@ -19,7 +19,13 @@ from .. import _internal_checks
 from ..exceptions import ModelError
 from ..lie import se3
 from ..lie.checks import check_dtype
-from ..model.joints import JointFixed, JointHelical, JointModel, JointPrismatic, JointRevolute
+from ..model.joints import (
+    JointFixed,
+    JointHelical,
+    JointModel,
+    JointPrismatic,
+    JointRevolute,
+)
 from ..model.manifolds import CIRCLE, PLANE, RIGID, ROTATION, JointManifold
 from ..model.model import Model
 from .ir import IRBody, IRJoint, IRModel
@@ -49,7 +55,9 @@ class _Root:
     body: str
     joint: JointModel
     name: str
-    ir_joint: IRJoint | None  #: the IR joint from ``"world"`` to the root body, when the description wrote one
+    ir_joint: (
+        IRJoint | None
+    )  #: the IR joint from ``"world"`` to the root body, when the description wrote one
     regular: tuple[int, ...]  #: IR indices of every other joint
 
 
@@ -123,15 +131,23 @@ class _MimicReduction:
 def _root(ir: IRModel, root_joint: JointModel | None) -> _Root:
     """The root body and its joint: the child of the IR joint from ``"world"`` when there is one, else the one body
     no joint moves under a fixed ``root_joint``. Every other body must be moved by a joint."""
-    world = [index for index, joint in enumerate(ir.joints) if joint.parent_body == _WORLD_SENTINEL]
+    world = [
+        index
+        for index, joint in enumerate(ir.joints)
+        if joint.parent_body == _WORLD_SENTINEL
+    ]
     if len(world) > 1:
         names = [ir.joints[index].name for index in world]
-        raise ModelError(f"Multiple joints with parent_body='world' is not supported; found: {names}")
+        raise ModelError(
+            f"Multiple joints with parent_body='world' is not supported; found: {names}"
+        )
     moved = {joint.child_body for joint in ir.joints}
     # A URDF's own "world" link that a joint leaves is the universe, which no joint moves; without such a joint it is
     # an ordinary link, so a stray one fails below instead of vanishing.
     unmoved = [
-        body.name for body in ir.bodies if body.name not in moved and not (world and body.name == _WORLD_SENTINEL)
+        body.name
+        for body in ir.bodies
+        if body.name not in moved and not (world and body.name == _WORLD_SENTINEL)
     ]
     if world:
         ir_joint = ir.joints[world[0]]
@@ -145,7 +161,9 @@ def _root(ir: IRModel, root_joint: JointModel | None) -> _Root:
             joint=root_joint if root_joint is not None else ir_joint.joint,
             name=ir_joint.name,
             ir_joint=ir_joint,
-            regular=tuple(index for index in range(len(ir.joints)) if index != world[0]),
+            regular=tuple(
+                index for index in range(len(ir.joints)) if index != world[0]
+            ),
         )
     if len(unmoved) != 1:
         raise ModelError(
@@ -161,7 +179,9 @@ def _root(ir: IRModel, root_joint: JointModel | None) -> _Root:
     )
 
 
-def _joint_order(ir: IRModel, root_body: str, indices: tuple[int, ...]) -> tuple[int, ...]:
+def _joint_order(
+    ir: IRModel, root_body: str, indices: tuple[int, ...]
+) -> tuple[int, ...]:
     """The IR indices of ``indices`` parents first (Kahn); among the joints ready at once the lowest IR index goes
     first, so a description whose order is already topological keeps it exactly."""
     by_parent: dict[str, list[int]] = {}
@@ -175,7 +195,9 @@ def _joint_order(ir: IRModel, root_body: str, indices: tuple[int, ...]) -> tuple
         index = heapq.heappop(ready)
         child = ir.joints[index].child_body
         if child in reached:
-            raise ModelError(f"Cycle detected: body {child!r} reachable via multiple paths")
+            raise ModelError(
+                f"Cycle detected: body {child!r} reachable via multiple paths"
+            )
         reached.add(child)
         order.append(index)
         for next_index in by_parent.get(child, ()):
@@ -198,12 +220,16 @@ def _unique(kinds: str, names: list[str]) -> None:
         seen.add(name)
 
 
-def _placement(owner: str, field: str, pose: torch.Tensor, dtype: torch.dtype) -> torch.Tensor:
+def _placement(
+    owner: str, field: str, pose: torch.Tensor, dtype: torch.dtype
+) -> torch.Tensor:
     """``pose`` in ``dtype`` once it is one ``(7,)`` pose whose quaternion has unit norm, else ``ModelError`` naming
     ``owner``'s ``field``: a description's pose is the caller's input, which the library refuses rather than
     normalises."""
     if tuple(pose.shape) != (7,):
-        raise ModelError(f"{owner}: {field} has shape {tuple(pose.shape)}, expected (7,) [tx, ty, tz, qx, qy, qz, qw]")
+        raise ModelError(
+            f"{owner}: {field} has shape {tuple(pose.shape)}, expected (7,) [tx, ty, tz, qx, qy, qz, qw]"
+        )
     placement = pose.to(dtype=dtype)
     norm = float(torch.linalg.vector_norm(placement[3:]))
     if abs(norm - 1.0) > _UNIT_TOLERANCE:
@@ -213,7 +239,9 @@ def _placement(owner: str, field: str, pose: torch.Tensor, dtype: torch.dtype) -
     return placement
 
 
-def _topology(ir: IRModel, root: _Root, order: tuple[int, ...], dtype: torch.dtype) -> _Topology:
+def _topology(
+    ir: IRModel, root: _Root, order: tuple[int, ...], dtype: torch.dtype
+) -> _Topology:
     """Joint 0 is the universe, joint 1 the root, then the IR joints in ``order``; a body is named by its joint.
     Joint names and body names are each unique, ``"universe"`` included."""
     _unique("bodies", ["universe", *(body.name for body in ir.bodies)])
@@ -224,7 +252,9 @@ def _topology(ir: IRModel, root: _Root, order: tuple[int, ...], dtype: torch.dty
     joints: list[JointModel] = [JointFixed(), root.joint]
     ir_joints: list[IRJoint | None] = [None, root.ir_joint]
     root_origin = (
-        identity if root.ir_joint is None else _placement(f"joint {root.name!r}", "origin", root.ir_joint.origin, dtype)
+        identity
+        if root.ir_joint is None
+        else _placement(f"joint {root.name!r}", "origin", root.ir_joint.origin, dtype)
     )
     placements = [identity, root_origin]
     joint_of_body = {root.body: 1}
@@ -236,7 +266,9 @@ def _topology(ir: IRModel, root: _Root, order: tuple[int, ...], dtype: torch.dty
         parent_joint_ids.append(joint_of_body[joint.parent_body])
         joints.append(joint.joint)
         ir_joints.append(joint)
-        placements.append(_placement(f"joint {joint.name!r}", "origin", joint.origin, dtype))
+        placements.append(
+            _placement(f"joint {joint.name!r}", "origin", joint.origin, dtype)
+        )
     _unique("joints", joint_names)
     return _Topology(
         joint_names=tuple(joint_names),
@@ -273,18 +305,32 @@ def _joint_limits(
     if ir_joint is None or joint.manifold is RIGID:
         velocity = effort = _INF
     else:
-        velocity = ir_joint.velocity_limit if ir_joint.velocity_limit is not None else 0.0
+        velocity = (
+            ir_joint.velocity_limit if ir_joint.velocity_limit is not None else 0.0
+        )
         effort = ir_joint.effort_limit if ir_joint.effort_limit is not None else 0.0
     if joint.manifold in _MANIFOLD_BOUNDS:
         lower, upper = _MANIFOLD_BOUNDS[joint.manifold]
     else:
-        if ir_joint is not None and ir_joint.lower is not None and ir_joint.upper is not None:
+        if (
+            ir_joint is not None
+            and ir_joint.lower is not None
+            and ir_joint.upper is not None
+        ):
             if ir_joint.lower > ir_joint.upper:
                 raise ModelError(
                     f"joint {ir_joint.name!r}: lower limit {ir_joint.lower} > upper limit {ir_joint.upper}; swap them"
                 )
-        lower = [ir_joint.lower if ir_joint is not None and ir_joint.lower is not None else -_INF] * joint.nq
-        upper = [ir_joint.upper if ir_joint is not None and ir_joint.upper is not None else _INF] * joint.nq
+        lower = [
+            ir_joint.lower
+            if ir_joint is not None and ir_joint.lower is not None
+            else -_INF
+        ] * joint.nq
+        upper = [
+            ir_joint.upper
+            if ir_joint is not None and ir_joint.upper is not None
+            else _INF
+        ] * joint.nq
     return lower, upper, [velocity] * joint.nv, [effort] * joint.nv
 
 
@@ -299,7 +345,9 @@ def _limits(topology: _Topology, dtype: torch.dtype) -> _Limits:
     for joint, behind in zip(topology.joints, topology.ir_joints):
         # A root_joint= that replaced the description's world joint keeps only that joint's placement.
         ir_joint = behind if behind is not None and behind.joint is joint else None
-        joint_lower, joint_upper, joint_velocity, joint_effort = _joint_limits(joint, ir_joint)
+        joint_lower, joint_upper, joint_velocity, joint_effort = _joint_limits(
+            joint, ir_joint
+        )
         lower.extend(joint_lower)
         upper.extend(joint_upper)
         velocity.extend(joint_velocity)
@@ -321,11 +369,22 @@ def _pack_inertia(body: IRBody, dtype: torch.dtype) -> torch.Tensor:
     """``[m, cx, cy, cz, Ixx, Iyy, Izz, Ixy, Ixz, Iyz]`` of one body."""
     mass = torch.tensor([float(body.mass)], dtype=dtype)
     inertia = body.inertia.to(dtype=dtype)
-    upper = torch.stack([inertia[0, 0], inertia[1, 1], inertia[2, 2], inertia[0, 1], inertia[0, 2], inertia[1, 2]])
+    upper = torch.stack(
+        [
+            inertia[0, 0],
+            inertia[1, 1],
+            inertia[2, 2],
+            inertia[0, 1],
+            inertia[0, 2],
+            inertia[1, 2],
+        ]
+    )
     return torch.cat([mass, body.com.to(dtype=dtype), upper])
 
 
-def _inertias(ir: IRModel, body_names: tuple[str, ...], dtype: torch.dtype) -> torch.Tensor:
+def _inertias(
+    ir: IRModel, body_names: tuple[str, ...], dtype: torch.dtype
+) -> torch.Tensor:
     """Packed inertia of every body, ``(nbodies, 10)``; the universe weighs nothing."""
     bodies = {body.name: body for body in ir.bodies}
     rows = [torch.zeros(10, dtype=dtype)]
@@ -347,23 +406,37 @@ def _frames(ir: IRModel, topology: _Topology, dtype: torch.dtype) -> _Frames:
     taken = set(names)
     for frame in ir.frames:
         if frame.name in taken:
-            raise ModelError(f"frame {frame.name!r} is already the name of a body or of another frame; rename one")
+            raise ModelError(
+                f"frame {frame.name!r} is already the name of a body or of another frame; rename one"
+            )
         if frame.parent_body not in joint_of_body:
-            raise ModelError(f"frame {frame.name!r} is attached to unknown body {frame.parent_body!r}")
+            raise ModelError(
+                f"frame {frame.name!r} is attached to unknown body {frame.parent_body!r}"
+            )
         taken.add(frame.name)
         names.append(frame.name)
         parent_joint_ids.append(joint_of_body[frame.parent_body])
-        placements.append(_placement(f"frame {frame.name!r}", "placement", frame.placement, dtype))
+        placements.append(
+            _placement(f"frame {frame.name!r}", "placement", frame.placement, dtype)
+        )
     return _Frames(
-        names=tuple(names), parent_joint_ids=tuple(parent_joint_ids), placements=torch.stack(placements, dim=0)
+        names=tuple(names),
+        parent_joint_ids=tuple(parent_joint_ids),
+        placements=torch.stack(placements, dim=0),
     )
 
 
-def _mimic_chains(topology: _Topology) -> tuple[set[int], list[tuple[int, float, float]]]:
+def _mimic_chains(
+    topology: _Topology,
+) -> tuple[set[int], list[tuple[int, float, float]]]:
     """The mimic targets, and each joint's chain resolved to its public root: ``(root, scale, offset)`` with
     ``q = scale · q_root + offset`` (the joint itself, 1 and 0 for a joint that mimics none)."""
     joint_names = topology.joint_names
-    joint_of_name = {joint.name: index for index, joint in enumerate(topology.ir_joints) if joint is not None}
+    joint_of_name = {
+        joint.name: index
+        for index, joint in enumerate(topology.ir_joints)
+        if joint is not None
+    }
     njoints = len(topology.joints)
     source_of = list(range(njoints))
     multiplier_of = [1.0] * njoints
@@ -384,7 +457,9 @@ def _mimic_chains(topology: _Topology) -> tuple[set[int], list[tuple[int, float,
 
     for target in targets:
         if source_of[target] == target:
-            raise ModelError(f"Mimic cycle detected: joint {joint_names[target]!r} references itself")
+            raise ModelError(
+                f"Mimic cycle detected: joint {joint_names[target]!r} references itself"
+            )
         for role, index in (("target", target), ("source", source_of[target])):
             if not isinstance(topology.joints[index], _SUPPORTED_MIMIC_JOINTS):
                 raise ModelError(
@@ -408,7 +483,11 @@ def _mimic_chains(topology: _Topology) -> tuple[set[int], list[tuple[int, float,
             return result
         state[index] = 1
         root, source_scale, source_offset = resolve(source_of[index], (*path, index))
-        result = (root, multiplier_of[index] * source_scale, multiplier_of[index] * source_offset + offset_of[index])
+        result = (
+            root,
+            multiplier_of[index] * source_scale,
+            multiplier_of[index] * source_offset + offset_of[index],
+        )
         resolved[index] = result
         state[index] = 2
         return result
@@ -439,10 +518,18 @@ def _mimic_limits(
         public_q, public_v = public.idx_qs[index], public.idx_vs[index]
         lower[public_q : public_q + nq_joint] = limits.lower[full_q : full_q + nq_joint]
         upper[public_q : public_q + nq_joint] = limits.upper[full_q : full_q + nq_joint]
-        velocity[public_v : public_v + nv_joint] = limits.velocity[full_v : full_v + nv_joint]
-        effort[public_v : public_v + nv_joint] = limits.effort[full_v : full_v + nv_joint]
-        armature[public_v : public_v + nv_joint] = limits.armature[full_v : full_v + nv_joint]
-        damping[public_v : public_v + nv_joint] = limits.damping[full_v : full_v + nv_joint]
+        velocity[public_v : public_v + nv_joint] = limits.velocity[
+            full_v : full_v + nv_joint
+        ]
+        effort[public_v : public_v + nv_joint] = limits.effort[
+            full_v : full_v + nv_joint
+        ]
+        armature[public_v : public_v + nv_joint] = limits.armature[
+            full_v : full_v + nv_joint
+        ]
+        damping[public_v : public_v + nv_joint] = limits.damping[
+            full_v : full_v + nv_joint
+        ]
 
     for target in targets:
         root, scale, offset = chains[target]
@@ -459,8 +546,12 @@ def _mimic_limits(
             continue
         mapped_a = (target_lower - offset) / scale
         mapped_b = (target_upper - offset) / scale
-        lower[public_q] = torch.maximum(lower[public_q], lower.new_tensor(min(mapped_a, mapped_b)))
-        upper[public_q] = torch.minimum(upper[public_q], upper.new_tensor(max(mapped_a, mapped_b)))
+        lower[public_q] = torch.maximum(
+            lower[public_q], lower.new_tensor(min(mapped_a, mapped_b))
+        )
+        upper[public_q] = torch.minimum(
+            upper[public_q], upper.new_tensor(max(mapped_a, mapped_b))
+        )
         if float(lower[public_q]) > float(upper[public_q]):
             raise ModelError(
                 f"Mimic limits for source joint {joint_names[root]!r} are empty after applying target "
@@ -469,32 +560,49 @@ def _mimic_limits(
         absolute_scale = abs(scale)
         # 0.0 stores "no limit": it never narrows a velocity limit, and it leaves a summed effort unlimited.
         own, follower = velocity[public_v], limits.velocity[full_v] / absolute_scale
-        velocity[public_v] = torch.where((own > 0) & (follower > 0), torch.minimum(own, follower), own + follower)
+        velocity[public_v] = torch.where(
+            (own > 0) & (follower > 0), torch.minimum(own, follower), own + follower
+        )
         own, follower = effort[public_v], absolute_scale * limits.effort[full_v]
         effort[public_v] = torch.where((own > 0) & (follower > 0), own + follower, 0.0)
         armature[public_v] = armature[public_v] + scale**2 * limits.armature[full_v]
         damping[public_v] = damping[public_v] + scale**2 * limits.damping[full_v]
 
-    return _Limits(lower=lower, upper=upper, velocity=velocity, effort=effort, armature=armature, damping=damping)
+    return _Limits(
+        lower=lower,
+        upper=upper,
+        velocity=velocity,
+        effort=effort,
+        armature=armature,
+        damping=damping,
+    )
 
 
 def _mimic(topology: _Topology, layout: _Layout, limits: _Limits) -> _MimicReduction:
     """Resolve every mimic chain to its public root, drop the targets from the public layout, reduce the limits."""
     targets, chains = _mimic_chains(topology)
     public = _layout(
-        tuple(0 if index in targets else width for index, width in enumerate(layout.nqs)),
-        tuple(0 if index in targets else width for index, width in enumerate(layout.nvs)),
+        tuple(
+            0 if index in targets else width for index, width in enumerate(layout.nqs)
+        ),
+        tuple(
+            0 if index in targets else width for index, width in enumerate(layout.nvs)
+        ),
     )
     return _MimicReduction(
         layout=public,
         source_ids=tuple(root for root, _, _ in chains),
         multipliers=tuple(scale for _, scale, _ in chains),
         offsets=tuple(offset for _, _, offset in chains),
-        limits=_mimic_limits(layout, public, limits, targets, chains, topology.joint_names),
+        limits=_mimic_limits(
+            layout, public, limits, targets, chains, topology.joint_names
+        ),
     )
 
 
-def _neutral(topology: _Topology, public: _Layout, limits: _Limits, dtype: torch.dtype) -> torch.Tensor:
+def _neutral(
+    topology: _Topology, public: _Layout, limits: _Limits, dtype: torch.dtype
+) -> torch.Tensor:
     """Each public joint's neutral coordinates (its IR joint's ``neutral``, else the kind's), clamped into the limits
     so the neutral pose is a valid one, ``(nq,)``."""
     parts: list[torch.Tensor] = []
@@ -504,7 +612,9 @@ def _neutral(topology: _Topology, public: _Layout, limits: _Limits, dtype: torch
         # A root_joint= that replaced the description's world joint starts from its own neutral.
         given = behind.neutral if behind is not None and behind.joint is joint else None
         if given is not None and tuple(given.shape) != (joint.nq,):
-            raise ModelError(f"joint {behind.name!r}: neutral has shape {tuple(given.shape)}, expected ({joint.nq},)")
+            raise ModelError(
+                f"joint {behind.name!r}: neutral has shape {tuple(given.shape)}, expected ({joint.nq},)"
+            )
         parts.append((joint.neutral() if given is None else given).to(dtype=dtype))
     neutral = torch.cat(parts, dim=-1) if parts else torch.zeros(0, dtype=dtype)
     return torch.clamp(neutral, limits.lower, limits.upper)
@@ -530,7 +640,10 @@ def build_model(
     check_dtype(dtype)
     root = _root(ir, root_joint)
     topology = _topology(ir, root, _joint_order(ir, root.body, root.regular), dtype)
-    full = _layout(tuple(joint.nq for joint in topology.joints), tuple(joint.nv for joint in topology.joints))
+    full = _layout(
+        tuple(joint.nq for joint in topology.joints),
+        tuple(joint.nv for joint in topology.joints),
+    )
     reduction = _mimic(topology, full, _limits(topology, dtype))
     frames = _frames(ir, topology, dtype)
     public = reduction.layout
@@ -566,6 +679,10 @@ def build_model(
         q_neutral=_neutral(topology, public, reduction.limits, dtype),
     )
     if _internal_checks.ENABLED:
-        _internal_checks.check_unit_quaternions(model.joint_placements, name="joint_placements")
-        _internal_checks.check_unit_quaternions(model.frame_placements, name="frame_placements")
+        _internal_checks.check_unit_quaternions(
+            model.joint_placements, name="joint_placements"
+        )
+        _internal_checks.check_unit_quaternions(
+            model.frame_placements, name="frame_placements"
+        )
     return model if device is None else model.to(device=device)

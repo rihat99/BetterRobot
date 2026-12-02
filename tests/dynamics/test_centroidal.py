@@ -29,7 +29,10 @@ def _panda(dtype=torch.float64):
 
 def _sample_q(model, count: int, seed: int) -> torch.Tensor:
     generator = torch.Generator().manual_seed(seed)
-    return torch.rand(count, model.nq, generator=generator, dtype=torch.float64) * 2.0 - 1.0
+    return (
+        torch.rand(count, model.nq, generator=generator, dtype=torch.float64) * 2.0
+        - 1.0
+    )
 
 
 def test_hg_linear_equals_mass_times_vcom():
@@ -45,7 +48,9 @@ def test_hg_linear_equals_mass_times_vcom():
         q = qs[i]
         v = torch.rand(model.nv, generator=rng, dtype=torch.float64) - 0.5
         # Panda is all-revolute, so dq/dt = v and v_com is the directional derivative of the COM.
-        _, v_com = torch.func.jvp(lambda q_: center_of_mass(model, forward_kinematics(model, q_)), (q,), (v,))
+        _, v_com = torch.func.jvp(
+            lambda q_: center_of_mass(model, forward_kinematics(model, q_)), (q,), (v,)
+        )
         h_g = centroidal_momentum(model, forward_kinematics(model, q), v=v)
         torch.testing.assert_close(h_g[:3], total_mass * v_com, rtol=1e-10, atol=1e-10)
 
@@ -53,7 +58,9 @@ def test_hg_linear_equals_mass_times_vcom():
 def test_centroidal_g1_free_flyer():
     """G1 free-flyer: a unit base translation produces ``total_mass · ê_x`` linear momentum."""
 
-    model = br.load(g1_urdf(), root_joint=br.model.JointFreeFlyer(), dtype=torch.float64)
+    model = br.load(
+        g1_urdf(), root_joint=br.model.JointFreeFlyer(), dtype=torch.float64
+    )
     q = model.q_neutral.clone()
     # Free-flyer first 6 v slots: [vx, vy, vz, wx, wy, wz]; pure x-translation.
     v = torch.zeros(model.nv, dtype=torch.float64)
@@ -89,9 +96,20 @@ def test_centroidal_momentum_broadcasts_v_with_the_state_batch_and_raises_shape_
     generator = torch.Generator().manual_seed(3)
     shared = torch.randn(model.nv, generator=generator, dtype=torch.float64)
     expected = torch.stack([maps[j] @ shared for j in range(3)])
-    torch.testing.assert_close(centroidal_momentum(model, state, v=shared), expected, rtol=0.0, atol=1e-12)
+    torch.testing.assert_close(
+        centroidal_momentum(model, state, v=shared), expected, rtol=0.0, atol=1e-12
+    )
     per_element = torch.randn(5, 3, model.nv, generator=generator, dtype=torch.float64)
-    expected = torch.stack([torch.stack([maps[j] @ per_element[i, j] for j in range(3)]) for i in range(5)])
-    torch.testing.assert_close(centroidal_momentum(model, state, v=per_element), expected, rtol=0.0, atol=1e-12)
-    with pytest.raises(ShapeError, match=r"state has batch axes \(3,\) and v \(5,\), which do not broadcast"):
-        centroidal_momentum(model, state, v=torch.zeros(5, model.nv, dtype=torch.float64))
+    expected = torch.stack(
+        [torch.stack([maps[j] @ per_element[i, j] for j in range(3)]) for i in range(5)]
+    )
+    torch.testing.assert_close(
+        centroidal_momentum(model, state, v=per_element), expected, rtol=0.0, atol=1e-12
+    )
+    with pytest.raises(
+        ShapeError,
+        match=r"state has batch axes \(3,\) and v \(5,\), which do not broadcast",
+    ):
+        centroidal_momentum(
+            model, state, v=torch.zeros(5, model.nv, dtype=torch.float64)
+        )

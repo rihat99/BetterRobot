@@ -43,16 +43,27 @@ def main() -> None:
         time=("q",),
     )
     problem.cached(terms.kinematic_state(model), name="state")
-    problem.residual("ends", terms.frame_pose(model, frame=FRAME, target="target"), weight=end_weight, window=1)
-    problem.residual("velocity", terms.finite_difference(model, order=1, dt=DT), weight=1e-3)
-    problem.residual("acceleration", terms.finite_difference(model, order=2, dt=DT), weight=1e-4)
+    problem.residual(
+        "ends",
+        terms.frame_pose(model, frame=FRAME, target="target"),
+        weight=end_weight,
+        window=1,
+    )
+    problem.residual(
+        "velocity", terms.finite_difference(model, order=1, dt=DT), weight=1e-3
+    )
+    problem.residual(
+        "acceleration", terms.finite_difference(model, order=2, dt=DT), weight=1e-4
+    )
 
     start = time.perf_counter()
     result = optim.solve(problem, optim.LevenbergMarquardt(), iterations=200)
     seconds = time.perf_counter() - start
     q = result.x["q"][0]
     reached = forward_kinematics(model, q).frame_poses[:, frame_id]
-    print(f"{result.iterations} LM steps in {seconds * 1e3:.0f} ms, converged: {bool(result.done[0])}")
+    print(
+        f"{result.iterations} LM steps in {seconds * 1e3:.0f} ms, converged: {bool(result.done[0])}"
+    )
     print(
         f"start error {float((reached[0, :3] - pose_start[:3]).norm()):.1e} m, "
         f"goal error {float((reached[-1, :3] - pose_goal[:3]).norm()):.1e} m"

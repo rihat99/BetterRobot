@@ -41,7 +41,11 @@ KINDS = [
 
 def test_kinds_cover_every_exported_joint_class() -> None:
     """A new concrete kind in ``model.joints.__all__`` joins ``KINDS``, the contract check's list, or fails here."""
-    exported = {cls for name in joints.__all__ if not inspect.isabstract(cls := getattr(joints, name))}
+    exported = {
+        cls
+        for name in joints.__all__
+        if not inspect.isabstract(cls := getattr(joints, name))
+    }
     assert {type(param.values[0]) for param in KINDS} == exported
 
 
@@ -51,7 +55,9 @@ def test_kind_honours_the_joint_model_contract(joint, seed: int) -> None:
     """In float32 and in float64."""
 
     def check(dtype: torch.dtype) -> None:
-        check_joint_model(joint, dtype=dtype, generator=torch.Generator().manual_seed(seed))
+        check_joint_model(
+            joint, dtype=dtype, generator=torch.Generator().manual_seed(seed)
+        )
 
     failed = failures(check, (torch.float32, torch.float64))
     assert not failed, "\n".join(failed)
@@ -61,7 +67,10 @@ def test_kind_honours_the_joint_model_contract(joint, seed: int) -> None:
 def test_random_draws_on_the_device_of_the_limits(joint) -> None:
     """Every kind, the fixed one included, returns its draw on the device of ``lower`` (meta here, no GPU needed)."""
     lower = torch.full((joint.nq,), -1.0, device="meta")
-    assert joint.random(torch.Generator(), lower=lower, upper=lower + 2.0).device == lower.device
+    assert (
+        joint.random(torch.Generator(), lower=lower, upper=lower + 2.0).device
+        == lower.device
+    )
 
 
 def test_kinds_are_values() -> None:
@@ -69,7 +78,9 @@ def test_kinds_are_values() -> None:
     assert JointRevolute(axis=(0.0, 0.0, 1.0)) == JointRevolute(axis=(0.0, 0.0, 1.0))
     assert JointRevolute(axis=(0.0, 0.0, 1.0)) != JointRevolute(axis=(0.0, 1.0, 0.0))
     assert JointRevolute(axis=(0.0, 0.0, 1.0)) != JointPrismatic(axis=(0.0, 0.0, 1.0))
-    assert hash(JointHelical(axis=_AXIS, pitch=0.25)) == hash(JointHelical(axis=_AXIS, pitch=0.25))
+    assert hash(JointHelical(axis=_AXIS, pitch=0.25)) == hash(
+        JointHelical(axis=_AXIS, pitch=0.25)
+    )
     assert JointFixed() == JointFixed()
 
 
@@ -99,7 +110,9 @@ def test_axis_must_be_a_unit_tuple() -> None:
         with pytest.raises(ArgumentError, match=match):
             AXIS_KINDS[kind](axis)
 
-    failed = failures(check, [f"{kind}-{bad}" for kind in AXIS_KINDS for bad in BAD_AXES])
+    failed = failures(
+        check, [f"{kind}-{bad}" for kind in AXIS_KINDS for bad in BAD_AXES]
+    )
     assert not failed, "\n".join(failed)
 
 
@@ -111,31 +124,51 @@ def test_axis_must_be_a_unit_tuple() -> None:
         pytest.param(-torch.inf, torch.inf, -torch.pi, torch.pi, id="neither"),
     ],
 )
-def test_a_revolute_draw_with_a_missing_limit_stays_inside_the_other(lower, upper, low, high) -> None:
+def test_a_revolute_draw_with_a_missing_limit_stays_inside_the_other(
+    lower, upper, low, high
+) -> None:
     """A missing limit is one turn from the given one, so every draw respects the limit that exists."""
     joint, generator = JointRevolute(axis=_AXIS), torch.Generator().manual_seed(0)
-    bounds = {"lower": torch.tensor([lower], dtype=torch.float64), "upper": torch.tensor([upper], dtype=torch.float64)}
+    bounds = {
+        "lower": torch.tensor([lower], dtype=torch.float64),
+        "upper": torch.tensor([upper], dtype=torch.float64),
+    }
     draws = torch.cat([joint.random(generator, **bounds) for _ in range(200)])
     assert low <= float(draws.min()) and float(draws.max()) <= high
-    assert float(draws.max() - draws.min()) > torch.pi  # spread over the turn, not collapsed onto the limit
+    assert (
+        float(draws.max() - draws.min()) > torch.pi
+    )  # spread over the turn, not collapsed onto the limit
 
 
 def test_circle_difference_is_the_wrapped_angle() -> None:
-    q0 = torch.tensor([[torch.cos(torch.tensor(3.0)), torch.sin(torch.tensor(3.0))]], dtype=torch.float64)
-    q1 = CIRCLE.integrate(q0, torch.tensor([[0.5]], dtype=torch.float64))  # the angle 3.5 wraps past pi
-    torch.testing.assert_close(CIRCLE.difference(q0, q1), torch.tensor([[0.5]], dtype=torch.float64))
+    q0 = torch.tensor(
+        [[torch.cos(torch.tensor(3.0)), torch.sin(torch.tensor(3.0))]],
+        dtype=torch.float64,
+    )
+    q1 = CIRCLE.integrate(
+        q0, torch.tensor([[0.5]], dtype=torch.float64)
+    )  # the angle 3.5 wraps past pi
+    torch.testing.assert_close(
+        CIRCLE.difference(q0, q1), torch.tensor([[0.5]], dtype=torch.float64)
+    )
 
 
 def test_plane_is_the_se2_exponential() -> None:
     """A forward speed with a yaw rate traces an arc, as the free flyer does in three dimensions."""
     q = torch.tensor([0.0, 0.0, 1.0, 0.0], dtype=torch.float64)
-    arc = PLANE.integrate(q, torch.tensor([1.0, 0.0, torch.pi / 2], dtype=torch.float64))
+    arc = PLANE.integrate(
+        q, torch.tensor([1.0, 0.0, torch.pi / 2], dtype=torch.float64)
+    )
     radius = 2.0 / torch.pi  # arc length 1 over a quarter turn
-    torch.testing.assert_close(arc, torch.tensor([radius, radius, 0.0, 1.0], dtype=torch.float64))
+    torch.testing.assert_close(
+        arc, torch.tensor([radius, radius, 0.0, 1.0], dtype=torch.float64)
+    )
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
-def test_plane_keeps_the_precision_of_its_dtype_above_the_series_cutoff(dtype: torch.dtype) -> None:
+def test_plane_keeps_the_precision_of_its_dtype_above_the_series_cutoff(
+    dtype: torch.dtype,
+) -> None:
     """Just above the cutoff ``eps ** 0.25`` of its series, ``(1 - cos θ) / θ`` cancels: written so, it lost a
     relative 4.2e-5 in float32 and 2.8e-9 in float64. Oracle: the closed form in float64 ``math``, with
     ``1 - cos θ = 2 sin²(θ / 2)``; a lateral speed ``[0, 1, θ]`` from the origin ends at ``[-b, a]``."""
@@ -145,5 +178,9 @@ def test_plane_keeps_the_precision_of_its_dtype_above_the_series_cutoff(dtype: t
     speed = torch.tensor([0.0, 1.0, angle], dtype=dtype)
     end = torch.tensor([-b, a, math.cos(angle), math.sin(angle)], dtype=dtype)
     tolerance = 4.0 * torch.finfo(dtype).eps
-    torch.testing.assert_close(PLANE.integrate(start, speed), end, rtol=0.0, atol=tolerance)
-    torch.testing.assert_close(PLANE.difference(start, end), speed, rtol=0.0, atol=tolerance)
+    torch.testing.assert_close(
+        PLANE.integrate(start, speed), end, rtol=0.0, atol=tolerance
+    )
+    torch.testing.assert_close(
+        PLANE.difference(start, end), speed, rtol=0.0, atol=tolerance
+    )

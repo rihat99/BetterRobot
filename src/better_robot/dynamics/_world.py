@@ -57,7 +57,11 @@ from ..kinematics.compilation import fused_forms, small_matmul
 from ..kinematics.tree import build_supports
 from ..model.model import Model
 from ..spatial.algebra import cross_force_raw, cross_motion_raw
-from ..spatial.inertia import inertia_matrix_from_mass_com_raw, inertia_matrix_raw, rotational_inertia_raw
+from ..spatial.inertia import (
+    inertia_matrix_from_mass_com_raw,
+    inertia_matrix_raw,
+    rotational_inertia_raw,
+)
 
 
 @final
@@ -67,18 +71,10 @@ class DynamicsPlan:
     dtype, so a call does not convert them."""
 
     jacobian: JacobianPlan
-    support: (
-        torch.Tensor
-    )  #: ``(njoints, njoints)`` 0 or 1 — ``[i, a]`` 1 when joint ``a`` is on the path of joint ``i``.
-    column_support: (
-        torch.Tensor
-    )  #: ``(njoints, nv_full)`` 0 or 1 — ``[i, c]`` 1 when the owner of column ``c`` supports joint ``i``.
-    upper: (
-        torch.Tensor
-    )  #: ``(nv_full, nv_full)`` bool — ``[r, c]`` True when the owner of ``r`` supports the owner of ``c``.
-    lower: (
-        torch.Tensor
-    )  #: ``(nv_full, nv_full)`` bool — the transpose of ``upper`` minus the blocks ``upper`` already covers.
+    support: torch.Tensor  #: ``(njoints, njoints)`` 0 or 1 — ``[i, a]`` 1 when joint ``a`` is on the path of joint ``i``.
+    column_support: torch.Tensor  #: ``(njoints, nv_full)`` 0 or 1 — ``[i, c]`` 1 when the owner of column ``c`` supports joint ``i``.
+    upper: torch.Tensor  #: ``(nv_full, nv_full)`` bool — ``[r, c]`` True when the owner of ``r`` supports the owner of ``c``.
+    lower: torch.Tensor  #: ``(nv_full, nv_full)`` bool — the transpose of ``upper`` minus the blocks ``upper`` already covers.
 
 
 def build_plan(model: Model, dtype: torch.dtype, device: torch.device) -> DynamicsPlan:
@@ -88,7 +84,10 @@ def build_plan(model: Model, dtype: torch.dtype, device: torch.device) -> Dynami
     chains = build_supports(model.parent_joint_ids)
     support = torch.tensor(
         [
-            [column in chain and (joint, column) != (0, 0) for column in range(model.njoints)]
+            [
+                column in chain and (joint, column) != (0, 0)
+                for column in range(model.njoints)
+            ]
             for joint, chain in enumerate(chains)
         ],
         dtype=torch.bool,
@@ -96,10 +95,14 @@ def build_plan(model: Model, dtype: torch.dtype, device: torch.device) -> Dynami
     )
     column_support = jacobian.support_mask.squeeze(-2)
     upper = column_support.index_select(0, jacobian.column_owner).mT.contiguous()
-    return DynamicsPlan(jacobian, support.to(dtype), column_support.to(dtype), upper, upper.mT & ~upper)
+    return DynamicsPlan(
+        jacobian, support.to(dtype), column_support.to(dtype), upper, upper.mT & ~upper
+    )
 
 
-def dynamics_plan(model: Model, *, dtype: torch.dtype, device: torch.device) -> DynamicsPlan:
+def dynamics_plan(
+    model: Model, *, dtype: torch.dtype, device: torch.device
+) -> DynamicsPlan:
     """The model's `DynamicsPlan` in ``dtype`` on ``device`` (built once per model, dtype and device)."""
     return model._plan("dynamics", build_plan, dtype=dtype, device=device)
 
@@ -116,17 +119,27 @@ class WorldKinematics:
 
     batch: tuple[int, ...]  #: the state's batch shape ``B...``; ``N = prod(batch)``.
     plan: DynamicsPlan  #: support masks of the model's tree.
-    columns: torch.Tensor  #: ``(N, 6, nv_full)`` world Jacobian columns about ``origin``.
-    rotations: torch.Tensor  #: ``(N, njoints, 3, 3)`` world rotation of every joint frame.
-    translations: torch.Tensor  #: ``(N, njoints, 3)`` position of every joint frame relative to ``origin``.
+    columns: (
+        torch.Tensor
+    )  #: ``(N, 6, nv_full)`` world Jacobian columns about ``origin``.
+    rotations: (
+        torch.Tensor
+    )  #: ``(N, njoints, 3, 3)`` world rotation of every joint frame.
+    translations: (
+        torch.Tensor
+    )  #: ``(N, njoints, 3)`` position of every joint frame relative to ``origin``.
     origin: torch.Tensor  #: ``(N, 3)`` reference point of the world quantities.
     inertias: torch.Tensor  #: ``(njoints, 6, 6)`` or ``(N, njoints, 6, 6)`` spatial inertia in each joint frame.
-    body_inertias: torch.Tensor  #: ``(njoints, 10)`` or ``(N, njoints, 10)`` packed body inertias.
+    body_inertias: (
+        torch.Tensor
+    )  #: ``(njoints, 10)`` or ``(N, njoints, 10)`` packed body inertias.
 
     def to_joint_frames(self, motions: torch.Tensor) -> torch.Tensor:
         """Express world twists ``(N, njoints, 6)`` in each joint's own frame (``Ad(oMi⁻¹)``)."""
         rotations_t = self.rotations.mT
-        linear = motions[..., :3] - torch.linalg.cross(self.translations, motions[..., 3:])
+        linear = motions[..., :3] - torch.linalg.cross(
+            self.translations, motions[..., 3:]
+        )
         linear, angular = (
             small_matmul(rotations_t, linear.unsqueeze(-1)),
             small_matmul(rotations_t, motions[..., 3:, None]),
@@ -150,12 +163,18 @@ class WorldKinematics:
         ``R I_c Rᵀ``) and handed unpacked to `spatial`'s matrix kernel; the ``6x6`` congruence with the adjoint costs
         several times more memory traffic.
         """
-        com_world = small_matmul(self.rotations, self.body_inertias[..., 1:4, None]).squeeze(-1) + self.translations
+        com_world = (
+            small_matmul(self.rotations, self.body_inertias[..., 1:4, None]).squeeze(-1)
+            + self.translations
+        )
         rotational = small_matmul(
-            small_matmul(self.rotations, rotational_inertia_raw(self.body_inertias)), self.rotations.mT
+            small_matmul(self.rotations, rotational_inertia_raw(self.body_inertias)),
+            self.rotations.mT,
         )
         mass = self.body_inertias[..., 0].expand(com_world.shape[:-1])
-        return inertia_matrix_from_mass_com_raw(mass, com_world, rotational_inertia=rotational)
+        return inertia_matrix_from_mass_com_raw(
+            mass, com_world, rotational_inertia=rotational
+        )
 
 
 def world_kinematics(model: Model, state: KinematicState) -> WorldKinematics:
@@ -169,9 +188,13 @@ def world_kinematics(model: Model, state: KinematicState) -> WorldKinematics:
     columns, rotations, translations, origin = state.world_geometry
     count, nj = math.prod(batch), model.njoints
     body_inertias = model.body_inertias
-    inertias = model._value("spatial_inertias", lambda m: inertia_matrix_raw(m.body_inertias))
+    inertias = model._value(
+        "spatial_inertias", lambda m: inertia_matrix_raw(m.body_inertias)
+    )
     if body_inertias.ndim > 2:
-        body_inertias = body_inertias.broadcast_to(*batch, nj, 10).reshape(count, nj, 10)
+        body_inertias = body_inertias.broadcast_to(*batch, nj, 10).reshape(
+            count, nj, 10
+        )
         inertias = inertias.broadcast_to(*batch, nj, 6, 6).reshape(count, nj, 6, 6)
     return WorldKinematics(
         batch=batch,
@@ -212,10 +235,18 @@ def inverse_dynamics_full(
     # Advanced indexing, not index_select: column_owner repeats a joint per column (a free flyer six times), and
     # index_select's CUDA backward adds the repeats with atomics, so its gradients are not bitwise reproducible.
     owner_velocities = velocities[..., plan.jacobian.column_owner, :]  # (N, nv_full, 6)
-    column_rates = cross_motion_raw(owner_velocities, kin.columns.mT).mT  # (N, 6, nv_full)
+    column_rates = cross_motion_raw(
+        owner_velocities, kin.columns.mT
+    ).mT  # (N, 6, nv_full)
     weighted = kin.columns * a_full.unsqueeze(-2) + column_rates * v_full.unsqueeze(-2)
     # Gravity is given about the world origin; move its linear part to the reference origin.
-    gravity = torch.cat((gravity[:, :3] + torch.linalg.cross(gravity[:, 3:], kin.origin), gravity[:, 3:]), dim=-1)
+    gravity = torch.cat(
+        (
+            gravity[:, :3] + torch.linalg.cross(gravity[:, 3:], kin.origin),
+            gravity[:, 3:],
+        ),
+        dim=-1,
+    )
     accelerations = (weighted @ plan.column_support.mT).mT - gravity.unsqueeze(-2)
     # Body wrenches in the joint frames (the inertia lives there), then back to the world frame.
     local_velocities = kin.to_joint_frames(velocities)
@@ -237,16 +268,22 @@ def momentum_columns(kin: WorldKinematics) -> torch.Tensor:
     plan = kin.plan
     inertias = kin.world_inertias()
     composite = (inertias.flatten(-2, -1).mT @ plan.support).mT  # (N, njoints, 36)
-    composite = composite.reshape(*inertias.shape)[..., plan.jacobian.column_owner, :, :]  # (N, nv_full, 6, 6)
+    composite = composite.reshape(*inertias.shape)[
+        ..., plan.jacobian.column_owner, :, :
+    ]  # (N, nv_full, 6, 6)
     return small_matmul(composite, kin.columns.mT.unsqueeze(-1)).squeeze(-1).mT
 
 
 def mass_matrix_full(kin: WorldKinematics) -> torch.Tensor:
     """Joint-space inertia matrix over the full tangent, ``(N, nv_full, nv_full)``."""
-    products = small_matmul(kin.columns.mT, momentum_columns(kin))  # (N, nv_full, nv_full)
+    products = small_matmul(
+        kin.columns.mT, momentum_columns(kin)
+    )  # (N, nv_full, nv_full)
     # Two passes over the (large) matrix: keep the entries whose row is on the column's path,
     # mirror them below, zero the rest.
-    return torch.where(kin.plan.upper, products, torch.where(kin.plan.lower, products.mT, 0.0))
+    return torch.where(
+        kin.plan.upper, products, torch.where(kin.plan.lower, products.mT, 0.0)
+    )
 
 
 def centroidal_map_full(kin: WorldKinematics, com: torch.Tensor) -> torch.Tensor:

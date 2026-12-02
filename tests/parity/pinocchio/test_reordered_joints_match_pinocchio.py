@@ -30,21 +30,32 @@ def g1_reordered():
     """G1 built from its description with the joints reversed, Pinocchio's G1, and the gather indices."""
     ir = parse(g1_urdf())
     ir = dataclasses.replace(ir, joints=list(reversed(ir.joints)))
-    br_model = build_model(ir, root_joint=br.model.JointFreeFlyer(), dtype=torch.float64)
+    br_model = build_model(
+        ir, root_joint=br.model.JointFreeFlyer(), dtype=torch.float64
+    )
     pin_model = pin.buildModelFromUrdf(str(g1_urdf()), pin.JointModelFreeFlyer())
-    perm_q, perm_v = br_model.q_permutation([pin_model.names[i] for i in range(1, pin_model.njoints)])
-    assert perm_q.tolist() != list(range(br_model.nq)), "the reversed description must reorder the coordinates"
+    perm_q, perm_v = br_model.q_permutation(
+        [pin_model.names[i] for i in range(1, pin_model.njoints)]
+    )
+    assert perm_q.tolist() != list(range(br_model.nq)), (
+        "the reversed description must reorder the coordinates"
+    )
     return br_model, pin_model, pin_model.createData(), perm_q, perm_v
 
 
-def _sample(br_model: br.Model, seed: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+def _sample(
+    br_model: br.Model, seed: int
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """``q``, ``v``, ``a`` in Pinocchio's layout: base pose, unit quaternion, joints in [-0.3, 0.3]."""
     generator = torch.Generator().manual_seed(seed)
     q = torch.zeros(br_model.nq, dtype=torch.float64)
     q[:3] = torch.rand(3, generator=generator, dtype=torch.float64) - 0.5
     quaternion = torch.randn(4, generator=generator, dtype=torch.float64)
     q[3:7] = quaternion / quaternion.norm()
-    q[7:] = torch.rand(br_model.nq - 7, generator=generator, dtype=torch.float64) * 0.6 - 0.3
+    q[7:] = (
+        torch.rand(br_model.nq - 7, generator=generator, dtype=torch.float64) * 0.6
+        - 0.3
+    )
     v = torch.randn(br_model.nv, generator=generator, dtype=torch.float64) * 0.2
     a = torch.randn(br_model.nv, generator=generator, dtype=torch.float64) * 0.2
     return q, v, a
@@ -58,7 +69,11 @@ def test_rnea_of_a_reordered_g1_matches_pinocchio(g1_reordered, seed):
     tau = inverse_dynamics(br_model, state, v=v[perm_v], a=a[perm_v]).numpy()
     tau_pin = np.asarray(pin.rnea(pin_model, pin_data, q.numpy(), v.numpy(), a.numpy()))
     np.testing.assert_allclose(
-        tau, tau_pin[perm_v.numpy()], rtol=0.0, atol=TOLERANCE, err_msg=f"reordered G1 rnea by joint name, seed {seed}"
+        tau,
+        tau_pin[perm_v.numpy()],
+        rtol=0.0,
+        atol=TOLERANCE,
+        err_msg=f"reordered G1 rnea by joint name, seed {seed}",
     )
 
 
@@ -68,9 +83,17 @@ def test_every_joint_jacobian_of_a_reordered_g1_matches_pinocchio(g1_reordered, 
     q, _, _ = _sample(br_model, seed)
     state = forward_kinematics(br_model, q[perm_q])
     pin.computeJointJacobians(pin_model, pin_data, q.numpy())
-    for name in (name for name, width in zip(br_model.joint_names, br_model.nvs, strict=True) if width):
-        jacobian = joint_jacobian(br_model, state, joint=br_model.joint_id(name), reference="world").numpy()
-        jacobian_pin = pin.getJointJacobian(pin_model, pin_data, pin_model.getJointId(name), pin.ReferenceFrame.WORLD)
+    for name in (
+        name
+        for name, width in zip(br_model.joint_names, br_model.nvs, strict=True)
+        if width
+    ):
+        jacobian = joint_jacobian(
+            br_model, state, joint=br_model.joint_id(name), reference="world"
+        ).numpy()
+        jacobian_pin = pin.getJointJacobian(
+            pin_model, pin_data, pin_model.getJointId(name), pin.ReferenceFrame.WORLD
+        )
         np.testing.assert_allclose(
             jacobian,
             jacobian_pin[:, perm_v.numpy()],

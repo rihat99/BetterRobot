@@ -17,9 +17,13 @@ CONFIG = tomllib.loads(PYPROJECT.read_text())["tool"]["pytest"]["ini_options"]
 
 def test_strict_options_are_set() -> None:
     """The options of principle 6.10, plus importlib import mode so test files need no package markers."""
-    assert {"-ra", "--showlocals", "--strict-markers", "--strict-config", "--import-mode=importlib"} <= set(
-        CONFIG["addopts"]
-    )
+    assert {
+        "-ra",
+        "--showlocals",
+        "--strict-markers",
+        "--strict-config",
+        "--import-mode=importlib",
+    } <= set(CONFIG["addopts"])
     assert CONFIG["xfail_strict"] is True
     assert CONFIG["empty_parameter_set_mark"] == "fail_at_collect"
     assert CONFIG["testpaths"] == ["tests"]
@@ -35,7 +39,11 @@ def test_tier_markers_are_declared() -> None:
 
 def test_each_warning_exception_names_its_warning_and_reason() -> None:
     """Every ``ignore`` filter has a message and a category, and the run of filters it belongs to opens with a comment."""
-    block = re.search(r"^filterwarnings = \[\n(.*?)^\]", PYPROJECT.read_text(), re.MULTILINE | re.DOTALL)
+    block = re.search(
+        r"^filterwarnings = \[\n(.*?)^\]",
+        PYPROJECT.read_text(),
+        re.MULTILINE | re.DOTALL,
+    )
     lines = [line.strip() for line in block[1].splitlines()]
     problems = []
     for index, line in enumerate(lines):

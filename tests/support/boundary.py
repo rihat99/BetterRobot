@@ -10,7 +10,11 @@ import torch
 from better_robot.exceptions import DeviceMismatchError, DtypeMismatchError, ShapeError
 
 
-def check_boundary(function: Callable[..., object], shapes: Mapping[str, tuple[int, ...]], **inputs: object) -> None:
+def check_boundary(
+    function: Callable[..., object],
+    shapes: Mapping[str, tuple[int, ...]],
+    **inputs: object,
+) -> None:
     """Assert that ``function`` rejects each bad version of every tensor parameter in ``shapes`` with the typed error
     that names it.
 
@@ -27,11 +31,21 @@ def check_boundary(function: Callable[..., object], shapes: Mapping[str, tuple[i
     for index, (name, shape) in enumerate(shapes.items()):
         good = valid[name]
         assert isinstance(good, torch.Tensor)
-        bad_inputs = [(good.long(), DtypeMismatchError, rf"{name}\.dtype=torch\.int64 is not float32 or float64")]
+        bad_inputs = [
+            (
+                good.long(),
+                DtypeMismatchError,
+                rf"{name}\.dtype=torch\.int64 is not float32 or float64",
+            )
+        ]
         if shape:
             sizes = ", ".join(map(str, shape))
             bad_inputs += [
-                (good.tolist(), TypeError, rf"{name} must be a torch\.Tensor, got list"),
+                (
+                    good.tolist(),
+                    TypeError,
+                    rf"{name} must be a torch\.Tensor, got list",
+                ),
                 (
                     torch.zeros(*good.shape[:-1], good.shape[-1] + 1),
                     ShapeError,

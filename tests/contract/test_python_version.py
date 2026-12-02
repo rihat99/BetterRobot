@@ -13,4 +13,6 @@ def test_python_version_files_agree() -> None:
     pyproject = tomllib.loads((REPO / "pyproject.toml").read_text())
     version = (REPO / ".python-version").read_text().strip()
     assert pyproject["project"]["requires-python"] == f">={version}"
-    assert pyproject["tool"]["ruff"]["target-version"] == "py" + version.replace(".", "")
+    assert pyproject["tool"]["ruff"]["target-version"] == "py" + version.replace(
+        ".", ""
+    )

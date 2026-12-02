@@ -53,11 +53,17 @@ def snapshot_differences(package: str, snapshot: Path) -> list[str]:
     old, new = json.loads(snapshot.read_text()), public_api(package)
     lines = [f"- {path}: {old[path]}" for path in old.keys() - new.keys()]
     lines += [f"+ {path}: {new[path]}" for path in new.keys() - old.keys()]
-    lines += [f"~ {path}: {old[path]} -> {new[path]}" for path in old.keys() & new.keys() if old[path] != new[path]]
+    lines += [
+        f"~ {path}: {old[path]} -> {new[path]}"
+        for path in old.keys() & new.keys()
+        if old[path] != new[path]
+    ]
     return sorted(lines, key=lambda line: line[2:])
 
 
-def naming_problems(package: str, *, acronyms: Collection[str], ignore: Collection[str] = ()) -> list[str]:
+def naming_problems(
+    package: str, *, acronyms: Collection[str], ignore: Collection[str] = ()
+) -> list[str]:
     """One line per break of three naming rules in ``package``'s ``__all__`` tree, each with its fix.
 
     3.4, one name per thing: no public class or function is listed under two names, or bound by a listed module
@@ -70,7 +76,8 @@ def naming_problems(package: str, *, acronyms: Collection[str], ignore: Collecti
     listed = {
         path: value
         for path, value in tree.items()
-        if (inspect.isclass(value) or inspect.isfunction(value)) and path.rsplit(".", 1)[-1] not in ignore
+        if (inspect.isclass(value) or inspect.isfunction(value))
+        and path.rsplit(".", 1)[-1] not in ignore
     }
     names: defaultdict[int, set[str]] = defaultdict(set)
     for path, value in listed.items():
@@ -93,19 +100,24 @@ def naming_problems(package: str, *, acronyms: Collection[str], ignore: Collecti
     for value in {id(value): value for value in listed.values()}.values():
         for acronym in acronyms if inspect.isclass(value) else ():
             # An acronym word: starts with a capital and ends at the next capital or the end of the name.
-            for match in re.finditer(rf"(?=({acronym}))", value.__name__, flags=re.IGNORECASE):
+            for match in re.finditer(
+                rf"(?=({acronym}))", value.__name__, flags=re.IGNORECASE
+            ):
                 end, text = match.start() + len(match[1]), match[1]
                 if (
                     text[0].isupper()
                     and (end == len(value.__name__) or value.__name__[end].isupper())
                     and text != acronym
                 ):
-                    problems.append(f"{value.__name__}: write {acronym} (principle 3.5)")
+                    problems.append(
+                        f"{value.__name__}: write {acronym} (principle 3.5)"
+                    )
     source = Path(inspect.getfile(importlib.import_module(package))).parent
     problems += sorted(
         f"{path.relative_to(source).as_posix()}: name the module after what it computes (principle 3.8)"
         for path in source.rglob("*")
-        if (path.suffix == ".py" or path.is_dir()) and path.stem.removeprefix("_") in _BANNED_MODULES
+        if (path.suffix == ".py" or path.is_dir())
+        and path.stem.removeprefix("_") in _BANNED_MODULES
     )
     return problems
 
@@ -117,7 +129,13 @@ def _walk(module: ModuleType, prefix: str, found: dict[str, object]) -> None:
         if inspect.ismodule(value):
             _walk(value, path, found)
         elif inspect.isclass(value):
-            found.update({f"{path}.{member}": item for member, item in vars(value).items() if member[0] != "_"})
+            found.update(
+                {
+                    f"{path}.{member}": item
+                    for member, item in vars(value).items()
+                    if member[0] != "_"
+                }
+            )
 
 
 def _describe(value: object) -> str:
@@ -130,7 +148,9 @@ def _describe(value: object) -> str:
     if inspect.isclass(value):
         bases = ", ".join(base.__qualname__ for base in value.__bases__)
         # A class whose constructor is a builtin's (an exception, a Protocol) has no Python signature to show.
-        constructor = inspect.signature(value) if inspect.isfunction(value.__init__) else ""
+        constructor = (
+            inspect.signature(value) if inspect.isfunction(value.__init__) else ""
+        )
         return f"class({bases}){constructor}"
     if inspect.isfunction(value):
         return f"function{inspect.signature(value)}"

@@ -86,7 +86,9 @@ def hat_se3(xi: torch.Tensor) -> torch.Tensor:
     zero_row = torch.zeros(*batch, 1, 3, dtype=xi.dtype, device=xi.device)
     # Build 4×4: [[W, v.unsqueeze(-1)], [0, 0]]
     top = torch.cat([W, v.unsqueeze(-1)], dim=-1)  # (..., 3, 4)
-    bot = torch.cat([zero_row, torch.zeros(*batch, 1, 1, dtype=xi.dtype, device=xi.device)], dim=-1)  # (..., 1, 4)
+    bot = torch.cat(
+        [zero_row, torch.zeros(*batch, 1, 1, dtype=xi.dtype, device=xi.device)], dim=-1
+    )  # (..., 1, 4)
     mat = torch.cat([top, bot], dim=-2)  # (..., 4, 4)
     return mat
 
@@ -126,10 +128,16 @@ def _so3_jac_coefficients(theta2: torch.Tensor) -> tuple[torch.Tensor, torch.Ten
     # Taylor: A = sum_k (-theta^2)^k / (2k + 2)!, B = sum_k (-theta^2)^k / (2k + 3)!
     A_taylor = 0.5 - theta2 * (
         1.0 / 24.0
-        - theta2 * (1.0 / 720.0 - theta2 * (1.0 / 40320.0 - theta2 * (1.0 / 3628800.0 - theta2 / 479001600.0)))
+        - theta2
+        * (
+            1.0 / 720.0
+            - theta2
+            * (1.0 / 40320.0 - theta2 * (1.0 / 3628800.0 - theta2 / 479001600.0))
+        )
     )
     B_taylor = 1.0 / 6.0 - theta2 * (
-        1.0 / 120.0 - theta2 * (1.0 / 5040.0 - theta2 * (1.0 / 362880.0 - theta2 / 39916800.0))
+        1.0 / 120.0
+        - theta2 * (1.0 / 5040.0 - theta2 * (1.0 / 362880.0 - theta2 / 39916800.0))
     )
 
     A = torch.where(use_taylor, A_taylor, A_full)
@@ -150,7 +158,8 @@ def _so3_jac_inverse_coefficient(theta2: torch.Tensor) -> torch.Tensor:
     C_full = (1.0 - half / torch.tan(half)) / theta2_safe
     # Taylor: 1/12 + theta^2/720 + theta^4/30240 + theta^6/1209600 + theta^8/47900160 (Bernoulli numbers)
     C_taylor = 1.0 / 12.0 + theta2 * (
-        1.0 / 720.0 + theta2 * (1.0 / 30240.0 + theta2 * (1.0 / 1209600.0 + theta2 / 47900160.0))
+        1.0 / 720.0
+        + theta2 * (1.0 / 30240.0 + theta2 * (1.0 / 1209600.0 + theta2 / 47900160.0))
     )
     return torch.where(use_taylor, C_taylor, C_full)
 
@@ -236,9 +245,15 @@ def _se3_coupling_block(v: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
     c1_full = (theta - sin_t) / (theta * theta2_safe)
     c2_full = (theta2_safe + 2.0 * cos_t - 2.0) / (2.0 * theta4)
     c3_full = (2.0 * theta - 3.0 * sin_t + theta * cos_t) / (2.0 * theta4 * theta)
-    c1_taylor = 1.0 / 6.0 - theta2 * (1.0 / 120.0 - theta2 * (1.0 / 5040.0 - theta2 / 362880.0))
-    c2_taylor = 1.0 / 24.0 - theta2 * (1.0 / 720.0 - theta2 * (1.0 / 40320.0 - theta2 / 3628800.0))
-    c3_taylor = 1.0 / 120.0 - theta2 * (1.0 / 2520.0 - theta2 * (1.0 / 120960.0 - theta2 / 9979200.0))
+    c1_taylor = 1.0 / 6.0 - theta2 * (
+        1.0 / 120.0 - theta2 * (1.0 / 5040.0 - theta2 / 362880.0)
+    )
+    c2_taylor = 1.0 / 24.0 - theta2 * (
+        1.0 / 720.0 - theta2 * (1.0 / 40320.0 - theta2 / 3628800.0)
+    )
+    c3_taylor = 1.0 / 120.0 - theta2 * (
+        1.0 / 2520.0 - theta2 * (1.0 / 120960.0 - theta2 / 9979200.0)
+    )
     c1 = torch.where(use_taylor, c1_taylor, c1_full)[..., None]
     c2 = torch.where(use_taylor, c2_taylor, c2_full)[..., None]
     c3 = torch.where(use_taylor, c3_taylor, c3_full)[..., None]
@@ -248,10 +263,17 @@ def _se3_coupling_block(v: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
     WV = W @ V
     VW = V @ W
     WVW = WV @ W
-    return 0.5 * V + c1 * (WV + VW + WVW) + c2 * (W @ WV + VW @ W - 3.0 * WVW) + c3 * (WVW @ W + W @ WVW)
+    return (
+        0.5 * V
+        + c1 * (WV + VW + WVW)
+        + c2 * (W @ WV + VW @ W - 3.0 * WVW)
+        + c3 * (WVW @ W + W @ WVW)
+    )
 
 
-def _block_upper_triangular(diagonal: torch.Tensor, coupling: torch.Tensor) -> torch.Tensor:
+def _block_upper_triangular(
+    diagonal: torch.Tensor, coupling: torch.Tensor
+) -> torch.Tensor:
     """``[[D, C], [0, D]]`` from two ``(..., 3, 3)`` blocks. Returns ``(..., 6, 6)``."""
     top = torch.cat([diagonal, coupling], dim=-1)
     bottom = torch.cat([torch.zeros_like(diagonal), diagonal], dim=-1)
@@ -273,7 +295,9 @@ def right_jacobian_se3_raw(xi: torch.Tensor) -> torch.Tensor:
     """`right_jacobian_se3` without input checks, for checked inputs: ``(..., 6) → (..., 6, 6)``."""
     v = xi[..., :3]
     w = xi[..., 3:]
-    return _block_upper_triangular(right_jacobian_so3_raw(w), _se3_coupling_block(-v, -w))
+    return _block_upper_triangular(
+        right_jacobian_so3_raw(w), _se3_coupling_block(-v, -w)
+    )
 
 
 def right_jacobian_inverse_se3(xi: torch.Tensor) -> torch.Tensor:
@@ -292,7 +316,9 @@ def right_jacobian_inverse_se3_raw(xi: torch.Tensor) -> torch.Tensor:
     w = xi[..., 3:]
     rotation_inv = right_jacobian_inverse_so3_raw(w)
     coupling = _se3_coupling_block(-v, -w)
-    return _block_upper_triangular(rotation_inv, -rotation_inv @ coupling @ rotation_inv)
+    return _block_upper_triangular(
+        rotation_inv, -rotation_inv @ coupling @ rotation_inv
+    )
 
 
 def left_jacobian_se3(xi: torch.Tensor) -> torch.Tensor:

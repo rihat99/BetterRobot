@@ -67,9 +67,19 @@ import better_robot as br
 from better_robot.testing import bench
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-ROBOTS = REPO_ROOT / "tests" / "fixtures" / "robots"  # the tracked test robots: offline, one file each
-URDFS = {"panda": ROBOTS / "panda" / "panda.urdf", "g1": ROBOTS / "g1" / "g1_29dof.urdf"}
-THRESHOLDS = REPO_ROOT / "benchmarks" / "thresholds" / f"torch-{torch.__version__.split('+')[0]}.json"
+ROBOTS = (
+    REPO_ROOT / "tests" / "fixtures" / "robots"
+)  # the tracked test robots: offline, one file each
+URDFS = {
+    "panda": ROBOTS / "panda" / "panda.urdf",
+    "g1": ROBOTS / "g1" / "g1_29dof.urdf",
+}
+THRESHOLDS = (
+    REPO_ROOT
+    / "benchmarks"
+    / "thresholds"
+    / f"torch-{torch.__version__.split('+')[0]}.json"
+)
 ACCURACY = REPO_ROOT / "benchmarks" / "thresholds" / "accuracy.json"
 DTYPE = torch.float32
 SWEEP = (1, 2, 3, 64)
@@ -78,22 +88,32 @@ IK_FRAME = "panda_hand"
 IK_SUCCESS_M = 1e-3
 
 
-def jacobian(model: br.Model, q: torch.Tensor, v: torch.Tensor, u: torch.Tensor) -> torch.Tensor:
+def jacobian(
+    model: br.Model, q: torch.Tensor, v: torch.Tensor, u: torch.Tensor
+) -> torch.Tensor:
     """``(B, 6, nv)`` Jacobian of the last frame."""
-    return br.frame_jacobian(model, br.forward_kinematics(model, q), frame=model.nframes - 1)
+    return br.frame_jacobian(
+        model, br.forward_kinematics(model, q), frame=model.nframes - 1
+    )
 
 
-def rnea(model: br.Model, q: torch.Tensor, v: torch.Tensor, u: torch.Tensor) -> torch.Tensor:
+def rnea(
+    model: br.Model, q: torch.Tensor, v: torch.Tensor, u: torch.Tensor
+) -> torch.Tensor:
     """``(B, nv)`` joint torques for velocity ``v`` and acceleration ``u``."""
     return br.inverse_dynamics(model, br.forward_kinematics(model, q), v=v, a=u)
 
 
-def crba(model: br.Model, q: torch.Tensor, v: torch.Tensor, u: torch.Tensor) -> torch.Tensor:
+def crba(
+    model: br.Model, q: torch.Tensor, v: torch.Tensor, u: torch.Tensor
+) -> torch.Tensor:
     """``(B, nv, nv)`` joint-space mass matrix."""
     return br.mass_matrix(model, br.forward_kinematics(model, q))
 
 
-def aba(model: br.Model, q: torch.Tensor, v: torch.Tensor, u: torch.Tensor) -> torch.Tensor:
+def aba(
+    model: br.Model, q: torch.Tensor, v: torch.Tensor, u: torch.Tensor
+) -> torch.Tensor:
     """``(B, nv)`` joint accelerations for velocity ``v`` and torque ``u``."""
     return br.forward_dynamics(model, br.forward_kinematics(model, q), v=v, tau=u)
 
@@ -135,17 +155,33 @@ def counter_cases(device: torch.device) -> list[Case]:
     for name in ("panda", "g1"):
         model = load_model(name)
         generator = torch.Generator().manual_seed(0)
-        pool = torch.stack([model.random_configuration(generator=generator) for _ in range(1024)])
+        pool = torch.stack(
+            [model.random_configuration(generator=generator) for _ in range(1024)]
+        )
         v, u = (torch.randn(1024, model.nv, generator=generator) for _ in range(2))
-        model, pool, v, u = model.to(device=device), pool.to(device), v.to(device), u.to(device)
+        model, pool, v, u = (
+            model.to(device=device),
+            pool.to(device),
+            v.to(device),
+            u.to(device),
+        )
 
         def fk_joints(q: torch.Tensor, model: br.Model = model) -> torch.Tensor:
             return br.forward_kinematics(model, q).joint_transforms
 
         for batch in (1, LARGE_BATCH):
-            cases.append(counter_case(f"fk_joints/{name}/B{batch}", fk_joints, (pool,), batch))
+            cases.append(
+                counter_case(f"fk_joints/{name}/B{batch}", fk_joints, (pool,), batch)
+            )
         for algo in ("jacobian", "rnea", "crba", "aba"):
-            cases.append(counter_case(f"{algo}/{name}/B1", partial(ALGORITHMS[algo], model), (pool, v, u), 1))
+            cases.append(
+                counter_case(
+                    f"{algo}/{name}/B1",
+                    partial(ALGORITHMS[algo], model),
+                    (pool, v, u),
+                    1,
+                )
+            )
     cases.append(ik_case(device))
     cases.append(constrained_ik_case(device))
     cases.append(constrained_ik_case(device, track=True))
@@ -158,7 +194,11 @@ def counter_cases(device: torch.device) -> list[Case]:
             torch.randn(LARGE_BATCH, count, size, generator=generator),
         )
         programs = tuple(pool.to(device) for pool in programs)
-        cases.append(counter_case(f"qp/n{size}m{count}/B{batch}", solve_qp_in_unit_bounds, programs, batch))
+        cases.append(
+            counter_case(
+                f"qp/n{size}m{count}/B{batch}", solve_qp_in_unit_bounds, programs, batch
+            )
+        )
     return cases
 
 
@@ -167,11 +207,15 @@ def solve_qp_in_unit_bounds(
 ) -> tuple[torch.Tensor, ...]:
     """One cold ``solve_qp`` with every row between -1 and 1: ``x: (B, N)`` and ``dual: (B, M)``."""
     bound = torch.ones_like(rows[..., 0])
-    solution = br.optim.solve_qp(hessian, gradient, rows=rows, lower=-bound, upper=bound)
+    solution = br.optim.solve_qp(
+        hessian, gradient, rows=rows, lower=-bound, upper=bound
+    )
     return solution.x, solution.dual
 
 
-def counter_case(row: str, fn: Callable[..., Any], pools: tuple[torch.Tensor, ...], batch: int) -> Case:
+def counter_case(
+    row: str, fn: Callable[..., Any], pools: tuple[torch.Tensor, ...], batch: int
+) -> Case:
     """A counter row of ``fn`` on the first ``batch`` entries of each pool, swept over ``SWEEP``."""
     args = tuple(pool[:batch] for pool in pools)
     sweep = tuple(tuple(pool[:size] for pool in pools) for size in SWEEP)
@@ -182,7 +226,9 @@ def ik_case(device: torch.device) -> Case:
     """``ik/panda/B64``: ``solve_ik`` to 64 reachable ``panda_hand`` poses from the neutral configuration."""
     model = load_model("panda")
     generator = torch.Generator().manual_seed(0)
-    q_target = torch.stack([model.random_configuration(generator=generator) for _ in range(64)])
+    q_target = torch.stack(
+        [model.random_configuration(generator=generator) for _ in range(64)]
+    )
     model, q_target = model.to(device=device), q_target.to(device)
     frame = model.frame_id(IK_FRAME)
     targets = br.forward_kinematics(model, q_target).frame_poses[:, frame]
@@ -190,10 +236,14 @@ def ik_case(device: torch.device) -> Case:
 
     def ik(q0: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
         generator = torch.Generator(device=q0.device).manual_seed(1)
-        return br.solve_ik(model, {IK_FRAME: targets}, q0=q0, seeds=5, generator=generator).x["q"]
+        return br.solve_ik(
+            model, {IK_FRAME: targets}, q0=q0, seeds=5, generator=generator
+        ).x["q"]
 
     def accuracy(q: torch.Tensor) -> dict[str, float]:
-        error = (br.forward_kinematics(model, q).frame_poses[:, frame, :3] - targets[:, :3]).norm(dim=-1)
+        error = (
+            br.forward_kinematics(model, q).frame_poses[:, frame, :3] - targets[:, :3]
+        ).norm(dim=-1)
         return {
             "success_fraction": (error < IK_SUCCESS_M).double().mean().item(),
             "worst_position_error_m": error.max().item(),
@@ -210,12 +260,16 @@ def constrained_ik_case(device: torch.device, *, track: bool = False) -> Case:
     20 warm calls of ``optim.track`` with steps of at most 5 mrad instead."""
     model = load_model("panda")
     generator = torch.Generator().manual_seed(0)
-    q_target = torch.stack([model.random_configuration(generator=generator) for _ in range(64)])
+    q_target = torch.stack(
+        [model.random_configuration(generator=generator) for _ in range(64)]
+    )
     model, q_target = model.to(device=device), q_target.to(device)
     frame = model.frame_id(IK_FRAME)
     targets = br.forward_kinematics(model, q_target).frame_poses[:, frame]
     q0 = model.q_neutral.expand(64, model.nq).clone()
-    spheres, ignore = br.collision.load_spheres(br.collision.SPHERE_SETS / "panda.json", model)
+    spheres, ignore = br.collision.load_spheres(
+        br.collision.SPHERE_SETS / "panda.json", model
+    )
     pairs = br.collision.self_collision_pairs(model, spheres, ignore=ignore)
     centre = torch.tensor([0.45, 0.25, 0.45], dtype=DTYPE, device=device)
 
@@ -224,14 +278,18 @@ def constrained_ik_case(device: torch.device, *, track: bool = False) -> Case:
 
     # Built outside the measured call: a caller builds its terms once and evaluates them at every step.
     avoid = br.terms.sphere_clearance(spheres, to_obstacle, margin=0.02, hinge=False)
-    apart = br.terms.self_clearance(spheres, pairs=pairs, margin=0.02, hinge=False, closest=8)
+    apart = br.terms.self_clearance(
+        spheres, pairs=pairs, margin=0.02, hinge=False, closest=8
+    )
 
     def ik(q0: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
         problem = br.terms.ik_problem(model, {IK_FRAME: targets}, q0=q0)
         problem.inequality("obstacle", avoid, upper=0.0)
         problem.inequality("self", apart, upper=0.0)
         if not track:
-            return br.optim.run(problem, [br.optim.Phase(br.optim.SequentialQP(), 20, stop_every=0)]).x["q"]
+            return br.optim.run(
+                problem, [br.optim.Phase(br.optim.SequentialQP(), 20, stop_every=0)]
+            ).x["q"]
         x, warm = {"q": q0}, None
         for _ in range(20):
             x, warm = br.optim.track(problem, x, warm=warm, step=0.005)
@@ -246,14 +304,21 @@ def constrained_ik_case(device: torch.device, *, track: bool = False) -> Case:
             loss = br.terms.ik_problem(model, {IK_FRAME: targets}, q0=q).loss()
             return {"mean_loss": loss.mean().item(), "worst_violation_m": violation}
         error = (state.frame_poses[:, frame, :3] - targets[:, :3]).norm(dim=-1)
-        return {"success_fraction": (error < IK_SUCCESS_M).double().mean().item(), "worst_violation_m": violation}
+        return {
+            "success_fraction": (error < IK_SUCCESS_M).double().mean().item(),
+            "worst_violation_m": violation,
+        }
 
     sweep = tuple((q0[:size], targets[:size]) for size in SWEEP)
     row = "track/panda/B64" if track else "ik_constrained/panda/B64"
-    return Case(row, 64, partial(ik, q0, targets), ik, (q0, targets), sweep, report=accuracy)
+    return Case(
+        row, 64, partial(ik, q0, targets), ik, (q0, targets), sweep, report=accuracy
+    )
 
 
-def compile_counts(fn: Callable[..., Any], args: tuple, sweep: tuple[tuple, ...]) -> tuple[int, int]:
+def compile_counts(
+    fn: Callable[..., Any], args: tuple, sweep: tuple[tuple, ...]
+) -> tuple[int, int]:
     """``(graph_breaks, recompiles)`` of ``fn`` (module docstring); dynamo state is reset before and after."""
     torch._dynamo.reset()
     graph_breaks = torch._dynamo.explain(fn)(*args).graph_break_count
@@ -276,7 +341,9 @@ def compile_counts(fn: Callable[..., Any], args: tuple, sweep: tuple[tuple, ...]
     return graph_breaks, recompiles
 
 
-def accuracy_problems(rows: list[dict[str, Any]], *, selected: Collection[str] | None) -> list[str]:
+def accuracy_problems(
+    rows: list[dict[str, Any]], *, selected: Collection[str] | None
+) -> list[str]:
     """Each accuracy field of the measured ``rows`` that is not finite, below its ``min`` or above its ``max`` in
     ``ACCURACY``, and each row with bounds there that was not measured (among ``selected``, every row when ``None``)."""
     measured = {row["row"]: row for row in rows}
@@ -289,7 +356,9 @@ def accuracy_problems(rows: list[dict[str, Any]], *, selected: Collection[str] |
         for field, bound in bounds.items():
             value = measured[key][field]
             if bound.keys() - {"min", "max"}:
-                problems.append(f"{key}: {field} has bounds {sorted(bound)}; a bound is min or max")
+                problems.append(
+                    f"{key}: {field} has bounds {sorted(bound)}; a bound is min or max"
+                )
             if not math.isfinite(value):
                 problems.append(f"{key}: {field} {value} is not finite")
                 continue
@@ -300,18 +369,28 @@ def accuracy_problems(rows: list[dict[str, Any]], *, selected: Collection[str] |
     return problems
 
 
-def measure(case: Case, args: argparse.Namespace, sync: Callable[[], None]) -> dict[str, Any]:
+def measure(
+    case: Case, args: argparse.Namespace, sync: Callable[[], None]
+) -> dict[str, Any]:
     """One case's row: a warm-up call, wall time unless ``--counters-only``, counters unless ``--timing-only``."""
-    row: dict[str, Any] = {"row": case.row, "batch": case.batch, "loadavg": bench.load_average()}
+    row: dict[str, Any] = {
+        "row": case.row,
+        "batch": case.batch,
+        "loadavg": bench.load_average(),
+    }
     result = case.call()
     if case.report is not None:
         row |= case.report(result)
     if not args.counters_only:
         row |= bench.wall_time(case.call, sync, repeats=args.repeats)
     if not args.timing_only:
-        row["ops"], row["host_syncs"] = bench.profile_counts(case.call) if case.profiled else (None, None)
+        row["ops"], row["host_syncs"] = (
+            bench.profile_counts(case.call) if case.profiled else (None, None)
+        )
         if case.fn is not None:
-            row["graph_breaks"], row["recompiles"] = compile_counts(case.fn, case.args, case.sweep)
+            row["graph_breaks"], row["recompiles"] = compile_counts(
+                case.fn, case.args, case.sweep
+            )
     print(bench.row_line(row), flush=True)
     return row
 
@@ -320,12 +399,25 @@ def parse_args() -> argparse.Namespace:
     """The command line, with the comma lists split."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
-    parser.add_argument("--repeats", type=int, default=20, help="max timed calls per row (fewer once a row passes 2 s)")
+    parser.add_argument(
+        "--repeats",
+        type=int,
+        default=20,
+        help="max timed calls per row (fewer once a row passes 2 s)",
+    )
     parser.add_argument("--threads", type=int, default=1)
-    parser.add_argument("--rows", default=None, help="measure only these comma-separated row ids")
+    parser.add_argument(
+        "--rows", default=None, help="measure only these comma-separated row ids"
+    )
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--counters-only", action="store_true", help="counter rows only, no wall time; check thresholds")
-    mode.add_argument("--timing-only", action="store_true", help="wall time only, no counters")
+    mode.add_argument(
+        "--counters-only",
+        action="store_true",
+        help="counter rows only, no wall time; check thresholds",
+    )
+    mode.add_argument(
+        "--timing-only", action="store_true", help="wall time only, no counters"
+    )
     parser.add_argument("--out", type=Path, default=None)
     args = parser.parse_args()
     args.rows = None if args.rows is None else set(args.rows.split(","))
@@ -336,22 +428,40 @@ def main() -> None:
     """Measure the rows, write the JSON, check the counters and the accuracy; exit 1 on a problem."""
     args = parse_args()
     if os.environ.get("BETTER_ROBOT_INTERNAL_CHECKS") == "1":
-        sys.exit("BETTER_ROBOT_INTERNAL_CHECKS=1 adds host syncs and operators: unset it to benchmark")
+        sys.exit(
+            "BETTER_ROBOT_INTERNAL_CHECKS=1 adds host syncs and operators: unset it to benchmark"
+        )
     torch.set_num_threads(args.threads)  # noqa: TID251 - a benchmark pins its threads so rows compare; C-DEP-3 binds the library
     device = torch.device(args.device)
-    sync = (lambda: torch.cuda.synchronize(device)) if device.type == "cuda" else (lambda: None)
+    sync = (
+        (lambda: torch.cuda.synchronize(device))
+        if device.type == "cuda"
+        else (lambda: None)
+    )
     meta = bench.context(REPO_ROOT, device, dtype=DTYPE)
-    meta["package_file"] = os.path.relpath(br.__file__, REPO_ROOT)  # relative: no home directory in a tracked file
-    meta["malloc_env"] = {name: os.environ.get(name) for name in ("MALLOC_MMAP_THRESHOLD_", "MALLOC_TRIM_THRESHOLD_")}
+    meta["package_file"] = os.path.relpath(
+        br.__file__, REPO_ROOT
+    )  # relative: no home directory in a tracked file
+    meta["malloc_env"] = {
+        name: os.environ.get(name)
+        for name in ("MALLOC_MMAP_THRESHOLD_", "MALLOC_TRIM_THRESHOLD_")
+    }
     started = time.perf_counter()
     print(bench.HEADER)
 
-    cases = [case for case in counter_cases(device) if args.rows is None or case.row in args.rows]
+    cases = [
+        case
+        for case in counter_cases(device)
+        if args.rows is None or case.row in args.rows
+    ]
     rows = [measure(case, args, sync) for case in cases]
 
     meta["loadavg_end"] = bench.load_average()
     meta["total_s"] = round(time.perf_counter() - started, 1)
-    out = args.out or REPO_ROOT / "benchmarks" / "results" / f"{meta['commit']}_{args.device}.json"
+    out = (
+        args.out
+        or REPO_ROOT / "benchmarks" / "results" / f"{meta['commit']}_{args.device}.json"
+    )
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"meta": meta, "rows": rows}, indent=1) + "\n")
     print(f"wrote {out} ({meta['total_s']} s)")

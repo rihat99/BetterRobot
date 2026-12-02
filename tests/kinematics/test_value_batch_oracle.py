@@ -69,7 +69,9 @@ def _identities(model, count: int) -> tuple[torch.Tensor, torch.Tensor]:
     return placements, frames
 
 
-def _outputs(model, state, v: torch.Tensor, shared: torch.Tensor, points: torch.Tensor) -> tuple[torch.Tensor, ...]:
+def _outputs(
+    model, state, v: torch.Tensor, shared: torch.Tensor, points: torch.Tensor
+) -> tuple[torch.Tensor, ...]:
     """Every value a state yields: poses, the Jacobians of a frame, a joint and points (``shared: (K, 3)`` and
     ``points: (B..., K, 3)``), and both time variations."""
     frames = ["tip", "link"]
@@ -82,13 +84,21 @@ def _outputs(model, state, v: torch.Tensor, shared: torch.Tensor, points: torch.
         point_jacobian(model, state, frames=frames, points=shared),
         point_jacobian(model, state, frames=frames, points=points),
         frame_jacobian_time_variation(model, state, v=v, frame="tip"),
-        frame_jacobian_time_variation(model, state, v=v, frame="tip", reference="local"),
-        joint_jacobian_time_variation(model, state, v=v, joint="elbow", reference="world"),
+        frame_jacobian_time_variation(
+            model, state, v=v, frame="tip", reference="local"
+        ),
+        joint_jacobian_time_variation(
+            model, state, v=v, joint="elbow", reference="world"
+        ),
     )
 
 
-@pytest.mark.parametrize("fields", [("joint_placements", "frame_placements"), ("frame_placements",)])
-def test_identity_batch_broadcasts_against_the_configuration_batch(fields: tuple[str, ...]) -> None:
+@pytest.mark.parametrize(
+    "fields", [("joint_placements", "frame_placements"), ("frame_placements",)]
+)
+def test_identity_batch_broadcasts_against_the_configuration_batch(
+    fields: tuple[str, ...],
+) -> None:
     """``I = (2,)`` against ``B = (3, 1)`` gives the state batch ``(3, 2)``; every index equals the scalar loop. A
     batch on the frame placements alone still sets the state batch, and the frame Jacobians read its rows."""
     model = _model()
@@ -100,7 +110,9 @@ def test_identity_batch_broadcasts_against_the_configuration_batch(fields: tuple
     q = torch.rand(3, 1, model.nq, generator=generator, dtype=torch.float64) - 0.5
     v = torch.randn(3, 1, model.nv, generator=generator, dtype=torch.float64)
     shared = torch.randn(2, 3, generator=generator, dtype=torch.float64)  # (K, 3)
-    points = torch.randn(3, 2, 2, 3, generator=generator, dtype=torch.float64)  # (B..., K, 3) at the state batch
+    points = torch.randn(
+        3, 2, 2, 3, generator=generator, dtype=torch.float64
+    )  # (B..., K, 3) at the state batch
 
     def batched_call():
         state = forward_kinematics(batched, q)
@@ -110,11 +122,15 @@ def test_identity_batch_broadcasts_against_the_configuration_batch(fields: tuple
 
     def loop_call(index: tuple[int, ...]):
         row, identity = index
-        scalar = model.with_values(**{name: value[identity] for name, value in values.items()})
+        scalar = model.with_values(
+            **{name: value[identity] for name, value in values.items()}
+        )
         state = forward_kinematics(scalar, q[row, 0])
         return _outputs(scalar, state, v[row, 0], shared, points[row, identity])
 
-    assert_value_batched_matches_loop(batched_call, loop_call, execution_batch_shape=(3, 2), rtol=0.0, atol=0.0)
+    assert_value_batched_matches_loop(
+        batched_call, loop_call, execution_batch_shape=(3, 2), rtol=0.0, atol=0.0
+    )
 
 
 def test_time_variations_broadcast_v_against_the_state_batch() -> None:
@@ -128,8 +144,12 @@ def test_time_variations_broadcast_v_against_the_state_batch() -> None:
     def variations(state, v: torch.Tensor) -> tuple[torch.Tensor, ...]:
         return (
             frame_jacobian_time_variation(model, state, v=v, frame="tip"),
-            frame_jacobian_time_variation(model, state, v=v, frame="tip", reference="local"),
-            joint_jacobian_time_variation(model, state, v=v, joint="elbow", reference="world"),
+            frame_jacobian_time_variation(
+                model, state, v=v, frame="tip", reference="local"
+            ),
+            joint_jacobian_time_variation(
+                model, state, v=v, joint="elbow", reference="world"
+            ),
         )
 
     def loop_call(index: tuple[int, ...]):
@@ -137,7 +157,11 @@ def test_time_variations_broadcast_v_against_the_state_batch() -> None:
         return variations(forward_kinematics(model, q[row, 0]), v[row, velocity])
 
     assert_value_batched_matches_loop(
-        lambda: variations(forward_kinematics(model, q), v), loop_call, execution_batch_shape=(3, 2), rtol=0.0, atol=0.0
+        lambda: variations(forward_kinematics(model, q), v),
+        loop_call,
+        execution_batch_shape=(3, 2),
+        rtol=0.0,
+        atol=0.0,
     )
 
 
@@ -151,22 +175,30 @@ def test_v_and_points_with_more_batch_axes_than_the_state_broadcast() -> None:
     v = torch.randn(2, 4, model.nv, generator=generator, dtype=torch.float64)
     points = torch.randn(2, 4, 2, 3, generator=generator, dtype=torch.float64)
 
-    def outputs(state, v: torch.Tensor, points: torch.Tensor) -> tuple[torch.Tensor, ...]:
+    def outputs(
+        state, v: torch.Tensor, points: torch.Tensor
+    ) -> tuple[torch.Tensor, ...]:
         return (
             point_jacobian(model, state, frames=["tip", "link"], points=points),
             *(
-                frame_jacobian_time_variation(model, state, v=v, frame="tip", reference=reference)
+                frame_jacobian_time_variation(
+                    model, state, v=v, frame="tip", reference=reference
+                )
                 for reference in _REFERENCES
             ),
             *(
-                joint_jacobian_time_variation(model, state, v=v, joint="elbow", reference=reference)
+                joint_jacobian_time_variation(
+                    model, state, v=v, joint="elbow", reference=reference
+                )
                 for reference in _REFERENCES
             ),
         )
 
     def loop_call(index: tuple[int, ...]):
         outer, row = index
-        return outputs(forward_kinematics(model, q[row]), v[outer, row], points[outer, row])
+        return outputs(
+            forward_kinematics(model, q[row]), v[outer, row], points[outer, row]
+        )
 
     assert_value_batched_matches_loop(
         lambda: outputs(forward_kinematics(model, q), v, points),
@@ -182,7 +214,10 @@ def test_batched_joint_placement_autograd_reaches_leaf() -> None:
     map), so their gradient is checked apart from C-DIFF-1's unbatched one."""
     model = _model()
     delta = torch.zeros(2, model.njoints, 7, dtype=torch.float64, requires_grad=True)
-    state = forward_kinematics(model.with_values(joint_placements=model.joint_placements + delta), model.q_neutral)
+    state = forward_kinematics(
+        model.with_values(joint_placements=model.joint_placements + delta),
+        model.q_neutral,
+    )
     state.joint_poses[..., 2, :3].square().sum().backward()
     assert torch.isfinite(delta.grad).all()
     assert delta.grad.abs().sum() > 0
@@ -193,13 +228,22 @@ def test_non_broadcastable_batches_raise() -> None:
     placements, _ = _identities(model, 2)
     batched = model.with_values(joint_placements=placements)
     q = model.q_neutral.expand(3, -1)
-    with pytest.raises(ShapeError, match=r"cannot broadcast q batch \(3,\) with joint_placements batch \(2,\)"):
+    with pytest.raises(
+        ShapeError,
+        match=r"cannot broadcast q batch \(3,\) with joint_placements batch \(2,\)",
+    ):
         forward_kinematics(batched, q)
     state = forward_kinematics(batched, q.unsqueeze(1))  # batch (3, 2)
     for points_batch in ((5,), (4, 2)):
         points = torch.zeros(*points_batch, 2, 3, dtype=torch.float64)
-        with pytest.raises(ShapeError, match=rf"cannot broadcast points batch {re.escape(str(points_batch))} with"):
+        with pytest.raises(
+            ShapeError,
+            match=rf"cannot broadcast points batch {re.escape(str(points_batch))} with",
+        ):
             point_jacobian(batched, state, frames=["tip", "link"], points=points)
         v = torch.zeros(*points_batch, model.nv, dtype=torch.float64)
-        with pytest.raises(ShapeError, match=rf"cannot broadcast v batch {re.escape(str(points_batch))} with"):
+        with pytest.raises(
+            ShapeError,
+            match=rf"cannot broadcast v batch {re.escape(str(points_batch))} with",
+        ):
             frame_jacobian_time_variation(batched, state, v=v, frame="tip")

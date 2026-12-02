@@ -39,7 +39,10 @@ def panda_without_mimic() -> Model:
     """
     ir = parse_urdf(panda_urdf())
     ir.joints = [
-        dataclasses.replace(joint, mimic_source=None, mimic_multiplier=1.0, mimic_offset=0.0) for joint in ir.joints
+        dataclasses.replace(
+            joint, mimic_source=None, mimic_multiplier=1.0, mimic_offset=0.0
+        )
+        for joint in ir.joints
     ]
     return build_model(ir, dtype=torch.float64)
 
@@ -68,7 +71,10 @@ def two_link_arm(
     dtype: torch.dtype,
     device: torch.device | None = None,
     *,
-    axes: tuple[tuple[float, float, float], tuple[float, float, float]] = ((0.0, 0.0, 1.0), (0.0, 1.0, 0.0)),
+    axes: tuple[tuple[float, float, float], tuple[float, float, float]] = (
+        (0.0, 0.0, 1.0),
+        (0.0, 1.0, 0.0),
+    ),
 ) -> Model:
     """The arm ``base -j1-> link1 -j2-> link2`` of two revolute joints about ``axes``, limits ``[-pi, pi]``, with
     offset masses so that ``M(q)`` is positive definite.
@@ -79,8 +85,12 @@ def two_link_arm(
     builder = ModelBuilder("two_link_arm")
     inertia = 0.01 * torch.eye(3)
     builder.add_body("base", mass=0.5, inertia=inertia)
-    builder.add_body("link1", mass=1.0, com=torch.tensor([0.1, 0.0, 0.0]), inertia=inertia)
-    builder.add_body("link2", mass=0.7, com=torch.tensor([0.1, 0.0, 0.0]), inertia=inertia)
+    builder.add_body(
+        "link1", mass=1.0, com=torch.tensor([0.1, 0.0, 0.0]), inertia=inertia
+    )
+    builder.add_body(
+        "link2", mass=0.7, com=torch.tensor([0.1, 0.0, 0.0]), inertia=inertia
+    )
     origin = torch.tensor([0.0, 0.0, 0.1, 0.0, 0.0, 0.0, 1.0])
     builder.add_joint(
         "j1",

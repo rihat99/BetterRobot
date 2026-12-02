@@ -61,7 +61,9 @@ def _inertia_batch(model, batch_shape: tuple[int, ...]) -> torch.Tensor:
 
 
 @pytest.mark.parametrize("batch_shape", ((3,), (2, 2)))
-def test_batched_inertias_match_scalar_dynamics_loop(batch_shape: tuple[int, ...]) -> None:
+def test_batched_inertias_match_scalar_dynamics_loop(
+    batch_shape: tuple[int, ...],
+) -> None:
     model = _model()
     inertias = _inertia_batch(model, batch_shape)
     rebound = model.with_values(body_inertias=inertias)

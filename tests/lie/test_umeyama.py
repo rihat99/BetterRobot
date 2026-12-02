@@ -5,7 +5,11 @@ from __future__ import annotations
 import pytest
 import torch
 
-from better_robot.exceptions import ArgumentError, DeviceMismatchError, DtypeMismatchError
+from better_robot.exceptions import (
+    ArgumentError,
+    DeviceMismatchError,
+    DtypeMismatchError,
+)
 from better_robot.lie import so3, umeyama
 
 
@@ -15,7 +19,10 @@ def _transform(
     rotation: torch.Tensor,
     translation: torch.Tensor,
 ) -> torch.Tensor:
-    return scale[..., None, None] * torch.einsum("...ij,...nj->...ni", rotation, source) + translation[..., None, :]
+    return (
+        scale[..., None, None] * torch.einsum("...ij,...nj->...ni", rotation, source)
+        + translation[..., None, :]
+    )
 
 
 def test_umeyama_recovers_known_batched_similarity() -> None:
@@ -44,13 +51,17 @@ def test_umeyama_reflection_fix_returns_proper_rotation() -> None:
 
     _, rotation, _ = umeyama(source, target)
 
-    torch.testing.assert_close(torch.linalg.det(rotation), torch.tensor(1.0, dtype=rotation.dtype))
+    torch.testing.assert_close(
+        torch.linalg.det(rotation), torch.tensor(1.0, dtype=rotation.dtype)
+    )
 
 
 def test_umeyama_weights_downweight_outlier() -> None:
     generator = torch.Generator().manual_seed(8)
     source = torch.randn((10, 3), generator=generator, dtype=torch.float64)
-    rotation = so3.to_matrix(so3.from_euler(torch.tensor([0.3, -0.2, 0.4], dtype=torch.float64)))
+    rotation = so3.to_matrix(
+        so3.from_euler(torch.tensor([0.3, -0.2, 0.4], dtype=torch.float64))
+    )
     scale = torch.tensor(1.4, dtype=torch.float64)
     translation = torch.tensor([0.2, -0.5, 0.7], dtype=torch.float64)
     clean_target = _transform(source, scale, rotation, translation)
@@ -63,9 +74,15 @@ def test_umeyama_weights_downweight_outlier() -> None:
     weighted = umeyama(source, target, weights=weights)
 
     unweighted_error = (
-        (unweighted[0] - scale).abs() + (unweighted[1] - rotation).norm() + (unweighted[2] - translation).norm()
+        (unweighted[0] - scale).abs()
+        + (unweighted[1] - rotation).norm()
+        + (unweighted[2] - translation).norm()
     )
-    weighted_error = (weighted[0] - scale).abs() + (weighted[1] - rotation).norm() + (weighted[2] - translation).norm()
+    weighted_error = (
+        (weighted[0] - scale).abs()
+        + (weighted[1] - rotation).norm()
+        + (weighted[2] - translation).norm()
+    )
     assert weighted_error < unweighted_error * 1e-6
     torch.testing.assert_close(weighted[0], scale)
     torch.testing.assert_close(weighted[1], rotation)
@@ -75,10 +92,14 @@ def test_umeyama_weights_downweight_outlier() -> None:
 def test_umeyama_rigid_fit_disables_scale() -> None:
     generator = torch.Generator().manual_seed(12)
     source = torch.randn((9, 3), generator=generator, dtype=torch.float64)
-    rotation = so3.to_matrix(so3.from_euler(torch.tensor([-0.2, 0.1, 0.3], dtype=torch.float64)))
+    rotation = so3.to_matrix(
+        so3.from_euler(torch.tensor([-0.2, 0.1, 0.3], dtype=torch.float64))
+    )
     translation = torch.tensor([-0.4, 0.6, 0.2], dtype=torch.float64)
     target = _transform(source, torch.tensor(1.0), rotation, translation)
-    scale, fitted_rotation, fitted_translation = umeyama(source, target, estimate_scale=False)
+    scale, fitted_rotation, fitted_translation = umeyama(
+        source, target, estimate_scale=False
+    )
     torch.testing.assert_close(scale, torch.tensor(1.0, dtype=source.dtype))
     torch.testing.assert_close(fitted_rotation, rotation)
     torch.testing.assert_close(fitted_translation, translation)
@@ -86,7 +107,9 @@ def test_umeyama_rigid_fit_disables_scale() -> None:
 
 def test_umeyama_gradients_are_finite() -> None:
     generator = torch.Generator().manual_seed(21)
-    source = torch.randn((11, 3), generator=generator, dtype=torch.float64, requires_grad=True)
+    source = torch.randn(
+        (11, 3), generator=generator, dtype=torch.float64, requires_grad=True
+    )
     target = torch.randn((11, 3), generator=generator, dtype=torch.float64)
     scale, rotation, translation = umeyama(source, target)
     (scale.square() + rotation.square().sum() + translation.square().sum()).backward()
@@ -99,10 +122,16 @@ def test_umeyama_rejects_mismatched_dtypes() -> None:
     source = torch.randn((5, 3), generator=generator, dtype=torch.float32)
     target = torch.randn((5, 3), generator=generator, dtype=torch.float64)
 
-    with pytest.raises(DtypeMismatchError, match=r"target.dtype=torch.float64 != source.dtype=torch.float32"):
+    with pytest.raises(
+        DtypeMismatchError,
+        match=r"target.dtype=torch.float64 != source.dtype=torch.float32",
+    ):
         umeyama(source, target)
 
-    with pytest.raises(DtypeMismatchError, match=r"weights.dtype=torch.float64 != source.dtype=torch.float32"):
+    with pytest.raises(
+        DtypeMismatchError,
+        match=r"weights.dtype=torch.float64 != source.dtype=torch.float32",
+    ):
         umeyama(source, source.clone(), weights=torch.ones(5, dtype=torch.float64))
 
 
@@ -112,10 +141,14 @@ def test_umeyama_rejects_mismatched_devices() -> None:
     source = torch.randn((5, 3), generator=generator)
     target = torch.randn((5, 3), generator=generator).to("meta")
 
-    with pytest.raises(DeviceMismatchError, match=r"target.device=meta != source.device=cpu"):
+    with pytest.raises(
+        DeviceMismatchError, match=r"target.device=meta != source.device=cpu"
+    ):
         umeyama(source, target)
 
-    with pytest.raises(DeviceMismatchError, match=r"weights.device=meta != source.device=cpu"):
+    with pytest.raises(
+        DeviceMismatchError, match=r"weights.device=meta != source.device=cpu"
+    ):
         umeyama(source, source.clone(), weights=torch.ones(5, device="meta"))
 
 
@@ -123,14 +156,40 @@ def test_umeyama_rejects_mismatched_devices() -> None:
     ("source", "target", "error", "match"),
     [
         pytest.param(
-            [[0.0, 0.0, 0.0]] * 3, torch.zeros(3, 3), TypeError, "source must be a torch.Tensor, got list", id="list"
+            [[0.0, 0.0, 0.0]] * 3,
+            torch.zeros(3, 3),
+            TypeError,
+            "source must be a torch.Tensor, got list",
+            id="list",
         ),
         pytest.param(
-            torch.zeros(3, 2), torch.zeros(3, 2), ValueError, r"shape \(\.\.\., 3\), got \(3, 2\)", id="not-3d"
+            torch.zeros(3, 2),
+            torch.zeros(3, 2),
+            ValueError,
+            r"shape \(\.\.\., 3\), got \(3, 2\)",
+            id="not-3d",
         ),
-        pytest.param(torch.zeros(3), torch.zeros(3), ValueError, r"shape \(\.\.\., N, 3\)", id="no-point-axis"),
-        pytest.param(torch.zeros(4, 3), torch.zeros(3, 3), ValueError, "the same N", id="n-mismatch"),
-        pytest.param(torch.zeros(2, 3), torch.zeros(2, 3), ValueError, "at least 3 points", id="two-points"),
+        pytest.param(
+            torch.zeros(3),
+            torch.zeros(3),
+            ValueError,
+            r"shape \(\.\.\., N, 3\)",
+            id="no-point-axis",
+        ),
+        pytest.param(
+            torch.zeros(4, 3),
+            torch.zeros(3, 3),
+            ValueError,
+            "the same N",
+            id="n-mismatch",
+        ),
+        pytest.param(
+            torch.zeros(2, 3),
+            torch.zeros(2, 3),
+            ValueError,
+            "at least 3 points",
+            id="two-points",
+        ),
         pytest.param(
             torch.zeros(3, 3, dtype=torch.int64),
             torch.zeros(3, 3),
@@ -140,7 +199,9 @@ def test_umeyama_rejects_mismatched_devices() -> None:
         ),
     ],
 )
-def test_umeyama_rejects_malformed_point_sets(source, target, error: type, match: str) -> None:
+def test_umeyama_rejects_malformed_point_sets(
+    source, target, error: type, match: str
+) -> None:
     with pytest.raises(error, match=match):
         umeyama(source, target)
 
@@ -149,7 +210,9 @@ def test_umeyama_rejects_malformed_point_sets(source, target, error: type, match
     ("weights", "error", "match"),
     [
         pytest.param([1.0] * 5, TypeError, "weights must be a torch.Tensor", id="list"),
-        pytest.param(torch.ones(4), ValueError, r"weights must broadcast to \(5,\)", id="wrong-n"),
+        pytest.param(
+            torch.ones(4), ValueError, r"weights must broadcast to \(5,\)", id="wrong-n"
+        ),
     ],
 )
 def test_umeyama_rejects_malformed_weights(weights, error: type, match: str) -> None:
@@ -158,15 +221,21 @@ def test_umeyama_rejects_malformed_weights(weights, error: type, match: str) -> 
         umeyama(source, source.clone(), weights=weights)
 
 
-@pytest.mark.parametrize(("input_name", "nonfinite"), [("source", torch.nan), ("target", torch.inf)])
-def test_umeyama_rejects_nonfinite_point_inputs(input_name: str, nonfinite: float) -> None:
+@pytest.mark.parametrize(
+    ("input_name", "nonfinite"), [("source", torch.nan), ("target", torch.inf)]
+)
+def test_umeyama_rejects_nonfinite_point_inputs(
+    input_name: str, nonfinite: float
+) -> None:
     generator = torch.Generator().manual_seed(6)
     source = torch.randn((5, 3), generator=generator)
     target = torch.randn((5, 3), generator=generator)
     value = source if input_name == "source" else target
     value[0, 0] = nonfinite
 
-    with pytest.raises(ArgumentError, match="source and target must contain only finite values"):
+    with pytest.raises(
+        ArgumentError, match="source and target must contain only finite values"
+    ):
         umeyama(source, target, check_values=True)
 
 
@@ -180,17 +249,23 @@ def test_umeyama_rejects_nonfinite_weights(nonfinite: float) -> None:
         umeyama(source, source.clone(), weights=weights, check_values=True)
 
 
-def test_umeyama_rejects_zero_weights_and_a_point_set_without_spread_when_asked() -> None:
+def test_umeyama_rejects_zero_weights_and_a_point_set_without_spread_when_asked() -> (
+    None
+):
     source = torch.randn((5, 3), generator=torch.Generator().manual_seed(7))
     with pytest.raises(ArgumentError, match="weights must have a positive sum"):
         umeyama(source, source.clone(), weights=torch.zeros(5), check_values=True)
-    with pytest.raises(ArgumentError, match="source point set has zero weighted variance"):
+    with pytest.raises(
+        ArgumentError, match="source point set has zero weighted variance"
+    ):
         umeyama(source[:1].expand(5, 3), source, check_values=True)
 
 
 def test_umeyama_rejects_negative_weights_when_asked() -> None:
     """Without ``check_values`` no value is read, which ``tests/contract/test_internal_checks.py`` enforces."""
-    source = torch.randn((5, 3), generator=torch.Generator().manual_seed(7), dtype=torch.float64)
+    source = torch.randn(
+        (5, 3), generator=torch.Generator().manual_seed(7), dtype=torch.float64
+    )
     weights = -torch.ones(5, dtype=torch.float64)
     with pytest.raises(ArgumentError, match="weights must be finite and non-negative"):
         umeyama(source, source.clone(), weights=weights, check_values=True)

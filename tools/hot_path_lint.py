@@ -108,9 +108,43 @@ _TENSOR_METHODS = {
 
 
 # a call of one of these returns a tensor, so testing its truth reads values; ``.shape`` and friends do not
-_TRUTH_METHODS = {"abs", "all", "amax", "amin", "any", "count_nonzero", "det", "eq", "ge", "gt", "isfinite", "isinf"}
-_TRUTH_METHODS |= {"isnan", "le", "lt", "max", "mean", "min", "ne", "norm", "prod", "sum"}
-_STRUCTURE = {"shape", "ndim", "dtype", "device", "is_cuda", "requires_grad", "dim", "numel", "size"}
+_TRUTH_METHODS = {
+    "abs",
+    "all",
+    "amax",
+    "amin",
+    "any",
+    "count_nonzero",
+    "det",
+    "eq",
+    "ge",
+    "gt",
+    "isfinite",
+    "isinf",
+}
+_TRUTH_METHODS |= {
+    "isnan",
+    "le",
+    "lt",
+    "max",
+    "mean",
+    "min",
+    "ne",
+    "norm",
+    "prod",
+    "sum",
+}
+_STRUCTURE = {
+    "shape",
+    "ndim",
+    "dtype",
+    "device",
+    "is_cuda",
+    "requires_grad",
+    "dim",
+    "numel",
+    "size",
+}
 
 
 def _walk(node: ast.AST, parents: list[ast.AST] | None = None):
@@ -155,7 +189,8 @@ def _function_name(parents: list[ast.AST]) -> str | None:
 def _is_named_block_solver(file: Path) -> bool:
     path = file.as_posix()
     return (
-        any(path.endswith(f"/{relative}") for relative in WATCHED_FILES) or "/src/better_robot/optim/solvers/" in path
+        any(path.endswith(f"/{relative}") for relative in WATCHED_FILES)
+        or "/src/better_robot/optim/solvers/" in path
     )
 
 
@@ -175,7 +210,9 @@ def _annotation_is_tensor(  # noqa: PLR0911 - explicit annotation forms
     if isinstance(annotation, ast.Attribute):
         return annotation.attr == "Tensor"
     if isinstance(annotation, ast.BinOp) and isinstance(annotation.op, ast.BitOr):
-        return _annotation_is_tensor(annotation.left) or _annotation_is_tensor(annotation.right)
+        return _annotation_is_tensor(annotation.left) or _annotation_is_tensor(
+            annotation.right
+        )
     if isinstance(annotation, ast.Subscript) and isinstance(annotation.value, ast.Name):
         if annotation.value.id in {"Annotated", "Optional"}:
             return _annotation_is_tensor(annotation.slice)
@@ -212,9 +249,13 @@ def _is_tensor_expr(  # noqa: PLR0911, PLR0912 - explicit AST cases are auditabl
         if isinstance(node.value, ast.Name) and node.value.id == "self":
             if node.attr in tensor_attributes:
                 return True
-        return _is_tensor_expr(node.value, tensor_names, tensor_attributes, tensor_returns)
+        return _is_tensor_expr(
+            node.value, tensor_names, tensor_attributes, tensor_returns
+        )
     if isinstance(node, ast.Subscript):
-        return _is_tensor_expr(node.value, tensor_names, tensor_attributes, tensor_returns)
+        return _is_tensor_expr(
+            node.value, tensor_names, tensor_attributes, tensor_returns
+        )
     if isinstance(node, ast.Call):
         torch_name = _torch_call_name(node.func)
         if torch_name in _TORCH_TENSOR_FNS:
@@ -234,21 +275,38 @@ def _is_tensor_expr(  # noqa: PLR0911, PLR0912 - explicit AST cases are auditabl
         # been inferred (for example ``J.mT @ residual``).
         return (
             isinstance(node.op, ast.MatMult)
-            or _is_tensor_expr(node.left, tensor_names, tensor_attributes, tensor_returns)
-            or _is_tensor_expr(node.right, tensor_names, tensor_attributes, tensor_returns)
+            or _is_tensor_expr(
+                node.left, tensor_names, tensor_attributes, tensor_returns
+            )
+            or _is_tensor_expr(
+                node.right, tensor_names, tensor_attributes, tensor_returns
+            )
         )
     if isinstance(node, ast.UnaryOp):
-        return _is_tensor_expr(node.operand, tensor_names, tensor_attributes, tensor_returns)
+        return _is_tensor_expr(
+            node.operand, tensor_names, tensor_attributes, tensor_returns
+        )
     if isinstance(node, ast.Compare):
-        return _is_tensor_expr(node.left, tensor_names, tensor_attributes, tensor_returns) or any(
-            _is_tensor_expr(item, tensor_names, tensor_attributes, tensor_returns) for item in node.comparators
+        return _is_tensor_expr(
+            node.left, tensor_names, tensor_attributes, tensor_returns
+        ) or any(
+            _is_tensor_expr(item, tensor_names, tensor_attributes, tensor_returns)
+            for item in node.comparators
         )
     if isinstance(node, ast.BoolOp):
-        return any(_is_tensor_expr(item, tensor_names, tensor_attributes, tensor_returns) for item in node.values)
+        return any(
+            _is_tensor_expr(item, tensor_names, tensor_attributes, tensor_returns)
+            for item in node.values
+        )
     if isinstance(node, (ast.List, ast.Tuple)):
-        return any(_is_tensor_expr(item, tensor_names, tensor_attributes, tensor_returns) for item in node.elts)
+        return any(
+            _is_tensor_expr(item, tensor_names, tensor_attributes, tensor_returns)
+            for item in node.elts
+        )
     if isinstance(node, ast.IfExp):
-        return _is_tensor_expr(node.body, tensor_names, tensor_attributes, tensor_returns) or _is_tensor_expr(
+        return _is_tensor_expr(
+            node.body, tensor_names, tensor_attributes, tensor_returns
+        ) or _is_tensor_expr(
             node.orelse, tensor_names, tensor_attributes, tensor_returns
         )
     return False
@@ -268,30 +326,44 @@ def _is_truth_method_call(node: ast.AST) -> bool:
     root: ast.expr = node
     while isinstance(root, (ast.Call, ast.Attribute, ast.Subscript)):
         root = root.func if isinstance(root, ast.Call) else root.value
-    return node.func.attr in _TRUTH_METHODS and not (isinstance(root, ast.Name) and root.id in {"np", "numpy", "math"})
+    return node.func.attr in _TRUTH_METHODS and not (
+        isinstance(root, ast.Name) and root.id in {"np", "numpy", "math"}
+    )
 
 
 def _tests_tensor_truth(
-    test: ast.expr, tensor_names: set[str], tensor_attributes: set[str], tensor_returns: set[str]
+    test: ast.expr,
+    tensor_names: set[str],
+    tensor_attributes: set[str],
+    tensor_returns: set[str],
 ) -> bool:
     """Whether ``if test`` / ``while test`` calls a tensor's ``__bool__``: the test, a ``not``/``and``/``or`` operand or
     an operand of a value comparison is a tensor (by evidence, or a tensor-valued call) and reads no ``.shape``."""
     if isinstance(test, ast.BoolOp):
-        return any(_tests_tensor_truth(value, tensor_names, tensor_attributes, tensor_returns) for value in test.values)
+        return any(
+            _tests_tensor_truth(value, tensor_names, tensor_attributes, tensor_returns)
+            for value in test.values
+        )
     if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
-        return _tests_tensor_truth(test.operand, tensor_names, tensor_attributes, tensor_returns)
+        return _tests_tensor_truth(
+            test.operand, tensor_names, tensor_attributes, tensor_returns
+        )
     operands = [test]
     if isinstance(test, ast.Compare):
-        if all(isinstance(op, (ast.Is, ast.IsNot, ast.In, ast.NotIn)) for op in test.ops):
+        if all(
+            isinstance(op, (ast.Is, ast.IsNot, ast.In, ast.NotIn)) for op in test.ops
+        ):
             return False
         operands = [test.left, *test.comparators]
     for operand in operands:
         subs = list(ast.walk(operand))
-        if any(isinstance(sub, ast.Attribute) and sub.attr in _STRUCTURE for sub in subs):
-            continue
-        if _is_tensor_expr(operand, tensor_names, tensor_attributes, tensor_returns) or any(
-            _is_truth_method_call(sub) for sub in subs
+        if any(
+            isinstance(sub, ast.Attribute) and sub.attr in _STRUCTURE for sub in subs
         ):
+            continue
+        if _is_tensor_expr(
+            operand, tensor_names, tensor_attributes, tensor_returns
+        ) or any(_is_truth_method_call(sub) for sub in subs):
             return True
     return False
 
@@ -387,7 +459,8 @@ def _infer_tensor_evidence(  # noqa: PLR0912 - explicit evidence propagation
     tensor_returns = {
         node.name
         for node in ast.walk(tree)
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and _annotation_is_tensor(node.returns)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and _annotation_is_tensor(node.returns)
     }
     scopes: dict[ast.AST, list[ast.AST]] = {tree: []}
     tensor_names: dict[ast.AST, set[str]] = {tree: set()}
@@ -405,13 +478,17 @@ def _infer_tensor_evidence(  # noqa: PLR0912 - explicit evidence propagation
             names = tensor_names.setdefault(node, set())
             scope_classes[node] = _class_for(parents)
             args = [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]
-            names.update(arg.arg for arg in args if _annotation_is_tensor(arg.annotation))
+            names.update(
+                arg.arg for arg in args if _annotation_is_tensor(arg.annotation)
+            )
             if node.args.vararg and _annotation_is_tensor(node.args.vararg.annotation):
                 names.add(node.args.vararg.arg)
             if node.args.kwarg and _annotation_is_tensor(node.args.kwarg.annotation):
                 names.add(node.args.kwarg.arg)
 
-    tensor_attributes = {class_scope: set() for class_scope in {*scope_classes.values()}}
+    tensor_attributes = {
+        class_scope: set() for class_scope in {*scope_classes.values()}
+    }
     changed = True
     while changed:
         changed = False
@@ -456,7 +533,10 @@ def _infer_tensor_evidence(  # noqa: PLR0912 - explicit evidence propagation
                         class_body=class_body,
                     )
 
-    scope_attributes = {scope: tensor_attributes[class_scope] for scope, class_scope in scope_classes.items()}
+    scope_attributes = {
+        scope: tensor_attributes[class_scope]
+        for scope, class_scope in scope_classes.items()
+    }
     return tensor_names, scope_attributes, tensor_returns
 
 
@@ -474,7 +554,9 @@ def find_violations(file: Path, src: str) -> list[str]:  # noqa: PLR0912 - expli
 
         # ``.item()`` / ``.cpu()`` / ``.new_tensor(...)`` calls.
         if isinstance(node.func, ast.Attribute):
-            if node.func.attr in {"item", "cpu", "tolist", "numpy"} and not _exempt(line):
+            if node.func.attr in {"item", "cpu", "tolist", "numpy"} and not _exempt(
+                line
+            ):
                 violations.append(
                     f"{file.name}:{node.lineno}: .{node.func.attr}() — "
                     "forces device sync; mark with `# bench-ok: <reason>` to allow"
@@ -490,7 +572,11 @@ def find_violations(file: Path, src: str) -> list[str]:  # noqa: PLR0912 - expli
         conversion_names = {"float", "bool"}
         if _is_named_block_solver(file):
             conversion_names.add("int")
-        if isinstance(node.func, ast.Name) and node.func.id in conversion_names and node.args:
+        if (
+            isinstance(node.func, ast.Name)
+            and node.func.id in conversion_names
+            and node.args
+        ):
             scope = _scope_for(parents, tree)
             if _is_tensor_expr(
                 node.args[0],
@@ -514,7 +600,11 @@ def find_violations(file: Path, src: str) -> list[str]:  # noqa: PLR0912 - expli
             "_static_layout",
             "init_state",
         }
-        if torch_name in ALLOC_FNS and _is_in_loop(parents) and not (_exempt(line) or init_boundary):
+        if (
+            torch_name in ALLOC_FNS
+            and _is_in_loop(parents)
+            and not (_exempt(line) or init_boundary)
+        ):
             violations.append(
                 f"{file.name}:{node.lineno}: torch.{torch_name}(...) inside loop — "
                 "hoist allocation; mark with `# bench-ok: <reason>` to allow"
@@ -531,7 +621,12 @@ def find_violations(file: Path, src: str) -> list[str]:  # noqa: PLR0912 - expli
                 target
                 for target in node.targets
                 if isinstance(target, ast.Subscript)
-                and _is_tensor_expr(target.value, tensor_names[scope], tensor_attributes[scope], tensor_returns)
+                and _is_tensor_expr(
+                    target.value,
+                    tensor_names[scope],
+                    tensor_attributes[scope],
+                    tensor_returns,
+                )
             ]
             if stored and not _exempt(line):
                 violations.append(
@@ -539,15 +634,21 @@ def find_violations(file: Path, src: str) -> list[str]:  # noqa: PLR0912 - expli
                     "read back with .item() on CUDA; use .fill_, new_full or index_fill_, or mark with "
                     "`# bench-ok: <reason>` to allow"
                 )
-        tests = [(node.test, node.lineno, type(node).__name__.lower())] if isinstance(node, (ast.If, ast.While)) else []
-        if isinstance(node, ast.comprehension):  # ``[k for k in ks if x[k].any()]`` branches like an ``if``
+        tests = (
+            [(node.test, node.lineno, type(node).__name__.lower())]
+            if isinstance(node, (ast.If, ast.While))
+            else []
+        )
+        if isinstance(
+            node, ast.comprehension
+        ):  # ``[k for k in ks if x[k].any()]`` branches like an ``if``
             tests = [(test, test.lineno, "comprehension if") for test in node.ifs]
         for test, lineno, kind in tests:
             scope = _scope_for(parents, tree)
             line = lines[lineno - 1] if lineno - 1 < len(lines) else ""
-            if _tests_tensor_truth(test, tensor_names[scope], tensor_attributes[scope], tensor_returns) and not _exempt(
-                line
-            ):
+            if _tests_tensor_truth(
+                test, tensor_names[scope], tensor_attributes[scope], tensor_returns
+            ) and not _exempt(line):
                 violations.append(
                     f"{file.name}:{lineno}: implicit bool(tensor) in `{kind}` test — "
                     "forces device sync; mark with `# bench-ok: <reason>` to allow"
@@ -572,7 +673,11 @@ def find_violations(file: Path, src: str) -> list[str]:  # noqa: PLR0912 - expli
 
 def main() -> int:
     """Print every violation in the watched files; exit 1 when there is one."""
-    violations = [violation for file in hot_path_files() for violation in find_violations(file, file.read_text())]
+    violations = [
+        violation
+        for file in hot_path_files()
+        for violation in find_violations(file, file.read_text())
+    ]
     sys.stdout.write("".join(f"{violation}\n" for violation in violations))
     return 1 if violations else 0
 

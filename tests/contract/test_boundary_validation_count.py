@@ -48,16 +48,26 @@ def checked_names(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 @pytest.mark.parametrize("name", CASE_NAMES)
-def test_each_public_call_validates_its_inputs_once(name: str, checked_names: list[str]) -> None:
+def test_each_public_call_validates_its_inputs_once(
+    name: str, checked_names: list[str]
+) -> None:
     fn, args, kwargs = build_case(name, torch.float64, _CPU)
     arguments = inspect.signature(fn).bind(*args, **kwargs).arguments
-    inputs = [key for key, value in arguments.items() if isinstance(value, torch.Tensor) and value.is_floating_point()]
+    inputs = [
+        key
+        for key, value in arguments.items()
+        if isinstance(value, torch.Tensor) and value.is_floating_point()
+    ]
     checked_names.clear()  # building the case ran forward kinematics once
     fn(*args, **kwargs)
-    assert Counter(checked_names) == Counter(inputs), f"{name} checked {checked_names}, its tensor inputs are {inputs}"
+    assert Counter(checked_names) == Counter(inputs), (
+        f"{name} checked {checked_names}, its tensor inputs are {inputs}"
+    )
 
 
-def test_dynamics_on_a_fresh_state_validates_q_once_and_its_own_inputs(checked_names: list[str]) -> None:
+def test_dynamics_on_a_fresh_state_validates_q_once_and_its_own_inputs(
+    checked_names: list[str],
+) -> None:
     _, (model, _), kwargs = build_case("inverse_dynamics", torch.float64, _CPU)
     q = torch.tensor([0.3, -0.4], dtype=torch.float64)
     checked_names.clear()

@@ -43,7 +43,9 @@ from better_robot.viewer import Viewer
 from better_robot.viewer import FramesLayer
 from tests.support.ports import free_port
 
-PAGE = Path(__file__).resolve().parents[2] / "docs" / "contracts" / "coupling-standard.md"
+PAGE = (
+    Path(__file__).resolve().parents[2] / "docs" / "contracts" / "coupling-standard.md"
+)
 FROZEN = Path(__file__).parent / "coupling_standard_lines.txt"
 F64 = torch.float64
 AXIS = (0.0, 0.6, 0.8)
@@ -51,7 +53,9 @@ ANGLE = 0.7
 STEP = 0.4
 Z = (0.0, 0.0, 1.0)
 QUARTER_TURN_Z = (0.0, 0.0, math.sqrt(0.5), math.sqrt(0.5))  # [qx, qy, qz, qw]
-QUATERNION = tuple(value / math.sqrt(1.02) for value in (0.2, -0.4, 0.1, 0.9))  # unit, [qx, qy, qz, qw]
+QUATERNION = tuple(
+    value / math.sqrt(1.02) for value in (0.2, -0.4, 0.1, 0.9)
+)  # unit, [qx, qy, qz, qw]
 ARM_Q = (0.4, -0.7)
 
 
@@ -63,7 +67,11 @@ def _rotation(axis: Sequence[float], angle: float) -> torch.Tensor:
     """Rodrigues: the rotation ``(3, 3)`` by ``angle`` about the unit ``axis``."""
     x, y, z = axis
     skew = torch.tensor([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]], dtype=F64)
-    return torch.eye(3, dtype=F64) + math.sin(angle) * skew + (1.0 - math.cos(angle)) * skew @ skew
+    return (
+        torch.eye(3, dtype=F64)
+        + math.sin(angle) * skew
+        + (1.0 - math.cos(angle)) * skew @ skew
+    )
 
 
 def _quaternion_matrix(quaternion: Sequence[float]) -> torch.Tensor:
@@ -79,10 +87,14 @@ def _quaternion_matrix(quaternion: Sequence[float]) -> torch.Tensor:
     )
 
 
-def _pose(translation: Sequence[float], axis: Sequence[float], angle: float) -> torch.Tensor:
+def _pose(
+    translation: Sequence[float], axis: Sequence[float], angle: float
+) -> torch.Tensor:
     """``[t, qx, qy, qz, qw] (7,)``: ``translation`` and the rotation by ``angle`` about the unit ``axis``."""
     half = 0.5 * angle
-    return _tensor(*translation, *(math.sin(half) * value for value in axis), math.cos(half))
+    return _tensor(
+        *translation, *(math.sin(half) * value for value in axis), math.cos(half)
+    )
 
 
 def _one_joint(kind: JointModel) -> Model:
@@ -98,33 +110,96 @@ def _arm(*, root_joint: JointModel | None = None) -> Model:
     identity, so the world, local and local-world-aligned Jacobians all differ."""
     builder = ModelBuilder("arm")
     builder.add_body("base")
-    builder.add_body("upper", mass=1.5, com=_tensor(0.2, 0.0, 0.0), inertia=0.01 * torch.eye(3, dtype=F64))
-    builder.add_body("fore", mass=0.8, com=_tensor(0.1, 0.02, 0.0), inertia=0.005 * torch.eye(3, dtype=F64))
+    builder.add_body(
+        "upper",
+        mass=1.5,
+        com=_tensor(0.2, 0.0, 0.0),
+        inertia=0.01 * torch.eye(3, dtype=F64),
+    )
+    builder.add_body(
+        "fore",
+        mass=0.8,
+        com=_tensor(0.1, 0.02, 0.0),
+        inertia=0.005 * torch.eye(3, dtype=F64),
+    )
     shoulder, elbow = JointRevolute(axis=Z), JointRevolute(axis=(0.0, 1.0, 0.0))
     builder.add_joint(
-        "shoulder", kind=shoulder, parent="base", child="upper", origin=_pose((0, 0, 0.1), (1, 0, 0), 0.3)
+        "shoulder",
+        kind=shoulder,
+        parent="base",
+        child="upper",
+        origin=_pose((0, 0, 0.1), (1, 0, 0), 0.3),
     )
-    builder.add_joint("elbow", kind=elbow, parent="upper", child="fore", origin=_pose((0.4, 0, 0), (0, 0, 1), -0.2))
-    builder.add_frame("tip", parent="fore", placement=_pose((0.3, 0.05, 0.1), (0, 1, 0), 0.5))
+    builder.add_joint(
+        "elbow",
+        kind=elbow,
+        parent="upper",
+        child="fore",
+        origin=_pose((0.4, 0, 0), (0, 0, 1), -0.2),
+    )
+    builder.add_frame(
+        "tip", parent="fore", placement=_pose((0.3, 0.05, 0.1), (0, 1, 0), 0.5)
+    )
     return build_model(builder.finalize(), root_joint=root_joint, dtype=F64)
 
 
 def _layouts() -> list:
     """``(kind, q, nv, rotation, translation)``: the child placement that ``q`` gives, from the page's layout."""
-    rotation, identity, zero = _rotation(AXIS, ANGLE), torch.eye(3, dtype=F64), torch.zeros(3, dtype=F64)
+    rotation, identity, zero = (
+        _rotation(AXIS, ANGLE),
+        torch.eye(3, dtype=F64),
+        torch.zeros(3, dtype=F64),
+    )
     axis = _tensor(*AXIS)
     cos, sin = math.cos(ANGLE), math.sin(ANGLE)
     return [
         pytest.param(JointFixed(), [], 0, identity, zero, id="fixed"),
-        pytest.param(JointRevolute(axis=AXIS), [ANGLE], 1, rotation, zero, id="revolute"),
-        pytest.param(JointPrismatic(axis=AXIS), [0.3], 1, identity, 0.3 * axis, id="prismatic"),
-        pytest.param(JointHelical(axis=AXIS, pitch=0.2), [ANGLE], 1, rotation, 0.2 * ANGLE * axis, id="helical"),
-        pytest.param(JointRevoluteUnbounded(axis=AXIS), [cos, sin], 1, rotation, zero, id="continuous"),
-        pytest.param(JointSpherical(), list(QUATERNION), 3, _quaternion_matrix(QUATERNION), zero, id="spherical"),
         pytest.param(
-            JointPlanar(), [0.3, -0.2, cos, sin], 3, _rotation(Z, ANGLE), _tensor(0.3, -0.2, 0.0), id="planar"
+            JointRevolute(axis=AXIS), [ANGLE], 1, rotation, zero, id="revolute"
         ),
-        pytest.param(JointTranslation(), [0.3, -0.2, 0.5], 3, identity, _tensor(0.3, -0.2, 0.5), id="translation"),
+        pytest.param(
+            JointPrismatic(axis=AXIS), [0.3], 1, identity, 0.3 * axis, id="prismatic"
+        ),
+        pytest.param(
+            JointHelical(axis=AXIS, pitch=0.2),
+            [ANGLE],
+            1,
+            rotation,
+            0.2 * ANGLE * axis,
+            id="helical",
+        ),
+        pytest.param(
+            JointRevoluteUnbounded(axis=AXIS),
+            [cos, sin],
+            1,
+            rotation,
+            zero,
+            id="continuous",
+        ),
+        pytest.param(
+            JointSpherical(),
+            list(QUATERNION),
+            3,
+            _quaternion_matrix(QUATERNION),
+            zero,
+            id="spherical",
+        ),
+        pytest.param(
+            JointPlanar(),
+            [0.3, -0.2, cos, sin],
+            3,
+            _rotation(Z, ANGLE),
+            _tensor(0.3, -0.2, 0.0),
+            id="planar",
+        ),
+        pytest.param(
+            JointTranslation(),
+            [0.3, -0.2, 0.5],
+            3,
+            identity,
+            _tensor(0.3, -0.2, 0.5),
+            id="translation",
+        ),
         pytest.param(
             JointFreeFlyer(),
             [0.3, -0.2, 0.5, *QUATERNION],
@@ -138,7 +213,11 @@ def _layouts() -> list:
 
 @pytest.mark.parametrize(("kind", "q", "nv", "rotation", "translation"), _layouts())
 def test_q_layout_per_joint_kind(
-    kind: JointModel, q: list[float], nv: int, rotation: torch.Tensor, translation: torch.Tensor
+    kind: JointModel,
+    q: list[float],
+    nv: int,
+    rotation: torch.Tensor,
+    translation: torch.Tensor,
 ) -> None:
     """A one-joint model has the kind's slice widths, and its ``q`` places the child as the page's layout says."""
     model = _one_joint(kind)
@@ -152,17 +231,59 @@ def _steps() -> list:
     """``(kind, q0, v, rotation, translation)``: the child placement after the step ``v`` from ``q0``; the child frame
     of the spherical, planar and free-flyer cases starts a quarter turn about z, so a step in it differs from one in
     the parent frame."""
-    after, axis, zero = _rotation(AXIS, 0.2 + STEP), _tensor(*AXIS), torch.zeros(3, dtype=F64)
-    quarter, turned = _rotation(Z, math.pi / 2), _rotation(Z, math.pi / 2) @ _rotation((1, 0, 0), STEP)
+    after, axis, zero = (
+        _rotation(AXIS, 0.2 + STEP),
+        _tensor(*AXIS),
+        torch.zeros(3, dtype=F64),
+    )
+    quarter, turned = (
+        _rotation(Z, math.pi / 2),
+        _rotation(Z, math.pi / 2) @ _rotation((1, 0, 0), STEP),
+    )
     return [
-        pytest.param(JointRevolute(axis=AXIS), [0.2], [STEP], after, zero, id="revolute"),
-        pytest.param(JointPrismatic(axis=AXIS), [0.2], [STEP], torch.eye(3, dtype=F64), 0.6 * axis, id="prismatic"),
-        pytest.param(JointHelical(axis=AXIS, pitch=0.2), [0.2], [STEP], after, 0.12 * axis, id="helical"),
         pytest.param(
-            JointRevoluteUnbounded(axis=AXIS), [math.cos(0.2), math.sin(0.2)], [STEP], after, zero, id="continuous"
+            JointRevolute(axis=AXIS), [0.2], [STEP], after, zero, id="revolute"
         ),
-        pytest.param(JointSpherical(), list(QUARTER_TURN_Z), [STEP, 0, 0], turned, zero, id="spherical"),
-        pytest.param(JointPlanar(), [1, 2, 0, 1], [1, 0, 0], quarter, _tensor(1, 3, 0), id="planar linear"),
+        pytest.param(
+            JointPrismatic(axis=AXIS),
+            [0.2],
+            [STEP],
+            torch.eye(3, dtype=F64),
+            0.6 * axis,
+            id="prismatic",
+        ),
+        pytest.param(
+            JointHelical(axis=AXIS, pitch=0.2),
+            [0.2],
+            [STEP],
+            after,
+            0.12 * axis,
+            id="helical",
+        ),
+        pytest.param(
+            JointRevoluteUnbounded(axis=AXIS),
+            [math.cos(0.2), math.sin(0.2)],
+            [STEP],
+            after,
+            zero,
+            id="continuous",
+        ),
+        pytest.param(
+            JointSpherical(),
+            list(QUARTER_TURN_Z),
+            [STEP, 0, 0],
+            turned,
+            zero,
+            id="spherical",
+        ),
+        pytest.param(
+            JointPlanar(),
+            [1, 2, 0, 1],
+            [1, 0, 0],
+            quarter,
+            _tensor(1, 3, 0),
+            id="planar linear",
+        ),
         pytest.param(
             JointPlanar(),
             [1, 2, 0, 1],
@@ -200,7 +321,11 @@ def _steps() -> list:
 
 @pytest.mark.parametrize(("kind", "q0", "v", "rotation", "translation"), _steps())
 def test_v_is_the_tangent_of_q_in_the_child_frame(
-    kind: JointModel, q0: list[float], v: list[float], rotation: torch.Tensor, translation: torch.Tensor
+    kind: JointModel,
+    q0: list[float],
+    v: list[float],
+    rotation: torch.Tensor,
+    translation: torch.Tensor,
 ) -> None:
     """A step ``v`` moves the child as the page's ``v`` column says, and ``v`` is the difference of the two ``q``."""
     model = _one_joint(kind)
@@ -222,14 +347,20 @@ def test_pose_rotation_and_transform_layouts() -> None:
     torch.testing.assert_close(so3.to_matrix(_tensor(*QUATERNION)), rotation)
     torch.testing.assert_close(so3.to_matrix(-_tensor(*QUATERNION)), rotation)
     state = br.forward_kinematics(_one_joint(JointFreeFlyer()), pose)
-    torch.testing.assert_close(state.joint_transforms[1], torch.cat((rotation, translation[:, None]), dim=-1))
+    torch.testing.assert_close(
+        state.joint_transforms[1], torch.cat((rotation, translation[:, None]), dim=-1)
+    )
     torch.testing.assert_close(state.joint_poses[1, :3], translation)
-    torch.testing.assert_close(_quaternion_matrix(state.joint_poses[1, 3:].tolist()), rotation)
+    torch.testing.assert_close(
+        _quaternion_matrix(state.joint_poses[1, 3:].tolist()), rotation
+    )
 
 
 def test_twist_is_linear_first() -> None:
     """The twist ``[v, 0]`` translates by ``v``; ``[0, w]`` turns about ``w`` and does not translate."""
-    torch.testing.assert_close(se3.exp(_tensor(0.3, -0.2, 0.5, 0, 0, 0)), _tensor(0.3, -0.2, 0.5, 0, 0, 0, 1))
+    torch.testing.assert_close(
+        se3.exp(_tensor(0.3, -0.2, 0.5, 0, 0, 0)), _tensor(0.3, -0.2, 0.5, 0, 0, 0, 1)
+    )
     turn = se3.to_matrix(se3.exp(_tensor(0, 0, 0, *(ANGLE * value for value in AXIS))))
     torch.testing.assert_close(turn[:3, :3], _rotation(AXIS, ANGLE))
     torch.testing.assert_close(turn[:3, 3], torch.zeros(3, dtype=F64))
@@ -244,15 +375,22 @@ def test_external_forces_act_on_each_joint_in_its_own_frame() -> None:
     builder.add_body("body", mass=mass, com=com)
     builder.add_joint("base", kind=JointFreeFlyer(), parent="world", child="body")
     model = build_model(builder.finalize(), dtype=F64)
-    q = torch.cat((_tensor(0.4, -0.2, 0.7), _tensor(*QUATERNION))).expand(2, 7)  # B = (2,)
+    q = torch.cat((_tensor(0.4, -0.2, 0.7), _tensor(*QUATERNION))).expand(
+        2, 7
+    )  # B = (2,)
     state = br.forward_kinematics(model, q)
     still = torch.zeros(2, 6, dtype=F64)
     force = _quaternion_matrix(QUATERNION).mT @ _tensor(0.0, 0.0, mass * 9.81)
     wrench = torch.cat((force, torch.linalg.cross(com, force)))
-    torch.testing.assert_close(br.inverse_dynamics(model, state, v=still, a=still), wrench.expand(2, 6))
+    torch.testing.assert_close(
+        br.inverse_dynamics(model, state, v=still, a=still), wrench.expand(2, 6)
+    )
     applied = torch.zeros(2, model.njoints, 6, dtype=F64)
     applied[:, 1] = wrench
-    torch.testing.assert_close(br.inverse_dynamics(model, state, v=still, a=still, external_forces=applied), still)
+    torch.testing.assert_close(
+        br.inverse_dynamics(model, state, v=still, a=still, external_forces=applied),
+        still,
+    )
 
 
 def test_gravity_is_six_numbers_linear_first() -> None:
@@ -266,34 +404,54 @@ def test_gravity_is_six_numbers_linear_first() -> None:
     torch.testing.assert_close(model.gravity, _tensor(0.0, -9.81, 0.0, 0.0, 0.0, 0.0))
     state = br.forward_kinematics(model, model.q_neutral)
     still = torch.zeros(6, dtype=F64)
-    torch.testing.assert_close(br.inverse_dynamics(model, state, v=still, a=still), _tensor(0, mass * 9.81, 0, 0, 0, 0))
+    torch.testing.assert_close(
+        br.inverse_dynamics(model, state, v=still, a=still),
+        _tensor(0, mass * 9.81, 0, 0, 0, 0),
+    )
     spinning = model.with_values(gravity=_tensor(0.0, 0.0, 0.0, 0.0, 0.0, 2.0))
     state = br.forward_kinematics(spinning, spinning.q_neutral)
-    torch.testing.assert_close(br.inverse_dynamics(spinning, state, v=still, a=still), _tensor(0, 0, 0, 0, 0, -0.6))
+    torch.testing.assert_close(
+        br.inverse_dynamics(spinning, state, v=still, a=still),
+        _tensor(0, 0, 0, 0, 0, -0.6),
+    )
 
 
 def test_inertia_layout() -> None:
     """A body's row is ``[m, c, Ixx, Iyy, Izz, Ixy, Ixz, Iyz]`` with the rotational inertia about the centre of mass."""
     mass, com = 2.0, _tensor(0.1, 0.2, 0.3)
-    rotational = torch.tensor([[1.0, 0.1, 0.2], [0.1, 2.0, 0.3], [0.2, 0.3, 3.0]], dtype=F64)
+    rotational = torch.tensor(
+        [[1.0, 0.1, 0.2], [0.1, 2.0, 0.3], [0.2, 0.3, 3.0]], dtype=F64
+    )
     builder = ModelBuilder("body")
     builder.add_body("body", mass=mass, com=com, inertia=rotational)
     builder.add_joint("joint", kind=JointFixed(), parent="world", child="body")
     inertia = build_model(builder.finalize(), dtype=F64).body_inertias[1]
-    torch.testing.assert_close(inertia, _tensor(2.0, 0.1, 0.2, 0.3, 1.0, 2.0, 3.0, 0.1, 0.2, 0.3))
+    torch.testing.assert_close(
+        inertia, _tensor(2.0, 0.1, 0.2, 0.3, 1.0, 2.0, 3.0, 0.1, 0.2, 0.3)
+    )
     torch.testing.assert_close(spatial.rotational_inertia(inertia), rotational)
-    about_origin = spatial.inertia_matrix(inertia)  # (6, 6), linear first: the parallel-axis shift of the 3x3
+    about_origin = spatial.inertia_matrix(
+        inertia
+    )  # (6, 6), linear first: the parallel-axis shift of the 3x3
     torch.testing.assert_close(about_origin[:3, :3], mass * torch.eye(3, dtype=F64))
-    shifted = rotational + mass * (com.dot(com) * torch.eye(3, dtype=F64) - torch.outer(com, com))
+    shifted = rotational + mass * (
+        com.dot(com) * torch.eye(3, dtype=F64) - torch.outer(com, com)
+    )
     torch.testing.assert_close(about_origin[3:, 3:], shifted)
 
 
 def test_euler_angles_compose_rz_ry_rx() -> None:
     """``[roll, pitch, yaw]`` is the rotation ``Rz(yaw) Ry(pitch) Rx(roll)``, both ways."""
     roll, pitch, yaw = 0.3, -0.5, 1.1
-    rotation = _rotation(Z, yaw) @ _rotation((0, 1, 0), pitch) @ _rotation((1, 0, 0), roll)
-    torch.testing.assert_close(so3.to_matrix(so3.from_euler(_tensor(roll, pitch, yaw))), rotation)
-    torch.testing.assert_close(so3.to_euler(so3.from_matrix(rotation)), _tensor(roll, pitch, yaw))
+    rotation = (
+        _rotation(Z, yaw) @ _rotation((0, 1, 0), pitch) @ _rotation((1, 0, 0), roll)
+    )
+    torch.testing.assert_close(
+        so3.to_matrix(so3.from_euler(_tensor(roll, pitch, yaw))), rotation
+    )
+    torch.testing.assert_close(
+        so3.to_euler(so3.from_matrix(rotation)), _tensor(roll, pitch, yaw)
+    )
 
 
 @pytest.mark.parametrize("target", ["frame", "joint"])
@@ -317,10 +475,18 @@ def test_jacobian_default_is_local_world_aligned(target: str) -> None:
     else:
         jacobian = br.joint_jacobian(model, state, joint="elbow")
     (rotation_plus, origin_plus), (rotation_minus, origin_minus) = (
-        placement(kinematics.integrate(model, q, sign * step * v)) for sign in (1.0, -1.0)
+        placement(kinematics.integrate(model, q, sign * step * v))
+        for sign in (1.0, -1.0)
     )
-    spin = (rotation_plus - rotation_minus) / (2 * step) @ placement(q)[0].mT  # [w]x in world axes
-    expected = torch.cat(((origin_plus - origin_minus) / (2 * step), torch.stack((spin[2, 1], spin[0, 2], spin[1, 0]))))
+    spin = (
+        (rotation_plus - rotation_minus) / (2 * step) @ placement(q)[0].mT
+    )  # [w]x in world axes
+    expected = torch.cat(
+        (
+            (origin_plus - origin_minus) / (2 * step),
+            torch.stack((spin[2, 1], spin[0, 2], spin[1, 0])),
+        )
+    )
     assert jacobian.shape == (6, model.nv)
     torch.testing.assert_close(jacobian @ v, expected, rtol=0.0, atol=1e-8)
 
@@ -328,7 +494,9 @@ def test_jacobian_default_is_local_world_aligned(target: str) -> None:
 def test_joint_zero_is_the_fixed_identity_universe() -> None:
     """Joint 0, body 0 and frame 0 are "universe": fixed, at the identity, without a parent or coordinates."""
     model = _arm()
-    assert (model.joint_names[0], model.body_names[0], model.frame_names[0]) == ("universe",) * 3
+    assert (model.joint_names[0], model.body_names[0], model.frame_names[0]) == (
+        "universe",
+    ) * 3
     assert isinstance(model.joints[0], JointFixed)
     assert (model.parent_joint_ids[0], model.nqs[0], model.nvs[0]) == (-1, 0, 0)
     torch.testing.assert_close(model.joint_placements[0], _tensor(0, 0, 0, 0, 0, 0, 1))
@@ -339,12 +507,23 @@ def test_joint_zero_is_the_fixed_identity_universe() -> None:
 def test_joint_one_is_the_root() -> None:
     """Joint 1 holds the root body under the universe: fixed when nothing says otherwise, else the given kind."""
     fixed = _arm()
-    assert (fixed.body_names[1], fixed.parent_joint_ids[1], type(fixed.joints[1])) == ("base", 0, JointFixed)
+    assert (fixed.body_names[1], fixed.parent_joint_ids[1], type(fixed.joints[1])) == (
+        "base",
+        0,
+        JointFixed,
+    )
     floating = _arm(root_joint=JointFreeFlyer())
-    assert (floating.body_names[1], type(floating.joints[1])) == ("base", JointFreeFlyer)
+    assert (floating.body_names[1], type(floating.joints[1])) == (
+        "base",
+        JointFreeFlyer,
+    )
     assert (floating.idx_qs[1], floating.idx_vs[1]) == (0, 0)
     written = _one_joint(JointFreeFlyer())  # the description's own joint from "world"
-    assert (written.joint_names[1], written.body_names[1], type(written.joints[1])) == ("joint", "link", JointFreeFlyer)
+    assert (written.joint_names[1], written.body_names[1], type(written.joints[1])) == (
+        "joint",
+        "link",
+        JointFreeFlyer,
+    )
 
 
 def _joint_order(description: Sequence[tuple[str, str, str]]) -> tuple[str, ...]:
@@ -360,7 +539,11 @@ def _joint_order(description: Sequence[tuple[str, str, str]]) -> tuple[str, ...]
 def test_joints_come_parents_first_then_in_description_order() -> None:
     """A description in a parents-first order keeps it (a depth-first walk would not); a child listed before its
     parent follows it, ahead of the joints listed after it."""
-    shoulder, elbow, mount = ("shoulder", "base", "upper"), ("elbow", "upper", "fore"), ("mount", "base", "sensor")
+    shoulder, elbow, mount = (
+        ("shoulder", "base", "upper"),
+        ("elbow", "upper", "fore"),
+        ("mount", "base", "sensor"),
+    )
     assert _joint_order([shoulder, mount, elbow]) == ("shoulder", "mount", "elbow")
     assert _joint_order([elbow, shoulder, mount]) == ("shoulder", "elbow", "mount")
 
@@ -382,9 +565,21 @@ def test_mimic_joints_appear_only_in_the_full_layout() -> None:
     )
     model = build_model(builder.finalize(), dtype=F64)
     follower = model.joint_id("follower")
-    assert (model.nq, model.nv, model.nqs[follower], model.nvs[follower]) == (1, 1, 0, 0)
-    assert (model.nq_full, model.nv_full, model.nqs_full[follower], model.nvs_full[follower]) == (2, 2, 1, 1)
-    torch.testing.assert_close(kinematics.full_configuration(model, _tensor(0.3)), _tensor(0.3, 0.7))
+    assert (model.nq, model.nv, model.nqs[follower], model.nvs[follower]) == (
+        1,
+        1,
+        0,
+        0,
+    )
+    assert (
+        model.nq_full,
+        model.nv_full,
+        model.nqs_full[follower],
+        model.nvs_full[follower],
+    ) == (2, 2, 1, 1)
+    torch.testing.assert_close(
+        kinematics.full_configuration(model, _tensor(0.3)), _tensor(0.3, 0.7)
+    )
     state = br.forward_kinematics(model, _tensor(0.3))
     torch.testing.assert_close(state.joint_rotations[follower], _rotation(Z, 1.0))
 
@@ -396,7 +591,9 @@ def test_ids_take_an_int_or_a_name_and_check_both(kind: str) -> None:
     model = _arm()
     resolve, names = getattr(model, f"{kind}_id"), getattr(model, f"{kind}_names")
     assert (
-        [resolve(name) for name in names] == [resolve(index) for index in range(len(names))] == list(range(len(names)))
+        [resolve(name) for name in names]
+        == [resolve(index) for index in range(len(names))]
+        == list(range(len(names)))
     )
     for bad in (-1, len(names)):
         with pytest.raises(BetterRobotError):
@@ -410,7 +607,9 @@ def test_a_public_boundary_takes_the_id_or_the_name() -> None:
     model = _arm()
     state = br.forward_kinematics(model, _tensor(*ARM_Q))
     by_name = br.frame_jacobian(model, state, frame="tip")
-    torch.testing.assert_close(br.frame_jacobian(model, state, frame=model.frame_id("tip")), by_name)
+    torch.testing.assert_close(
+        br.frame_jacobian(model, state, frame=model.frame_id("tip")), by_name
+    )
     with pytest.raises(BetterRobotError):
         br.frame_jacobian(model, state, frame=model.nframes)
 
@@ -420,15 +619,22 @@ def test_names_stay_as_the_description_gives_them() -> None:
     builder = ModelBuilder("names")
     builder.add_body("Pelvis")
     builder.add_body("L_Hip.link-1")
-    builder.add_joint("L_Hip joint", kind=JointSpherical(), parent="Pelvis", child="L_Hip.link-1")
-    builder.add_frame("heel contact", parent="L_Hip.link-1", placement=_tensor(0, 0, -0.1, 0, 0, 0, 1))
+    builder.add_joint(
+        "L_Hip joint", kind=JointSpherical(), parent="Pelvis", child="L_Hip.link-1"
+    )
+    builder.add_frame(
+        "heel contact", parent="L_Hip.link-1", placement=_tensor(0, 0, -0.1, 0, 0, 0, 1)
+    )
     model = build_model(builder.finalize(), dtype=F64)
     assert model.joint_names[2:] == ("L_Hip joint",)
     assert model.body_names == ("universe", "Pelvis", "L_Hip.link-1")
     assert model.frame_names == ("universe", "Pelvis", "L_Hip.link-1", "heel contact")
     state = br.forward_kinematics(model, _tensor(*QUATERNION))
     for body_id, body in enumerate(model.body_names):
-        torch.testing.assert_close(state.frame_transforms[model.frame_id(body)], state.joint_transforms[body_id])
+        torch.testing.assert_close(
+            state.frame_transforms[model.frame_id(body)],
+            state.joint_transforms[body_id],
+        )
 
 
 def test_identity_batch_broadcasts_against_input_batch() -> None:
@@ -436,7 +642,9 @@ def test_identity_batch_broadcasts_against_input_batch() -> None:
     result of one identity at one input; a ``B`` that does not broadcast with ``I`` raises ``ShapeError``."""
     model = _arm()
     longer = model.joint_placements.clone()
-    longer[model.joint_id("elbow"), 0] += 0.25  # the second identity's forearm hangs further out
+    longer[model.joint_id("elbow"), 0] += (
+        0.25  # the second identity's forearm hangs further out
+    )
     placements = torch.stack((model.joint_placements, longer))  # (2, njoints, 7)
     batched = model.with_values(joint_placements=placements)
     generator = torch.Generator().manual_seed(0)
@@ -450,8 +658,12 @@ def test_identity_batch_broadcasts_against_input_batch() -> None:
         single = model.with_values(joint_placements=placements[identity])
         for sample in range(3):
             one = br.forward_kinematics(single, q[sample, 0])
-            torch.testing.assert_close(state.joint_transforms[sample, identity], one.joint_transforms)
-            torch.testing.assert_close(jacobian[sample, identity], br.frame_jacobian(single, one, frame="tip"))
+            torch.testing.assert_close(
+                state.joint_transforms[sample, identity], one.joint_transforms
+            )
+            torch.testing.assert_close(
+                jacobian[sample, identity], br.frame_jacobian(single, one, frame="tip")
+            )
             expected = br.inverse_dynamics(single, one, v=v[sample, 0], a=a[sample, 0])
             torch.testing.assert_close(torque[sample, identity], expected)
     with pytest.raises(ShapeError):
@@ -502,7 +714,9 @@ MJCF = """<mujoco><worldbody>
 </worldbody></mujoco>"""
 
 
-@pytest.mark.parametrize(("suffix", "text"), [(".urdf", URDF), (".xml", MJCF)], ids=["URDF", "MJCF"])
+@pytest.mark.parametrize(
+    ("suffix", "text"), [(".urdf", URDF), (".xml", MJCF)], ids=["URDF", "MJCF"]
+)
 def test_urdf_and_mjcf_are_read(tmp_path: Path, suffix: str, text: str) -> None:
     """The same hinge written in URDF and in MJCF loads as one revolute slice that turns about its axis."""
     path = tmp_path / f"hinge{suffix}"
@@ -530,14 +744,25 @@ def test_the_viewer_writes_a_viser_recording(tmp_path: Path) -> None:
 def test_betterrobot_writes_no_model_file() -> None:
     """The one public writer of a file is the viewer's recording: no name saves, writes, dumps or exports a model."""
     writer = re.compile(r"(^|_)(save|write|dump|export|serialize)(_|$)")
-    writers = sorted(path for path in public_objects("better_robot") if writer.search(path.rsplit(".", 1)[-1]))
+    writers = sorted(
+        path
+        for path in public_objects("better_robot")
+        if writer.search(path.rsplit(".", 1)[-1])
+    )
     assert writers == ["better_robot.Viewer.save", "better_robot.viewer.Viewer.save"]
 
 
 def _page_lines() -> set[str]:
     """Every non-blank line of the page's ``text`` blocks, with each run of whitespace as one space."""
-    blocks = re.findall(r"^```text\n(.*?)^```$", PAGE.read_text(), re.MULTILINE | re.DOTALL)
-    return {" ".join(line.split()) for block in blocks for line in block.splitlines() if line.strip()}
+    blocks = re.findall(
+        r"^```text\n(.*?)^```$", PAGE.read_text(), re.MULTILINE | re.DOTALL
+    )
+    return {
+        " ".join(line.split())
+        for block in blocks
+        for line in block.splitlines()
+        if line.strip()
+    }
 
 
 def _frozen_lines() -> list[str]:
@@ -558,4 +783,7 @@ def test_page_only_grows() -> None:
 def test_lines_added_to_the_page_are_frozen() -> None:
     """A line added to the page is added to ``coupling_standard_lines.txt`` in the same commit."""
     added = sorted(_page_lines() - set(_frozen_lines()))
-    assert not added, "add these lines to tests/contract/coupling_standard_lines.txt:\n  " + "\n  ".join(added)
+    assert not added, (
+        "add these lines to tests/contract/coupling_standard_lines.txt:\n  "
+        + "\n  ".join(added)
+    )

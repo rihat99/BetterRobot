@@ -31,7 +31,10 @@ def _differs(old: Any, new: Any) -> bool:
     """Whether writing ``new`` over ``old`` is a change, as viser decides before it runs a control's callbacks."""
     try:
         return bool(old != new)
-    except (TypeError, ValueError):  # as on viser, a comparison that fails counts as a change
+    except (
+        TypeError,
+        ValueError,
+    ):  # as on viser, a comparison that fails counts as a change
         return True
 
 
@@ -57,10 +60,24 @@ class FakeHandle:
     callbacks: list[Callable[[Any], None]]
     removed: bool
 
-    def __init__(self, scene: FakeScene | None, kind: str, name: str, props: dict[str, Any], **state: Any) -> None:
+    def __init__(
+        self,
+        scene: FakeScene | None,
+        kind: str,
+        name: str,
+        props: dict[str, Any],
+        **state: Any,
+    ) -> None:
         # Written through ``__dict__`` so that construction is not logged as attribute writes.
         self.__dict__.update(
-            scene=scene, kind=kind, name=name, props=props, writes=[], calls=[], callbacks=[], removed=False
+            scene=scene,
+            kind=kind,
+            name=name,
+            props=props,
+            writes=[],
+            calls=[],
+            callbacks=[],
+            removed=False,
         )
         self.__dict__.update(state)
 
@@ -141,7 +158,13 @@ class FakeScene:
         return handle
 
     def add_frame(
-        self, name: str, *, show_axes: bool = True, wxyz: Any = _IDENTITY, position: Any = _ORIGIN, visible: bool = True
+        self,
+        name: str,
+        *,
+        show_axes: bool = True,
+        wxyz: Any = _IDENTITY,
+        position: Any = _ORIGIN,
+        visible: bool = True,
     ) -> FakeHandle:
         """viser's coordinate frame: a ``FrameHandle``."""
         return self._node("FrameHandle", locals())
@@ -295,8 +318,17 @@ class FakeScene:
         """viser's skinned mesh: a ``MeshSkinnedHandle`` whose ``bones`` hold one handle per bone."""
         handle = self._node("MeshSkinnedHandle", locals())
         bones = tuple(
-            FakeHandle(self, "MeshSkinnedBoneHandle", f"{name}/bone{index}", {}, wxyz=bone_wxyz, position=bone_position)
-            for index, (bone_wxyz, bone_position) in enumerate(zip(bone_wxyzs, bone_positions, strict=True))
+            FakeHandle(
+                self,
+                "MeshSkinnedBoneHandle",
+                f"{name}/bone{index}",
+                {},
+                wxyz=bone_wxyz,
+                position=bone_position,
+            )
+            for index, (bone_wxyz, bone_position) in enumerate(
+                zip(bone_wxyzs, bone_positions, strict=True)
+            )
         )
         handle.__dict__["bones"] = bones  # read-only on viser
         return handle
@@ -354,34 +386,48 @@ class FakeScene:
         """Keep ``direction`` in ``up_direction``."""
         self.up_direction = direction
 
-    def on_click(self, modifier: Any = None) -> Callable[[Callable[[Any], None]], Callable[[Any], None]]:
+    def on_click(
+        self, modifier: Any = None
+    ) -> Callable[[Callable[[Any], None]], Callable[[Any], None]]:
         """viser's scene click registration: a decorator that adds ``("click", callback)`` to ``pointers``."""
         return self._register("click")
 
-    def on_rect_select(self, modifier: Any = None) -> Callable[[Callable[[Any], None]], Callable[[Any], None]]:
+    def on_rect_select(
+        self, modifier: Any = None
+    ) -> Callable[[Callable[[Any], None]], Callable[[Any], None]]:
         """viser's box-select registration: a decorator that adds ``("rect-select", callback)`` to ``pointers``."""
         return self._register("rect-select")
 
-    def remove_click_callback(self, callback: Literal["all"] | Callable[[Any], None] = "all") -> None:
+    def remove_click_callback(
+        self, callback: Literal["all"] | Callable[[Any], None] = "all"
+    ) -> None:
         """Remove that click callback, or every one; nothing happens when none matches, as on viser."""
         self._unregister("click", callback)
 
-    def remove_rect_select_callback(self, callback: Literal["all"] | Callable[[Any], None] = "all") -> None:
+    def remove_rect_select_callback(
+        self, callback: Literal["all"] | Callable[[Any], None] = "all"
+    ) -> None:
         """Remove that box-select callback, or every one; nothing happens when none matches, as on viser."""
         self._unregister("rect-select", callback)
 
-    def _register(self, event_type: str) -> Callable[[Callable[[Any], None]], Callable[[Any], None]]:
+    def _register(
+        self, event_type: str
+    ) -> Callable[[Callable[[Any], None]], Callable[[Any], None]]:
         def register(callback: Callable[[Any], None]) -> Callable[[Any], None]:
             self.pointers.append((event_type, callback))
             return callback
 
         return register
 
-    def _unregister(self, event_type: str, callback: Literal["all"] | Callable[[Any], None]) -> None:
+    def _unregister(
+        self, event_type: str, callback: Literal["all"] | Callable[[Any], None]
+    ) -> None:
         self.pointers = [
             (kind, held)
             for kind, held in self.pointers
-            if not (kind == event_type and (isinstance(callback, str) or held == callback))
+            if not (
+                kind == event_type and (isinstance(callback, str) or held == callback)
+            )
         ]
 
 
@@ -393,28 +439,44 @@ class FakeGui:
     def __init__(self) -> None:
         self.controls: list[FakeHandle] = []
         self.theme: dict[str, Any] = {}
-        self.main_panel = FakeHandle(None, "MainPanelHandle", "main_panel", {})  # its placement calls in ``calls``
+        self.main_panel = FakeHandle(
+            None, "MainPanelHandle", "main_panel", {}
+        )  # its placement calls in ``calls``
 
     def control(self, label: str) -> FakeHandle:
         """The first control named ``label``."""
         return next(control for control in self.controls if control.name == label)
 
-    def _control(self, kind: str, label: str, arguments: dict[str, Any], **state: Any) -> FakeHandle:
+    def _control(
+        self, kind: str, label: str, arguments: dict[str, Any], **state: Any
+    ) -> FakeHandle:
         """A control from a method's ``locals()``: value, order, label and visibility readable as on viser; ``state``
         adds or replaces what reads back (a dropdown's first option as its value, a markdown's ``content``)."""
         props = {key: _sent(value) for key, value in arguments.items() if key != "self"}
-        state = {"value": props.get("initial_value"), "order": props["order"], "label": label, **state}
+        state = {
+            "value": props.get("initial_value"),
+            "order": props["order"],
+            "label": label,
+            **state,
+        }
         handle = FakeHandle(None, kind, label, props, visible=props["visible"], **state)
         self.controls.append(handle)
         return handle
 
     def add_folder(
-        self, label: str, *, order: float | None = None, expand_by_default: bool = True, visible: bool = True
+        self,
+        label: str,
+        *,
+        order: float | None = None,
+        expand_by_default: bool = True,
+        visible: bool = True,
     ) -> FakeHandle:
         """viser's folder, a context manager for the controls inside it: a ``GuiFolderHandle``."""
         return self._control("GuiFolderHandle", label, locals())
 
-    def add_button(self, label: str, *, order: float | None = None, visible: bool = True) -> FakeHandle:
+    def add_button(
+        self, label: str, *, order: float | None = None, visible: bool = True
+    ) -> FakeHandle:
         """viser's button: a ``GuiButtonHandle``."""
         return self._control("GuiButtonHandle", label, locals())
 
@@ -490,18 +552,30 @@ class FakeGui:
         )
 
     def add_text(
-        self, label: str, initial_value: str, *, visible: bool = True, order: float | None = None
+        self,
+        label: str,
+        initial_value: str,
+        *,
+        visible: bool = True,
+        order: float | None = None,
     ) -> FakeHandle:
         """viser's text field: a ``GuiTextHandle`` whose value starts at ``initial_value``."""
         return self._control("GuiTextHandle", label, locals())
 
     def add_number(
-        self, label: str, initial_value: float, *, visible: bool = True, order: float | None = None
+        self,
+        label: str,
+        initial_value: float,
+        *,
+        visible: bool = True,
+        order: float | None = None,
     ) -> FakeHandle:
         """viser's number field: a ``GuiNumberHandle`` whose value starts at ``initial_value``."""
         return self._control("GuiNumberHandle", label, locals())
 
-    def add_markdown(self, content: str, *, order: float | None = None, visible: bool = True) -> FakeHandle:
+    def add_markdown(
+        self, content: str, *, order: float | None = None, visible: bool = True
+    ) -> FakeHandle:
         """viser's markdown panel: a ``GuiMarkdownHandle`` whose ``content`` reads back."""
         return self._control("GuiMarkdownHandle", "markdown", locals(), content=content)
 
@@ -568,8 +642,12 @@ class FakeServer:
         self.gui = FakeGui()
         self.atomic_blocks = 0
         self.port = port
-        self.initial_camera = FakeHandle(None, "InitialCameraConfig", "initial_camera", {})
-        self.clients: dict[int, Any] = {}  # connected browsers by id, such as ``FakeClient``s
+        self.initial_camera = FakeHandle(
+            None, "InitialCameraConfig", "initial_camera", {}
+        )
+        self.clients: dict[
+            int, Any
+        ] = {}  # connected browsers by id, such as ``FakeClient``s
         self.stopped = False
 
     def __repr__(self) -> str:

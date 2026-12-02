@@ -38,7 +38,10 @@ FORBIDDEN = (
     "torch.library",
 )
 # The parts of torch.compiler that neither compile nor change a setting.
-COMPILER_READS = ("torch.compiler.is_compiling", "torch.compiler.assume_constant_result")
+COMPILER_READS = (
+    "torch.compiler.is_compiling",
+    "torch.compiler.assume_constant_result",
+)
 # The one function that calls torch.compile, once, on the caller's request.
 ENTRY_POINT = ("src/better_robot/kinematics/compilation.py", "compiled")
 
@@ -78,10 +81,16 @@ def test_a_batch_dispatches_the_same_operators_at_every_size(name: str) -> None:
     counts = []
     for batch in BATCHES:
         batched_args = tuple(_batched(arg, model, batch) for arg in args)
-        batched_kwargs = {key: _batched(value, model, batch) for key, value in kwargs.items()}
-        _operators(fn, batched_args, batched_kwargs)  # the first call builds plans and memos
+        batched_kwargs = {
+            key: _batched(value, model, batch) for key, value in kwargs.items()
+        }
+        _operators(
+            fn, batched_args, batched_kwargs
+        )  # the first call builds plans and memos
         counts.append(_operators(fn, batched_args, batched_kwargs))
-    assert counts[0] == counts[1], f"{name}: {counts[0]} operators at batch {BATCHES[0]}, {counts[1]} at {BATCHES[1]}"
+    assert counts[0] == counts[1], (
+        f"{name}: {counts[0]} operators at batch {BATCHES[0]}, {counts[1]} at {BATCHES[1]}"
+    )
 
 
 def _torch_names(tree: ast.Module) -> list[tuple[ast.AST, str]]:
@@ -100,7 +109,9 @@ def _torch_names(tree: ast.Module) -> list[tuple[ast.AST, str]]:
             for alias in node.names:
                 aliases[alias.asname or alias.name] = f"{node.module}.{alias.name}"
                 names.append((node, f"{node.module}.{alias.name}"))
-    inner = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
+    inner = {
+        id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Attribute)
+    }
 
     def dotted(node: ast.AST) -> str | None:
         if isinstance(node, ast.Name):
@@ -153,6 +164,8 @@ def test_only_the_entry_point_compiles_and_nothing_builds_a_kernel() -> None:
         for node, name in _torch_names(tree):
             if name == "torch.compile" and id(node) in entry and compiles == 0:
                 compiles += 1
-            elif name == "torch.compile" or (_under(name, FORBIDDEN) and not _under(name, COMPILER_READS)):
+            elif name == "torch.compile" or (
+                _under(name, FORBIDDEN) and not _under(name, COMPILER_READS)
+            ):
                 found.append(f"{relative}:{getattr(node, 'lineno', 0)}: {name}")
     assert not found, found

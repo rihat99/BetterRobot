@@ -26,17 +26,31 @@ class FramesLayer(Layer):
     ) -> None:
         self.poses = as_frames(poses, 2)
         if self.poses.shape[-1] != 7:
-            raise ShapeError(f"poses must be (F, 7) or (T, F, 7), got {self.poses.shape}")
+            raise ShapeError(
+                f"poses must be (F, 7) or (T, F, 7), got {self.poses.shape}"
+            )
         super().__init__(name, self.poses.shape[0])
         frames = self.poses.shape[1]
         if scales is not None and np.asarray(scales).dtype.kind not in "biuf":
-            raise ArgumentError(f"scales must be numbers, one per frame, got {scales!r:.80}")
-        self.scales = np.ones(frames, np.float32) if scales is None else np.ascontiguousarray(scales, dtype=np.float32)
+            raise ArgumentError(
+                f"scales must be numbers, one per frame, got {scales!r:.80}"
+            )
+        self.scales = (
+            np.ones(frames, np.float32)
+            if scales is None
+            else np.ascontiguousarray(scales, dtype=np.float32)
+        )
         if self.scales.shape != (frames,):
-            raise ShapeError(f"scales must be (F,) = ({frames},), one per frame, got {self.scales.shape}")
+            raise ShapeError(
+                f"scales must be (F,) = ({frames},), one per frame, got {self.scales.shape}"
+            )
         if not np.all(np.isfinite(self.scales) & (self.scales > 0.0)):
-            raise ArgumentError(f"scales must be positive and finite, got {self.scales.min()} to {self.scales.max()}")
-        self._scales = self.scales.copy()  # the scales the node holds: a push writes them only when they change
+            raise ArgumentError(
+                f"scales must be positive and finite, got {self.scales.min()} to {self.scales.max()}"
+            )
+        self._scales = (
+            self.scales.copy()
+        )  # the scales the node holds: a push writes them only when they change
         self.axes_length = axes_length
         self.axes_radius = axes_radius
         self._axes: Any = None
@@ -50,7 +64,9 @@ class FramesLayer(Layer):
         self._axes = self._track(
             scene.add_batched_axes(
                 f"{root}/axes",
-                batched_wxyzs=self.poses[0][:, [6, 3, 4, 5]],  # viser's scalar-first quaternions
+                batched_wxyzs=self.poses[0][
+                    :, [6, 3, 4, 5]
+                ],  # viser's scalar-first quaternions
                 batched_positions=self.poses[0, :, :3],
                 batched_scales=self.scales,
                 axes_length=self.axes_length,

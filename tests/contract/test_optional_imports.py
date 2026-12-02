@@ -24,7 +24,9 @@ from better_robot.testing import imported_packages
 REPO = Path(__file__).resolve().parents[2]
 PROJECT = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]
 EDGES = imported_packages(REPO / "src", "better_robot")
-OUTSIDE_RATCHET: dict[str, str] = json.loads((Path(__file__).parent / "ratchets" / "outside_imports.json").read_text())
+OUTSIDE_RATCHET: dict[str, str] = json.loads(
+    (Path(__file__).parent / "ratchets" / "outside_imports.json").read_text()
+)
 
 TORCH_ONLY = {"lie", "spatial", "optim"}
 IMPORTERS: dict[str, set[str]] = {
@@ -32,30 +34,44 @@ IMPORTERS: dict[str, set[str]] = {
     "numpy": {"io", "viewer"},
     "yourdfpy": {"io"},
     "viser": {"viewer"},  # extra viewer
-    "pillow": {"viewer"},  # extra viewer: tests/viewer/test_record.py reads a recorded still with it
+    "pillow": {
+        "viewer"
+    },  # extra viewer: tests/viewer/test_record.py reads a recorded still with it
     "mujoco": {"io"},  # extra mjcf
     "trimesh": {"viewer"},  # extra meshes
     "robot_descriptions": set(),  # extra demos: the examples and docs load robots with it
-    "pytest": {"testing"},  # extra testing: the no-skip plugin, better_robot.testing.no_skips
+    "pytest": {
+        "testing"
+    },  # extra testing: the no-skip plugin, better_robot.testing.no_skips
 }
-MODULES = {"pillow": "PIL"}  # the import name of a distribution whose name differs from it
+MODULES = {
+    "pillow": "PIL"
+}  # the import name of a distribution whose name differs from it
 BOUNDARY: dict[str, set[str]] = {
     unit: {"torch"}
     if unit in TORCH_ONLY
-    else {MODULES.get(package, package) for package, units in IMPORTERS.items() if unit in units}
+    else {
+        MODULES.get(package, package)
+        for package, units in IMPORTERS.items()
+        if unit in units
+    }
     for unit in EDGES
 }
 
 
 def _declared() -> set[str]:
     """Package names of the core dependencies and of every extra in ``pyproject.toml``."""
-    requirements = PROJECT["dependencies"] + [r for extra in PROJECT["optional-dependencies"].values() for r in extra]
+    requirements = PROJECT["dependencies"] + [
+        r for extra in PROJECT["optional-dependencies"].values() for r in extra
+    ]
     return {re.match(r"[\w.-]+", requirement)[0] for requirement in requirements}
 
 
 def _forbidden_imports() -> set[str]:
     return {
-        f"{unit} -> {package}" for unit, imports in EDGES.items() for package in imports - EDGES.keys() - BOUNDARY[unit]
+        f"{unit} -> {package}"
+        for unit, imports in EDGES.items()
+        for package in imports - EDGES.keys() - BOUNDARY[unit]
     }
 
 
@@ -69,14 +85,18 @@ def test_units_import_only_their_declared_packages() -> None:
     new = sorted(_forbidden_imports() - OUTSIDE_RATCHET.keys())
     assert not new, (
         "imports outside BOUNDARY in tests/contract/test_optional_imports.py: declare the package in pyproject.toml "
-        "with its unit (C-DEP-4) or import it where it is allowed:\n  " + "\n  ".join(new)
+        "with its unit (C-DEP-4) or import it where it is allowed:\n  "
+        + "\n  ".join(new)
     )
 
 
 def test_outside_import_ratchet_has_no_stale_entries() -> None:
     """A removed import leaves the outside-import ratchet in the commit that removes it."""
     stale = sorted(OUTSIDE_RATCHET.keys() - _forbidden_imports())
-    assert not stale, "remove these entries from tests/contract/ratchets/outside_imports.json:\n  " + "\n  ".join(stale)
+    assert not stale, (
+        "remove these entries from tests/contract/ratchets/outside_imports.json:\n  "
+        + "\n  ".join(stale)
+    )
 
 
 def test_the_root_imports_without_the_optional_packages() -> None:
@@ -93,5 +113,7 @@ def test_the_root_imports_without_the_optional_packages() -> None:
         "assert better_robot.Viewer.__name__ == 'Viewer'\n"
         f"print([name for name in {blocked!r} if sys.modules[name] is not None])\n"
     )
-    result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=False)
+    result = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, check=False
+    )
     assert (result.returncode, result.stdout.strip()) == (0, "[]"), result.stderr

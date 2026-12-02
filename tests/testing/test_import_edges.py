@@ -37,7 +37,9 @@ def test_every_kind_of_import_is_an_edge(tmp_path: Path) -> None:
     }
 
 
-def test_imports_of_itself_and_of_the_standard_library_are_dropped(tmp_path: Path) -> None:
+def test_imports_of_itself_and_of_the_standard_library_are_dropped(
+    tmp_path: Path,
+) -> None:
     root = _write(
         tmp_path,
         {
@@ -49,7 +51,9 @@ def test_imports_of_itself_and_of_the_standard_library_are_dropped(tmp_path: Pat
     assert imported_packages(root, "pkg") == {"pkg": set(), "io": set()}
 
 
-def test_imports_from_outside_name_the_package_or_the_better_robot_unit(tmp_path: Path) -> None:
+def test_imports_from_outside_name_the_package_or_the_better_robot_unit(
+    tmp_path: Path,
+) -> None:
     root = _write(
         tmp_path,
         {
@@ -63,5 +67,12 @@ def test_imports_from_outside_name_the_package_or_the_better_robot_unit(tmp_path
     )
     assert imported_packages(root, "pkg") == {
         "pkg": set(),
-        "a": {"numpy", "torch", "better_robot", "better_robot.kinematics", "better_robot.io", "better_robot.lie"},
+        "a": {
+            "numpy",
+            "torch",
+            "better_robot",
+            "better_robot.kinematics",
+            "better_robot.io",
+            "better_robot.lie",
+        },
     }

@@ -61,7 +61,9 @@ def _flatten(*outputs: torch.Tensor) -> torch.Tensor:
 
 
 def _assert_gradients(output: torch.Tensor, *inputs: torch.Tensor) -> None:
-    weights = torch.linspace(0.5, 1.5, output.numel(), dtype=output.dtype, device=output.device)
+    weights = torch.linspace(
+        0.5, 1.5, output.numel(), dtype=output.dtype, device=output.device
+    )
     gradients = torch.autograd.grad((output.reshape(-1) * weights).sum(), inputs)
     for gradient in gradients:
         assert torch.isfinite(gradient).all()
@@ -100,8 +102,12 @@ def test_frame_jacobian_reaches_q_and_model_values(panda) -> None:
     q = _configuration(panda).requires_grad_()
     model, joint_placements = _placement_model(panda)
     frame_placements = torch.zeros_like(model.frame_placements, requires_grad=True)
-    model = model.with_values(frame_placements=model.frame_placements + frame_placements)
-    jacobian = br.frame_jacobian(model, br.forward_kinematics(model, q), frame=_hand_frame(model))
+    model = model.with_values(
+        frame_placements=model.frame_placements + frame_placements
+    )
+    jacobian = br.frame_jacobian(
+        model, br.forward_kinematics(model, q), frame=_hand_frame(model)
+    )
     _assert_gradients(jacobian, q, joint_placements, frame_placements)
 
 
@@ -113,11 +119,15 @@ def _dynamics_inputs(model) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
 
 
 def _rnea(model, q, velocity, acceleration, _torque) -> torch.Tensor:
-    return br.inverse_dynamics(model, br.forward_kinematics(model, q), v=velocity, a=acceleration)
+    return br.inverse_dynamics(
+        model, br.forward_kinematics(model, q), v=velocity, a=acceleration
+    )
 
 
 def _aba(model, q, velocity, _acceleration, torque) -> torch.Tensor:
-    return br.forward_dynamics(model, br.forward_kinematics(model, q), v=velocity, tau=torque)
+    return br.forward_dynamics(
+        model, br.forward_kinematics(model, q), v=velocity, tau=torque
+    )
 
 
 def _crba(model, q, _velocity, _acceleration, _torque) -> torch.Tensor:
@@ -129,7 +139,9 @@ def _centroidal_map(model, q, _velocity, _acceleration, _torque) -> torch.Tensor
 
 
 def _centroidal_momentum(model, q, velocity, _acceleration, _torque) -> torch.Tensor:
-    return br.dynamics.centroidal_momentum(model, br.forward_kinematics(model, q), v=velocity)
+    return br.dynamics.centroidal_momentum(
+        model, br.forward_kinematics(model, q), v=velocity
+    )
 
 
 def _center_of_mass(model, q, _velocity, _acceleration, _torque) -> torch.Tensor:
@@ -154,7 +166,9 @@ def test_public_dynamics_reaches_q_and_body_inertias(
     "entry",
     (_rnea, _aba, _crba, _centroidal_map, _centroidal_momentum, _center_of_mass),
 )
-def test_public_dynamics_gradients_match_central_differences(g1, entry: Callable) -> None:
+def test_public_dynamics_gradients_match_central_differences(
+    g1, entry: Callable
+) -> None:
     """Gradients through ``q`` (stepped as ``q ⊕ δ``) and the body inertias against ``gradcheck``'s central
     differences, in fast mode: one random direction per input and output."""
     q = _g1_configuration(g1)
@@ -162,13 +176,24 @@ def test_public_dynamics_gradients_match_central_differences(g1, entry: Callable
 
     def function(step: torch.Tensor, inertias: torch.Tensor) -> torch.Tensor:
         model = g1.with_values(body_inertias=g1.body_inertias + inertias)
-        return entry(model, br.kinematics.integrate(model, q, step), velocity, acceleration, torque)
+        return entry(
+            model,
+            br.kinematics.integrate(model, q, step),
+            velocity,
+            acceleration,
+            torque,
+        )
 
     step = torch.zeros(g1.nv, dtype=torch.float64, requires_grad=True)
     inertias = torch.zeros_like(g1.body_inertias, requires_grad=True)
     tolerance = ABA_DIFFERENCE_TOLERANCE if entry is _aba else DIFFERENCE_TOLERANCE
     assert torch.autograd.gradcheck(
-        function, (step, inertias), eps=1e-6, atol=tolerance, rtol=tolerance, fast_mode=True
+        function,
+        (step, inertias),
+        eps=1e-6,
+        atol=tolerance,
+        rtol=tolerance,
+        fast_mode=True,
     )
 
 
@@ -185,11 +210,17 @@ def _joint_jacobian(model, state, _forces) -> torch.Tensor:
 
 
 def _contact_wrenches(model, state, forces) -> torch.Tensor:
-    return br.dynamics.contact_wrenches(model, state, forces=forces, frames=[model.frame_id("left_rubber_hand")])
+    return br.dynamics.contact_wrenches(
+        model, state, forces=forces, frames=[model.frame_id("left_rubber_hand")]
+    )
 
 
-@pytest.mark.parametrize("entry", (_poses, _frame_jacobian, _joint_jacobian, _contact_wrenches))
-def test_public_kinematics_gradients_match_central_differences(g1, entry: Callable) -> None:
+@pytest.mark.parametrize(
+    "entry", (_poses, _frame_jacobian, _joint_jacobian, _contact_wrenches)
+)
+def test_public_kinematics_gradients_match_central_differences(
+    g1, entry: Callable
+) -> None:
     """Gradients through ``q`` (stepped as ``q ⊕ δ``), the joint and frame placements and contact forces against
     ``gradcheck``'s central differences, in fast mode."""
     q = _g1_configuration(g1)
@@ -199,7 +230,11 @@ def test_public_kinematics_gradients_match_central_differences(g1, entry: Callab
             joint_placements=g1.joint_placements + joint_placements,
             frame_placements=g1.frame_placements + frame_placements,
         )
-        return entry(model, br.forward_kinematics(model, br.kinematics.integrate(model, q, step)), forces)
+        return entry(
+            model,
+            br.forward_kinematics(model, br.kinematics.integrate(model, q, step)),
+            forces,
+        )
 
     inputs = (
         torch.zeros(g1.nv, dtype=torch.float64),
@@ -209,17 +244,23 @@ def test_public_kinematics_gradients_match_central_differences(g1, entry: Callab
     )
     inputs = tuple(tensor.requires_grad_() for tensor in inputs)
     tolerance = DIFFERENCE_TOLERANCE
-    assert torch.autograd.gradcheck(function, inputs, eps=1e-6, atol=tolerance, rtol=tolerance, fast_mode=True)
+    assert torch.autograd.gradcheck(
+        function, inputs, eps=1e-6, atol=tolerance, rtol=tolerance, fast_mode=True
+    )
 
 
 def test_contact_wrenches_reach_q_forces_and_placements(panda) -> None:
     q = _configuration(panda).requires_grad_()
     model, joint_placements = _placement_model(panda)
     frame_placements = torch.zeros_like(model.frame_placements, requires_grad=True)
-    model = model.with_values(frame_placements=model.frame_placements + frame_placements)
+    model = model.with_values(
+        frame_placements=model.frame_placements + frame_placements
+    )
     forces = torch.tensor([[1.0, -2.0, 3.0]], dtype=torch.float64, requires_grad=True)
     state = br.forward_kinematics(model, q)
-    wrenches = br.dynamics.contact_wrenches(model, state, forces=forces, frames=[_hand_frame(model)])
+    wrenches = br.dynamics.contact_wrenches(
+        model, state, forces=forces, frames=[_hand_frame(model)]
+    )
     _assert_gradients(wrenches, q, forces, joint_placements, frame_placements)
 
 
@@ -231,4 +272,6 @@ def test_integrate_and_difference_reach_q(panda) -> None:
 
     target = br.kinematics.integrate(panda, _configuration(panda), step)
     q_difference = _configuration(panda).requires_grad_()
-    _assert_gradients(br.kinematics.difference(panda, q_difference, target), q_difference)
+    _assert_gradients(
+        br.kinematics.difference(panda, q_difference, target), q_difference
+    )

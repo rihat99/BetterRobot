@@ -41,7 +41,9 @@ def _repo(root: Path, files: dict[str, str]) -> Path:
     return root
 
 
-def test_reports_untracked_paths_undefined_symbols_and_line_numbers(tmp_path: Path) -> None:
+def test_reports_untracked_paths_undefined_symbols_and_line_numbers(
+    tmp_path: Path,
+) -> None:
     root = _repo(
         tmp_path,
         {
@@ -74,7 +76,9 @@ def test_reports_untracked_paths_undefined_symbols_and_line_numbers(tmp_path: Pa
     ]
 
 
-def test_links_resolve_from_their_page_and_paths_outside_the_repository_are_left(tmp_path: Path) -> None:
+def test_links_resolve_from_their_page_and_paths_outside_the_repository_are_left(
+    tmp_path: Path,
+) -> None:
     root = _repo(
         tmp_path,
         {
@@ -87,4 +91,7 @@ def test_links_resolve_from_their_page_and_paths_outside_the_repository_are_left
             "mkdocs.yml": "nav:\n  - guides/run.md\n  - guides/gone.md\n",
         },
     )
-    assert dead_citations(root) == ["docs/page.md: guides/gone.md", "mkdocs.yml: guides/gone.md"]
+    assert dead_citations(root) == [
+        "docs/page.md: guides/gone.md",
+        "mkdocs.yml: guides/gone.md",
+    ]

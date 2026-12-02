@@ -30,7 +30,9 @@ def _pose(x: float = 0.0) -> torch.Tensor:
 def _model(dtype: torch.dtype = torch.float32):
     builder = ModelBuilder("with_values")
     builder.add_body("base", mass=1.0, inertia=torch.eye(3) * 0.1)
-    builder.add_body("link", mass=2.0, com=torch.tensor([0.1, 0.0, 0.0]), inertia=torch.eye(3) * 0.2)
+    builder.add_body(
+        "link", mass=2.0, com=torch.tensor([0.1, 0.0, 0.0]), inertia=torch.eye(3) * 0.2
+    )
     builder.add_joint(
         "joint",
         kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
@@ -45,7 +47,11 @@ def _model(dtype: torch.dtype = torch.float32):
 
 
 def _tensor_fields(model) -> list[str]:
-    return [f.name for f in dataclasses.fields(model) if isinstance(getattr(model, f.name), torch.Tensor)]
+    return [
+        f.name
+        for f in dataclasses.fields(model)
+        if isinstance(getattr(model, f.name), torch.Tensor)
+    ]
 
 
 def test_with_values_keeps_static_fields_and_normalizes_placements() -> None:
@@ -68,7 +74,9 @@ def test_with_values_keeps_static_fields_and_normalizes_placements() -> None:
 def test_with_values_accepts_every_tensor_field_and_nothing_else() -> None:
     model = _model()
     names = _tensor_fields(model)
-    rebound = model.with_values(**{name: getattr(model, name).clone() for name in names})
+    rebound = model.with_values(
+        **{name: getattr(model, name).clone() for name in names}
+    )
     for name in names:
         torch.testing.assert_close(getattr(rebound, name), getattr(model, name))
     with pytest.raises(ArgumentError, match="unknown tensor fields"):
@@ -84,15 +92,21 @@ def test_with_values_accepts_every_tensor_field_and_nothing_else() -> None:
         ("armature", (3,)),
     ),
 )
-def test_with_values_rejects_wrong_event_shapes(name: str, shape: tuple[int, ...]) -> None:
+def test_with_values_rejects_wrong_event_shapes(
+    name: str, shape: tuple[int, ...]
+) -> None:
     model = _model()
-    with pytest.raises(ShapeError, match=rf"{name} must have shape \(\.\.\., .*\), got"):
+    with pytest.raises(
+        ShapeError, match=rf"{name} must have shape \(\.\.\., .*\), got"
+    ):
         model.with_values(**{name: torch.zeros(shape)})
 
 
 def test_with_values_armature_is_unbatched() -> None:
     model = _model()
-    assert model.with_values(armature=torch.tensor([0.1])).armature.tolist() == pytest.approx([0.1])
+    assert model.with_values(
+        armature=torch.tensor([0.1])
+    ).armature.tolist() == pytest.approx([0.1])
     with pytest.raises(ShapeError, match=r"armature must have shape \(1,\)"):
         model.with_values(armature=torch.zeros(2, 1))
 
@@ -126,7 +140,9 @@ def test_to_moves_every_tensor_field_and_keeps_a_rebound_batch() -> None:
 
     assert moved.structure_key == model.structure_key
     assert moved.frame_placements.shape == frames.shape
-    assert all(getattr(moved, name).dtype == torch.float64 for name in _tensor_fields(moved))
+    assert all(
+        getattr(moved, name).dtype == torch.float64 for name in _tensor_fields(moved)
+    )
     torch.testing.assert_close(moved.frame_placements, frames.double())
 
 
@@ -155,15 +171,21 @@ def _queries(model) -> tuple[torch.Tensor, ...]:
 
 
 @pytest.mark.parametrize("name", _tensor_fields(_model()))
-def test_a_copy_shares_its_source_plans_and_computes_as_a_fresh_model(name: str) -> None:
+def test_a_copy_shares_its_source_plans_and_computes_as_a_fresh_model(
+    name: str,
+) -> None:
     """A ``with_values`` or ``to`` copy takes its source's plans (they depend on the static fields only) and
     computes, bitwise, what a model with its values and plans of its own computes (so no value memo came along)."""
     model = load(panda_urdf(), dtype=torch.float64)
     _queries(model)  # the source builds every plan
-    changed = getattr(model, name) * 1.01  # every entry moves; placements are renormalised by with_values
+    changed = (
+        getattr(model, name) * 1.01
+    )  # every entry moves; placements are renormalised by with_values
     copy = model.with_values(**{name: changed})
     copied = _queries(copy)
-    fresh = torch.utils._pytree.tree_unflatten(*torch.utils._pytree.tree_flatten(copy))  # no plan owner
+    fresh = torch.utils._pytree.tree_unflatten(
+        *torch.utils._pytree.tree_flatten(copy)
+    )  # no plan owner
     expected = _queries(fresh)
 
     key = {"dtype": model.dtype, "device": model.device}
@@ -181,7 +203,9 @@ def test_a_copy_shares_its_source_plans_and_computes_as_a_fresh_model(name: str)
 def test_a_replace_that_changes_the_structure_builds_its_own_plans() -> None:
     model = load(panda_urdf())
     copy = model.with_values(gravity=model.gravity * 2.0)
-    renamed = dataclasses.replace(copy, name="other")  # carries the plan link; the structure key differs
+    renamed = dataclasses.replace(
+        copy, name="other"
+    )  # carries the plan link; the structure key differs
     key = {"dtype": model.dtype, "device": model.device}
     assert fk_plan(copy, **key) is fk_plan(model, **key)
     assert fk_plan(renamed, **key) is not fk_plan(model, **key)

@@ -24,6 +24,13 @@ def test_aba_matches_pinocchio(panda_both):
         q = qs[i]
         v = torch.rand(br_model.nv, generator=rng, dtype=torch.float64) - 0.5
         tau = torch.rand(br_model.nv, generator=rng, dtype=torch.float64) - 0.5
-        ddq_br = forward_dynamics(br_model, forward_kinematics(br_model, q), v=v, tau=tau).detach().cpu().numpy()
-        ddq_pin = np.asarray(pin.aba(pin_model, pin_data, q.numpy(), v.numpy(), tau.numpy()))
+        ddq_br = (
+            forward_dynamics(br_model, forward_kinematics(br_model, q), v=v, tau=tau)
+            .detach()
+            .cpu()
+            .numpy()
+        )
+        ddq_pin = np.asarray(
+            pin.aba(pin_model, pin_data, q.numpy(), v.numpy(), tau.numpy())
+        )
         np.testing.assert_allclose(ddq_br, ddq_pin, rtol=_RTOL, atol=_ATOL)

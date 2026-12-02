@@ -55,5 +55,6 @@ def test_imports_follow_the_edge_table() -> None:
     forbidden = sorted(_forbidden_edges())
     assert not forbidden, (
         "imports outside the edge table of tests/contract/test_layer_dependencies.py: move the code to a unit the "
-        "importer may import, or change the table with a decision record:\n  " + "\n  ".join(forbidden)
+        "importer may import, or change the table with a decision record:\n  "
+        + "\n  ".join(forbidden)
     )

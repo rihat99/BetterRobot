@@ -5,7 +5,9 @@ from __future__ import annotations
 import torch
 
 
-def box_mesh(dtype: torch.dtype, device: torch.device | str = "cpu") -> tuple[torch.Tensor, torch.Tensor]:
+def box_mesh(
+    dtype: torch.dtype, device: torch.device | str = "cpu"
+) -> tuple[torch.Tensor, torch.Tensor]:
     """The closed, outward-wound box of size ``(2, 3, 4)`` centred at the origin: ``vertices (8, 3)`` in ``dtype`` and
     ``faces (12, 3)`` int64, both on ``device``."""
     vertices = torch.tensor(

@@ -19,20 +19,26 @@ from better_robot.testing import FakeServer
 from better_robot.viewer import RobotVisual
 
 URDF = panda_description.URDF_PATH
-READY = torch.tensor([0.0, -math.pi / 4, 0.0, -3 * math.pi / 4, 0.0, math.pi / 2, math.pi / 4, 0.04])
+READY = torch.tensor(
+    [0.0, -math.pi / 4, 0.0, -3 * math.pi / 4, 0.0, math.pi / 2, math.pi / 4, 0.04]
+)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "--check", action="store_true", help="build the scene on the stand-in server, push one frame and exit"
+        "--check",
+        action="store_true",
+        help="build the scene on the stand-in server, push one frame and exit",
     )
     args = parser.parse_args()
 
     model = br.load(URDF)
     viewer = Viewer(server=FakeServer() if args.check else None)
     geometry = br.io.load_geometry(URDF, model)
-    robot = viewer.add(RobotVisual(model, READY, geometry=geometry, root=URDF, frames=["panda_hand"]))
+    robot = viewer.add(
+        RobotVisual(model, READY, geometry=geometry, root=URDF, frames=["panda_hand"])
+    )
     print(f"{robot.name} as {robot.style} at {viewer.url}")
     if args.check:
         return

@@ -17,7 +17,9 @@ from better_robot import forward_kinematics, optim, solve_ik, terms
 FRAME = "panda_hand"
 
 
-def position_error(model: br.Model, q: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+def position_error(
+    model: br.Model, q: torch.Tensor, target: torch.Tensor
+) -> torch.Tensor:
     """Distance ``(B,)`` between the hand and the target position."""
     pose = forward_kinematics(model, q).frame_poses[:, model.frame_id(FRAME)]
     return (pose[:, :3] - target[:, :3]).norm(dim=-1)
@@ -42,12 +44,20 @@ def main() -> None:
     problem.residual("elbow", lambda q: q[:, 3:4] + 1.8, weight=1e-3)
     result = optim.solve(problem, optim.LevenbergMarquardt(), iterations=100)
     _, losses, _ = problem.evaluate(result.x)
-    print(f"custom term : per-term loss {{{', '.join(f'{k}: {float(v.mean()):.2e}' for k, v in losses.items())}}}")
+    print(
+        f"custom term : per-term loss {{{', '.join(f'{k}: {float(v.mean()):.2e}' for k, v in losses.items())}}}"
+    )
 
     # 3. The same problem under any torch.optim optimizer.
-    result = optim.solve(problem, optim.TorchOptim(lambda params: torch.optim.Adam(params, lr=0.05)), iterations=1500)
+    result = optim.solve(
+        problem,
+        optim.TorchOptim(lambda params: torch.optim.Adam(params, lr=0.05)),
+        iterations=1500,
+    )
     error = position_error(model, result.x["q"], target)
-    print(f"Adam        : median position error {float(error.median()):.1e} m after 1500 steps")
+    print(
+        f"Adam        : median position error {float(error.median()):.1e} m after 1500 steps"
+    )
 
 
 if __name__ == "__main__":

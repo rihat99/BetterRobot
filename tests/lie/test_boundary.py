@@ -64,7 +64,11 @@ def _function(qualified: str):
 
 
 def test_the_table_covers_every_public_function() -> None:
-    public = {f"{module}.{name}" for module, namespace in MODULES.items() for name in namespace.__all__}
+    public = {
+        f"{module}.{name}"
+        for module, namespace in MODULES.items()
+        for name in namespace.__all__
+    }
     assert public == set(PARAMETERS) | NO_TENSOR_INPUTS
 
 

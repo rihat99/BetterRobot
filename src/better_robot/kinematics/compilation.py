@@ -49,7 +49,17 @@ _P = ParamSpec("_P")
 _R = TypeVar("_R")
 _MODES = ("default", "reduce-overhead")
 # Values a key holds as they are; an object of another type adds only its type (`_signature`).
-_VALUES = (str, int, float, complex, bool, type(None), torch.dtype, torch.device, enum.Enum)
+_VALUES = (
+    str,
+    int,
+    float,
+    complex,
+    bool,
+    type(None),
+    torch.dtype,
+    torch.device,
+    enum.Enum,
+)
 
 
 @final
@@ -81,7 +91,9 @@ def small_matmul(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     return a @ b
 
 
-def compiled(fn: Callable[_P, _R], *, mode: Literal["default", "reduce-overhead"] = "default") -> Callable[_P, _R]:
+def compiled(
+    fn: Callable[_P, _R], *, mode: Literal["default", "reduce-overhead"] = "default"
+) -> Callable[_P, _R]:
     """``fn`` compiled by ``torch.compile`` into one graph; same arguments and results.
 
     ``fn`` is a function of tensors that calls the library, such as
@@ -114,8 +126,12 @@ def compiled(fn: Callable[_P, _R], *, mode: Literal["default", "reduce-overhead"
     """
     if mode not in _MODES:
         raise ArgumentError(f"mode must be one of {_MODES}, got {mode!r}")
-    graphs: dict[Hashable, Callable[_P, _R]] = {}  # each key's own torch.compile, made by its eager first call
-    warmed: dict[Hashable, weakref.WeakSet[Model]] = {}  # the model arguments each key's eager calls warmed
+    graphs: dict[
+        Hashable, Callable[_P, _R]
+    ] = {}  # each key's own torch.compile, made by its eager first call
+    warmed: dict[
+        Hashable, weakref.WeakSet[Model]
+    ] = {}  # the model arguments each key's eager calls warmed
     # (key, shapes) that ran its graph once, no compile ahead, to the graph and the key's warmed models: a warm call
     # hashes its key once, and a big robot's structure takes microseconds to hash.
     ready: dict[Hashable, tuple[Callable[_P, _R], weakref.WeakSet[Model]]] = {}
@@ -133,7 +149,11 @@ def compiled(fn: Callable[_P, _R], *, mode: Literal["default", "reduce-overhead"
     def call(*args: _P.args, **kwargs: _P.kwargs) -> _R:
         shapes: list[torch.Size] = []
         models: list[Model] = []
-        key = (torch.is_grad_enabled(), torch.is_inference_mode_enabled(), _signature(args, shapes, models))
+        key = (
+            torch.is_grad_enabled(),
+            torch.is_inference_mode_enabled(),
+            _signature(args, shapes, models),
+        )
         if kwargs:
             key += (_signature(kwargs, shapes, models),)
         seen = (key, *shapes)
@@ -142,7 +162,9 @@ def compiled(fn: Callable[_P, _R], *, mode: Literal["default", "reduce-overhead"
             return run(hit[0], *args, **kwargs)
         with lock:
             if key not in graphs or not warmed[key].issuperset(models):
-                if torch.is_inference_mode_enabled():  # memoise under the no-grad key, the one a compiled call reads
+                if (
+                    torch.is_inference_mode_enabled()
+                ):  # memoise under the no-grad key, the one a compiled call reads
                     with torch.inference_mode(False), torch.no_grad():
                         result = fn(*args, **kwargs)
                 else:
@@ -150,7 +172,10 @@ def compiled(fn: Callable[_P, _R], *, mode: Literal["default", "reduce-overhead"
                 if key not in graphs:
                     # torch 2.13's overloads of torch.compile omit isolate_recompiles, which the function takes
                     graphs[key] = cast("Any", torch.compile)(
-                        fn, fullgraph=True, mode=None if mode == "default" else mode, isolate_recompiles=True
+                        fn,
+                        fullgraph=True,
+                        mode=None if mode == "default" else mode,
+                        isolate_recompiles=True,
                     )
                     warmed[key] = weakref.WeakSet()
                 warmed[key].update(models)
@@ -168,7 +193,13 @@ def compiled(fn: Callable[_P, _R], *, mode: Literal["default", "reduce-overhead"
     return call
 
 
-def _signature(value: Any, shapes: list[torch.Size], models: list[Model], *, in_dataclass: bool = False) -> Hashable:
+def _signature(
+    value: Any,
+    shapes: list[torch.Size],
+    models: list[Model],
+    *,
+    in_dataclass: bool = False,
+) -> Hashable:
     """What of ``value`` selects the graphs of `compiled`'s key; appends the shape of every tensor to ``shapes`` and
     every model to ``models``.
 
@@ -179,31 +210,49 @@ def _signature(value: Any, shapes: list[torch.Size], models: list[Model], *, in_
         shapes.append(value.shape)
         return (value.dtype, value.device, value.requires_grad, value.ndim)
     if isinstance(value, (tuple, list)):
-        return (type(value), *[_signature(item, shapes, models, in_dataclass=in_dataclass) for item in value])
+        return (
+            type(value),
+            *[
+                _signature(item, shapes, models, in_dataclass=in_dataclass)
+                for item in value
+            ],
+        )
     if isinstance(value, dict):
         return (
             type(value),
-            *[(name, _signature(item, shapes, models, in_dataclass=in_dataclass)) for name, item in value.items()],
+            *[
+                (name, _signature(item, shapes, models, in_dataclass=in_dataclass))
+                for name, item in value.items()
+            ],
         )
     if isinstance(value, Model):
         models.append(value)
         return (
             Model,
             value.structure_key,
-            *[_signature(tensor, shapes, models) for tensor in _pytree.tree_leaves(value)],
+            *[
+                _signature(tensor, shapes, models)
+                for tensor in _pytree.tree_leaves(value)
+            ],
         )
     if _is_instance(value):
         fields = dataclasses.fields(value)
         return (
             type(value),
             *[
-                _signature(getattr(value, field.name), shapes, models, in_dataclass=True)
+                _signature(
+                    getattr(value, field.name), shapes, models, in_dataclass=True
+                )
                 for field in fields
                 if field.init
             ],
         )
     number = isinstance(value, (int, float, complex)) and not isinstance(value, bool)
-    return (type(value), value) if isinstance(value, _VALUES) and not (in_dataclass and number) else type(value)
+    return (
+        (type(value), value)
+        if isinstance(value, _VALUES) and not (in_dataclass and number)
+        else type(value)
+    )
 
 
 def _map_tensors(apply: Callable[[torch.Tensor], torch.Tensor], value: Any) -> Any:
@@ -217,15 +266,24 @@ def _map_tensors(apply: Callable[[torch.Tensor], torch.Tensor], value: Any) -> A
             return leaf
         fields = dataclasses.fields(leaf)
         return dataclasses.replace(
-            leaf, **{f.name: _map_tensors(apply, getattr(leaf, f.name)) for f in fields if f.init}
+            leaf,
+            **{
+                f.name: _map_tensors(apply, getattr(leaf, f.name))
+                for f in fields
+                if f.init
+            },
         )
 
-    return _pytree.tree_map(visit, value, is_leaf=lambda leaf: isinstance(leaf, Model) or _is_instance(leaf))
+    return _pytree.tree_map(
+        visit, value, is_leaf=lambda leaf: isinstance(leaf, Model) or _is_instance(leaf)
+    )
 
 
 def _owned(result: Any) -> Any:
     """``result`` with its CUDA tensors cloned out of the CUDA-graph pool (`_map_tensors`)."""
-    return _map_tensors(lambda tensor: tensor.clone() if tensor.is_cuda else tensor, result)
+    return _map_tensors(
+        lambda tensor: tensor.clone() if tensor.is_cuda else tensor, result
+    )
 
 
 def _is_instance(value: Any) -> bool:

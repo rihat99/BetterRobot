@@ -21,7 +21,9 @@ def main() -> None:
     generator = torch.Generator().manual_seed(0)
     model = br.load(panda_description.URDF_PATH, dtype=torch.float64)
     frame_id = model.frame_id(FRAME)
-    q_home = torch.tensor([0.0, -0.785, 0.0, -2.356, 0.0, 1.571, 0.785, 0.02], dtype=torch.float64)
+    q_home = torch.tensor(
+        [0.0, -0.785, 0.0, -2.356, 0.0, 1.571, 0.785, 0.02], dtype=torch.float64
+    )
     home_pose = forward_kinematics(model, q_home[None]).frame_poses[0, frame_id]
 
     # Ground truth: each task code moves the hand by a fixed linear map of the code.
@@ -30,9 +32,15 @@ def main() -> None:
 
     def solve(offset: torch.Tensor) -> torch.Tensor:
         """Joint configuration ``(B, nq)`` that puts the hand at ``home + offset``; differentiable in ``offset``."""
-        target = torch.cat([home_pose[:3] + offset, home_pose[3:].expand(offset.shape[0], 4)], dim=-1)
-        problem = terms.ik_problem(model, {FRAME: target}, q0=q_home.expand(offset.shape[0], -1))
-        return optim.solve_layer(problem, optim.LevenbergMarquardt(), iterations=30).x["q"]
+        target = torch.cat(
+            [home_pose[:3] + offset, home_pose[3:].expand(offset.shape[0], 4)], dim=-1
+        )
+        problem = terms.ik_problem(
+            model, {FRAME: target}, q0=q_home.expand(offset.shape[0], -1)
+        )
+        return optim.solve_layer(problem, optim.LevenbergMarquardt(), iterations=30).x[
+            "q"
+        ]
 
     q_teacher = solve(codes @ true_map).detach()
     network = torch.nn.Linear(4, 3, bias=False, dtype=torch.float64)
@@ -45,7 +53,9 @@ def main() -> None:
         optimizer.step()
         if step % 20 == 0:
             gap = float((network.weight.T - true_map).abs().max().detach())
-            print(f"step {step:3d}: joint loss {float(loss):.2e}, largest error of the learned map {gap:.4f}")
+            print(
+                f"step {step:3d}: joint loss {float(loss):.2e}, largest error of the learned map {gap:.4f}"
+            )
 
 
 if __name__ == "__main__":

@@ -33,7 +33,9 @@ def test_box_matches_closed_form_with_translation_and_density() -> None:
     torch.testing.assert_close(inertia[0], torch.tensor(mass, dtype=torch.float64))
     torch.testing.assert_close(inertia[1:4], translation, atol=1e-12, rtol=1e-12)
     torch.testing.assert_close(inertia[4:7], expected_diagonal, atol=1e-10, rtol=1e-12)
-    torch.testing.assert_close(inertia[7:10], torch.zeros(3, dtype=torch.float64), atol=1e-10, rtol=0.0)
+    torch.testing.assert_close(
+        inertia[7:10], torch.zeros(3, dtype=torch.float64), atol=1e-10, rtol=0.0
+    )
 
 
 def test_global_face_winding_is_orientation_invariant() -> None:
@@ -53,7 +55,11 @@ def test_multi_axis_batch_and_density_match_per_element_loop() -> None:
 
     actual = inertia_of_mesh(batched_vertices, faces, density=density)
     expected = torch.stack(
-        [inertia_of_mesh(batched_vertices[i, j], faces, density=density[i, j]) for i in range(2) for j in range(3)]
+        [
+            inertia_of_mesh(batched_vertices[i, j], faces, density=density[i, j])
+            for i in range(2)
+            for j in range(3)
+        ]
     ).reshape(2, 3, 10)
     assert actual.shape == (2, 3, 10)
     torch.testing.assert_close(actual, expected, atol=2e-5, rtol=2e-5)
@@ -63,7 +69,9 @@ def test_number_and_tensor_density_agree_and_default_to_unit_density() -> None:
     vertices, faces = box_mesh(torch.float64)
     torch.testing.assert_close(
         inertia_of_mesh(vertices, faces, density=2),
-        inertia_of_mesh(vertices, faces, density=torch.tensor(2.0, dtype=torch.float64)),
+        inertia_of_mesh(
+            vertices, faces, density=torch.tensor(2.0, dtype=torch.float64)
+        ),
         atol=0.0,
         rtol=0.0,
     )
@@ -81,13 +89,19 @@ def test_vertex_and_density_autograd() -> None:
     assert torch.isfinite(vertex_grad).all()
     assert torch.count_nonzero(vertex_grad) > 0
     assert torch.isfinite(density_grad)
-    (density_mass_grad,) = torch.autograd.grad(inertia_of_mesh(vertices.detach(), faces, density=density)[0], density)
-    torch.testing.assert_close(density_mass_grad, torch.tensor(24.0, dtype=torch.float64))
+    (density_mass_grad,) = torch.autograd.grad(
+        inertia_of_mesh(vertices.detach(), faces, density=density)[0], density
+    )
+    torch.testing.assert_close(
+        density_mass_grad, torch.tensor(24.0, dtype=torch.float64)
+    )
 
 
 def test_float64_vertex_gradcheck() -> None:
     vertices, faces = box_mesh(torch.float64)
-    vertices = vertices + torch.linspace(-0.01, 0.01, vertices.numel(), dtype=torch.float64).reshape_as(vertices)
+    vertices = vertices + torch.linspace(
+        -0.01, 0.01, vertices.numel(), dtype=torch.float64
+    ).reshape_as(vertices)
     vertices.requires_grad_(True)
     assert torch.autograd.gradcheck(
         lambda value: inertia_of_mesh(value, faces, density=1.2),
@@ -101,12 +115,23 @@ def test_float64_vertex_gradcheck() -> None:
 
 def test_matches_trimesh_reference() -> None:
     vertices, faces = box_mesh(torch.float64)
-    reference = trimesh.Trimesh(vertices=vertices.numpy(), faces=faces.numpy(), process=False)
+    reference = trimesh.Trimesh(
+        vertices=vertices.numpy(), faces=faces.numpy(), process=False
+    )
     actual = inertia_of_mesh(vertices, faces)
 
-    np.testing.assert_allclose(actual[0].numpy(), reference.mass, atol=1e-12, rtol=1e-12)
-    np.testing.assert_allclose(actual[1:4].numpy(), reference.center_mass, atol=1e-12, rtol=1e-12)
-    np.testing.assert_allclose(rotational_inertia(actual).numpy(), reference.moment_inertia, atol=1e-12, rtol=1e-12)
+    np.testing.assert_allclose(
+        actual[0].numpy(), reference.mass, atol=1e-12, rtol=1e-12
+    )
+    np.testing.assert_allclose(
+        actual[1:4].numpy(), reference.center_mass, atol=1e-12, rtol=1e-12
+    )
+    np.testing.assert_allclose(
+        rotational_inertia(actual).numpy(),
+        reference.moment_inertia,
+        atol=1e-12,
+        rtol=1e-12,
+    )
 
 
 def _flat_mesh() -> tuple[torch.Tensor, torch.Tensor]:
@@ -126,26 +151,39 @@ def test_degenerate_mesh_raises_only_when_checked() -> None:
 
 def test_checked_valid_mesh_matches_unchecked() -> None:
     vertices, faces = box_mesh(torch.float64)
-    assert torch.equal(inertia_of_mesh(vertices, faces, check_mesh=True), inertia_of_mesh(vertices, faces))
+    assert torch.equal(
+        inertia_of_mesh(vertices, faces, check_mesh=True),
+        inertia_of_mesh(vertices, faces),
+    )
 
 
 @pytest.mark.parametrize(
     ("edit", "match"),
     [
         pytest.param(
-            lambda v, f, d: (v.index_fill(0, torch.tensor([0]), torch.nan), f, d), "finite values", id="nan-vertex"
+            lambda v, f, d: (v.index_fill(0, torch.tensor([0]), torch.nan), f, d),
+            "finite values",
+            id="nan-vertex",
         ),
         pytest.param(
-            lambda v, f, d: (v, f.index_fill(0, torch.tensor([0]), 8), d), "outside the vertices", id="face-high"
+            lambda v, f, d: (v, f.index_fill(0, torch.tensor([0]), 8), d),
+            "outside the vertices",
+            id="face-high",
         ),
         pytest.param(
-            lambda v, f, d: (v, f.index_fill(0, torch.tensor([0]), -1), d), "outside the vertices", id="face-low"
+            lambda v, f, d: (v, f.index_fill(0, torch.tensor([0]), -1), d),
+            "outside the vertices",
+            id="face-low",
         ),
-        pytest.param(lambda v, f, d: (v, f, -d), "finite positive", id="negative-density"),
+        pytest.param(
+            lambda v, f, d: (v, f, -d), "finite positive", id="negative-density"
+        ),
     ],
 )
 def test_check_mesh_reads_the_values(edit, match: str) -> None:
-    vertices, faces, density = edit(*box_mesh(torch.float64), torch.tensor(1.0, dtype=torch.float64))
+    vertices, faces, density = edit(
+        *box_mesh(torch.float64), torch.tensor(1.0, dtype=torch.float64)
+    )
     with pytest.raises(ValueError, match=match):
         inertia_of_mesh(vertices, faces, density=density, check_mesh=True)
 
@@ -168,15 +206,62 @@ def test_unchecked_call_reads_no_values() -> None:
             "vertices.dtype=torch.int64 is not float32 or float64",
             id="int-vertices",
         ),
-        pytest.param([[0.0] * 3] * 8, None, 1.0, TypeError, "vertices must be a torch.Tensor", id="list-vertices"),
-        pytest.param(torch.zeros(8, 2), None, 1.0, ValueError, r"shape \(\.\.\., V, 3\)", id="vertex-shape"),
-        pytest.param(torch.zeros(3, 3), None, 1.0, ValueError, "at least four points", id="three-vertices"),
         pytest.param(
-            None, torch.zeros(12, 3), 1.0, ValueError, "faces.dtype=torch.float32 is not torch.int32", id="float-faces"
+            [[0.0] * 3] * 8,
+            None,
+            1.0,
+            TypeError,
+            "vertices must be a torch.Tensor",
+            id="list-vertices",
         ),
-        pytest.param(None, [[0, 1, 2]] * 12, 1.0, TypeError, "faces must be a torch.Tensor", id="list-faces"),
-        pytest.param(None, torch.zeros(12, 4, dtype=torch.long), 1.0, ValueError, r"shape \(F, 3\)", id="face-shape"),
-        pytest.param(None, torch.zeros(0, 3, dtype=torch.long), 1.0, ValueError, r"shape \(F, 3\)", id="no-faces"),
+        pytest.param(
+            torch.zeros(8, 2),
+            None,
+            1.0,
+            ValueError,
+            r"shape \(\.\.\., V, 3\)",
+            id="vertex-shape",
+        ),
+        pytest.param(
+            torch.zeros(3, 3),
+            None,
+            1.0,
+            ValueError,
+            "at least four points",
+            id="three-vertices",
+        ),
+        pytest.param(
+            None,
+            torch.zeros(12, 3),
+            1.0,
+            ValueError,
+            "faces.dtype=torch.float32 is not torch.int32",
+            id="float-faces",
+        ),
+        pytest.param(
+            None,
+            [[0, 1, 2]] * 12,
+            1.0,
+            TypeError,
+            "faces must be a torch.Tensor",
+            id="list-faces",
+        ),
+        pytest.param(
+            None,
+            torch.zeros(12, 4, dtype=torch.long),
+            1.0,
+            ValueError,
+            r"shape \(F, 3\)",
+            id="face-shape",
+        ),
+        pytest.param(
+            None,
+            torch.zeros(0, 3, dtype=torch.long),
+            1.0,
+            ValueError,
+            r"shape \(F, 3\)",
+            id="no-faces",
+        ),
         pytest.param(
             None,
             torch.zeros(12, 3, dtype=torch.long, device="meta"),
@@ -185,16 +270,39 @@ def test_unchecked_call_reads_no_values() -> None:
             r"faces.device=meta != vertices.device=cpu; pass faces.to\(cpu\)",
             id="faces-device",
         ),
-        pytest.param(None, None, True, TypeError, "density must be a real number", id="bool-density"),
-        pytest.param(None, None, torch.tensor(1.0), ValueError, "density.dtype=torch.float32", id="density-dtype"),
         pytest.param(
-            None, None, torch.ones(2, dtype=torch.float64), ValueError, "mesh batch shape", id="density-shape"
+            None,
+            None,
+            True,
+            TypeError,
+            "density must be a real number",
+            id="bool-density",
+        ),
+        pytest.param(
+            None,
+            None,
+            torch.tensor(1.0),
+            ValueError,
+            "density.dtype=torch.float32",
+            id="density-dtype",
+        ),
+        pytest.param(
+            None,
+            None,
+            torch.ones(2, dtype=torch.float64),
+            ValueError,
+            "mesh batch shape",
+            id="density-shape",
         ),
     ],
 )
-def test_structure_is_checked(vertices, faces, density, error: type, match: str) -> None:
+def test_structure_is_checked(
+    vertices, faces, density, error: type, match: str
+) -> None:
     box_vertices, box_faces = box_mesh(torch.float64)
     with pytest.raises(error, match=match):
         inertia_of_mesh(
-            box_vertices if vertices is None else vertices, box_faces if faces is None else faces, density=density
+            box_vertices if vertices is None else vertices,
+            box_faces if faces is None else faces,
+            density=density,
         )

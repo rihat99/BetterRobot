@@ -32,16 +32,33 @@ SPHERES = {
 def main() -> None:
     model = br.load(panda_description.URDF_PATH, dtype=torch.float64)
     spheres = collision.RobotSpheres.from_frames(model, SPHERES)
-    q_a, q_b = torch.tensor(READY, dtype=torch.float64), torch.tensor(READY, dtype=torch.float64)
-    q_a[0], q_b[0] = -0.9, 0.9  # swing the base; halfway the hand is where the obstacle sits
-    hand = forward_kinematics(model, torch.tensor(READY, dtype=torch.float64)).frame_translations
-    obstacle, radius = hand[model.frame_id("panda_hand")].clone(), torch.tensor(0.08, dtype=torch.float64)
+    q_a, q_b = (
+        torch.tensor(READY, dtype=torch.float64),
+        torch.tensor(READY, dtype=torch.float64),
+    )
+    q_a[0], q_b[0] = (
+        -0.9,
+        0.9,
+    )  # swing the base; halfway the hand is where the obstacle sits
+    hand = forward_kinematics(
+        model, torch.tensor(READY, dtype=torch.float64)
+    ).frame_translations
+    obstacle, radius = (
+        hand[model.frame_id("panda_hand")].clone(),
+        torch.tensor(0.08, dtype=torch.float64),
+    )
 
     def to_obstacle(centers: torch.Tensor, radii: torch.Tensor) -> torch.Tensor:
-        return collision.sphere_sphere(centers, radii, center_b=obstacle, radius_b=radius)
+        return collision.sphere_sphere(
+            centers, radii, center_b=obstacle, radius_b=radius
+        )
 
     def clearance(q: torch.Tensor) -> float:
-        return float(to_obstacle(spheres.centers(forward_kinematics(model, q)), spheres.radii).min())
+        return float(
+            to_obstacle(
+                spheres.centers(forward_kinematics(model, q)), spheres.radii
+            ).min()
+        )
 
     alpha = torch.linspace(0, 1, KNOTS, dtype=torch.float64)[:, None]
     straight = (1 - alpha) * q_a + alpha * q_b
@@ -58,18 +75,37 @@ def main() -> None:
     )
     problem.cached(terms.kinematic_state(model), name="state")
     problem.residual("ends", lambda q, ends: q - ends, weight=end_weight, window=1)
-    problem.residual("velocity", terms.finite_difference(model, order=1, dt=DT), weight=1e-2)
-    problem.residual("acceleration", terms.finite_difference(model, order=2, dt=DT), weight=1e-4)
-    problem.residual("clearance", terms.sphere_clearance(spheres, to_obstacle, margin=MARGIN), weight=1e2, window=1)
-    problem.residual("keep_out", terms.sphere_clearance(spheres, to_obstacle, margin=MARGIN, hinge=False), window=1)
+    problem.residual(
+        "velocity", terms.finite_difference(model, order=1, dt=DT), weight=1e-2
+    )
+    problem.residual(
+        "acceleration", terms.finite_difference(model, order=2, dt=DT), weight=1e-4
+    )
+    problem.residual(
+        "clearance",
+        terms.sphere_clearance(spheres, to_obstacle, margin=MARGIN),
+        weight=1e2,
+        window=1,
+    )
+    problem.residual(
+        "keep_out",
+        terms.sphere_clearance(spheres, to_obstacle, margin=MARGIN, hinge=False),
+        window=1,
+    )
 
-    print(f"straight path: minimum clearance {clearance(straight):+.3f} m (negative = penetration)")
+    print(
+        f"straight path: minimum clearance {clearance(straight):+.3f} m (negative = penetration)"
+    )
     runs = {
         "soft penalty (LM)": lambda: optim.solve(
-            problem.with_(weights={"keep_out": 0.0}), optim.LevenbergMarquardt(), iterations=200
+            problem.with_(weights={"keep_out": 0.0}),
+            optim.LevenbergMarquardt(),
+            iterations=200,
         ),
         "hard inequality": lambda: optim.solve_constrained(
-            problem.with_(weights={"clearance": 0.0}), optim.LevenbergMarquardt(), inequalities=("keep_out",)
+            problem.with_(weights={"clearance": 0.0}),
+            optim.LevenbergMarquardt(),
+            inequalities=("keep_out",),
         ),
     }
     for label, run in runs.items():
@@ -78,7 +114,9 @@ def main() -> None:
         seconds = time.perf_counter() - start
         q = result.x["q"][0]
         length = float((q[1:] - q[:-1]).norm(dim=-1).sum())
-        end_error = float(torch.maximum((q[0] - q_a).abs().max(), (q[-1] - q_b).abs().max()))
+        end_error = float(
+            torch.maximum((q[0] - q_a).abs().max(), (q[-1] - q_b).abs().max())
+        )
         print(
             f"{label:18s}: minimum clearance {clearance(q):+.3f} m, joint path length {length:.3f} rad "
             f"(straight {float((q_b - q_a).norm()):.3f}), end error {end_error:.1e} rad, "

@@ -37,10 +37,16 @@ PERMANENT: dict[str, tuple[int, str]] = {
     "src/better_robot/kinematics/_fk.py::world_frames SLF001": (1, MODEL_MEMO),
     "src/better_robot/kinematics/_plans.py::fk_plan SLF001": (1, MODEL_MEMO),
     "src/better_robot/kinematics/_plans.py::jacobian_plan SLF001": (1, MODEL_MEMO),
-    "src/better_robot/kinematics/configuration.py::manifold_plan SLF001": (1, MODEL_MEMO),
+    "src/better_robot/kinematics/configuration.py::manifold_plan SLF001": (
+        1,
+        MODEL_MEMO,
+    ),
     "src/better_robot/kinematics/configuration.py::mimic_plan SLF001": (1, MODEL_MEMO),
     "src/better_robot/optim/linear.py::ArrowNormal.masked SLF001": (1, SAME_MODULE),
-    "src/better_robot/optim/linear.py::ArrowNormal.predicted_decrease SLF001": (1, SAME_MODULE),
+    "src/better_robot/optim/linear.py::ArrowNormal.predicted_decrease SLF001": (
+        1,
+        SAME_MODULE,
+    ),
     "src/better_robot/optim/linear.py::ArrowNormal.solve SLF001": (4, SAME_MODULE),
     "src/better_robot/optim/linear.py::Normal.masked N806": (1, NORMAL_MATRIX),
     "src/better_robot/optim/linearization.py::check_jacobian N806": (2, NORMAL_MATRIX),
@@ -50,10 +56,24 @@ PERMANENT: dict[str, tuple[int, str]] = {
 
 
 def _sites() -> Counter[str]:
-    command = [sys.executable, "-m", "ruff", "check", "src", f"--select={CODES}", "--output-format=json", "--exit-zero"]
-    findings = json.loads(subprocess.run(command, cwd=REPO, capture_output=True, text=True, check=True).stdout)
+    command = [
+        sys.executable,
+        "-m",
+        "ruff",
+        "check",
+        "src",
+        f"--select={CODES}",
+        "--output-format=json",
+        "--exit-zero",
+    ]
+    findings = json.loads(
+        subprocess.run(
+            command, cwd=REPO, capture_output=True, text=True, check=True
+        ).stdout
+    )
     return Counter(
-        f"{site(Path(finding['filename']), finding['location']['row'])} {finding['code']}" for finding in findings
+        f"{site(Path(finding['filename']), finding['location']['row'])} {finding['code']}"
+        for finding in findings
     )
 
 
@@ -73,6 +93,12 @@ def test_ruff_ratchet_has_no_stale_entries() -> None:
     """A site that passes now leaves the ratchet, or ``PERMANENT``, in the commit that fixes it."""
     found = _sites()
     _, under = compare(RATCHET, _open_sites())
-    gone = [f"{key}: {found[key]} (permanent {count})" for key, (count, _) in PERMANENT.items() if found[key] < count]
-    assert under == [], f"lower these counts in tests/contract/ratchets/ruff.json (drop an entry at 0): {under}"
+    gone = [
+        f"{key}: {found[key]} (permanent {count})"
+        for key, (count, _) in PERMANENT.items()
+        if found[key] < count
+    ]
+    assert under == [], (
+        f"lower these counts in tests/contract/ratchets/ruff.json (drop an entry at 0): {under}"
+    )
     assert gone == [], f"lower these counts in PERMANENT (drop an entry at 0): {gone}"

@@ -33,12 +33,16 @@ class ImagePanel(Layer):
     ) -> None:
         if callable(images):
             if nsteps is None:
-                raise ArgumentError("a callable `images` needs `nsteps`: pass ImagePanel(name, images, nsteps=T)")
+                raise ArgumentError(
+                    "a callable `images` needs `nsteps`: pass ImagePanel(name, images, nsteps=T)"
+                )
         else:
             images = np.asarray(images)
             images = images[None] if images.ndim == 3 else images
             if images.ndim != 4:
-                raise ShapeError(f"images must be (H, W, 3) or (T, H, W, 3), got shape {images.shape}")
+                raise ShapeError(
+                    f"images must be (H, W, 3) or (T, H, W, 3), got shape {images.shape}"
+                )
             nsteps = len(images)
         super().__init__(name, nsteps)
         self._images = images
@@ -56,7 +60,9 @@ class ImagePanel(Layer):
     @override
     def build_gui(self, sidebar: Sidebar) -> None:
         with sidebar.section("Images"):
-            image = sidebar.gui.add_image(self.image_at(0), label=self.name, format=self.format)
+            image = sidebar.gui.add_image(
+                self.image_at(0), label=self.name, format=self.format
+            )
         self._image = self._track(image)
 
     @override

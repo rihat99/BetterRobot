@@ -31,7 +31,9 @@ def world_column_table(transforms: torch.Tensor, plan: JacobianPlan) -> torch.Te
     masking and mimic reduction are the caller's job. Trusts validated inputs.
     """
     owners = transforms.index_select(-3, plan.column_owner)  # (B..., nv_full, 3, 4)
-    rotated = small_matmul(owners[..., :3], plan.column_subspace)  # (B..., nv_full, 3, 2): R s_linear, R s_angular
+    rotated = small_matmul(
+        owners[..., :3], plan.column_subspace
+    )  # (B..., nv_full, 3, 2): R s_linear, R s_angular
     angular = rotated[..., 1]
     linear = rotated[..., 0] + torch.linalg.cross(owners[..., 3], angular)
     return torch.cat((linear, angular), dim=-1).transpose(-1, -2)  # (B..., 6, nv_full)
@@ -56,7 +58,12 @@ def geometry_about_first_joint(
     columns = columns.reshape(count, 6, nv_full)
     angular = columns[:, 3:]
     linear = columns[:, :3] + torch.linalg.cross(angular, origin.unsqueeze(-1), dim=-2)
-    return torch.cat((linear, angular), dim=-2), transforms[..., :3], translations - origin.unsqueeze(-2), origin
+    return (
+        torch.cat((linear, angular), dim=-2),
+        transforms[..., :3],
+        translations - origin.unsqueeze(-2),
+        origin,
+    )
 
 
 __all__ = ["geometry_about_first_joint", "world_column_table"]

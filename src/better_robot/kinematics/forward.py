@@ -9,7 +9,13 @@ from typing import Any, TypeVar, final
 
 import torch
 
-from ..exceptions import DeviceMismatchError, DtypeMismatchError, ModelError, QuaternionNormError, ShapeError
+from ..exceptions import (
+    DeviceMismatchError,
+    DtypeMismatchError,
+    ModelError,
+    QuaternionNormError,
+    ShapeError,
+)
 from ..lie import so3
 from ..lie.checks import check_tensor
 from ..model._checks import batch_shape, expand_batch
@@ -29,7 +35,9 @@ _POSE_FIELDS = ("joint_placements", "frame_placements")
 
 def _poses(transforms: torch.Tensor) -> torch.Tensor:
     """``[R | p]: (..., 3, 4)`` to ``[x y z qx qy qz qw]: (..., 7)`` with canonical-sign quaternions."""
-    return torch.cat([transforms[..., 3], so3.from_matrix_raw(transforms[..., :3])], dim=-1)
+    return torch.cat(
+        [transforms[..., 3], so3.from_matrix_raw(transforms[..., :3])], dim=-1
+    )
 
 
 @final
@@ -44,9 +52,15 @@ class KinematicState:
     """
 
     model: Model  #: The model the state was computed from.
-    q: torch.Tensor = field(repr=False)  #: ``(B..., nq)`` configuration the state was computed at.
-    joint_transforms: torch.Tensor = field(repr=False)  #: ``(B..., njoints, 3, 4)`` world ``[R | p]`` of every joint.
-    _memo: dict[tuple[str, bool | str], Any] = field(default_factory=dict, init=False, repr=False, compare=False)
+    q: torch.Tensor = field(  #: ``(B..., nq)`` configuration the state was computed at.
+        repr=False
+    )
+    joint_transforms: torch.Tensor = (  #: ``(B..., njoints, 3, 4)`` world ``[R | p]`` of every joint.
+        field(repr=False)
+    )
+    _memo: dict[tuple[str, bool | str], Any] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
         """Check that ``q`` and the joint transforms have the model's sizes and one batch (``ShapeError``)."""
@@ -67,7 +81,9 @@ class KinematicState:
     @property
     def frame_transforms(self) -> torch.Tensor:
         """``(B..., nframes, 3, 4)`` world ``[R | p]`` of every frame, computed from the joints on first use."""
-        return self._memoised("frame_transforms", lambda: world_frames(self.model, self.joint_transforms))
+        return self._memoised(
+            "frame_transforms", lambda: world_frames(self.model, self.joint_transforms)
+        )
 
     @property
     def joint_rotations(self) -> torch.Tensor:
@@ -115,10 +131,14 @@ class KinematicState:
         Jacobian is this table masked by the joint's support and reduced to the public ``nv`` (`jacobians`).
         """
         plan = jacobian_plan(self.model, dtype=self.q.dtype, device=self.q.device)
-        return self._memoised("jacobian_columns", lambda: world_column_table(self.joint_transforms, plan))
+        return self._memoised(
+            "jacobian_columns", lambda: world_column_table(self.joint_transforms, plan)
+        )
 
     @property
-    def world_geometry(self) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    def world_geometry(
+        self,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         """`jacobian_columns`, joint rotations and origins about each sample's first joint, for `dynamics`.
 
         ``(columns (N, 6, nv_full), rotations (N, njoints, 3, 3), translations (N, njoints, 3), origin (N, 3))``
@@ -126,7 +146,10 @@ class KinematicState:
         so float32 lever arms stay of the robot's size far from the world origin. Built on first use.
         """
         return self._memoised(
-            "world_geometry", lambda: geometry_about_first_joint(self.joint_transforms, self.jacobian_columns)
+            "world_geometry",
+            lambda: geometry_about_first_joint(
+                self.joint_transforms, self.jacobian_columns
+            ),
         )
 
     def _memoised(self, name: str, derive: Callable[[], _T]) -> _T:
@@ -139,7 +162,12 @@ class KinematicState:
         """
         if torch.compiler.is_compiling():
             return derive()
-        key = (name, "inference" if torch.is_inference_mode_enabled() else torch.is_grad_enabled())
+        key = (
+            name,
+            "inference"
+            if torch.is_inference_mode_enabled()
+            else torch.is_grad_enabled(),
+        )
         if key not in self._memo:
             self._memo[key] = derive()
         return self._memo[key]
@@ -174,7 +202,11 @@ def check_state(model: Model, state: KinematicState) -> None:
             f"state.device={device} != model.device={model.device}; pass the state of forward_kinematics(model, q)"
         )
     # Identity, not values: comparing values would read them, and a copy that keeps the placements shares them.
-    stale = [name for name in _POSE_FIELDS if getattr(model, name) is not getattr(state.model, name)]
+    stale = [
+        name
+        for name in _POSE_FIELDS
+        if getattr(model, name) is not getattr(state.model, name)
+    ]
     if stale:
         raise ModelError(
             f"state comes from a model with other {' and '.join(stale)} than model {model.name!r}, so its poses "
@@ -199,21 +231,30 @@ def _check_quaternion_norms(model: Model, q_full: torch.Tensor) -> None:
     Converts a tensor predicate to a Python ``bool`` and so synchronises accelerators: called only behind the
     opt-in flag of `forward_kinematics`.
     """
-    columns = fk_plan(model, dtype=q_full.dtype, device=q_full.device).quaternion_columns  # (n_quat, 4)
+    columns = fk_plan(
+        model, dtype=q_full.dtype, device=q_full.device
+    ).quaternion_columns  # (n_quat, 4)
     if columns.numel() == 0:
         return
     norms = q_full[:, columns].norm(dim=-1)  # (N, n_quat)
     tolerance = _QUATERNION_NORM_TOLERANCE
     # Within the tolerance, not outside it: a NaN norm compares false both ways and must raise.
-    if not bool(((norms - 1.0).abs() <= tolerance).all()):  # bench-ok: opt-in public-boundary debug validation
-        observed = float(norms.min()), float(norms.max())  # bench-ok: opt-in public-boundary debug validation
+    if not bool(  # bench-ok: opt-in public-boundary debug validation
+        ((norms - 1.0).abs() <= tolerance).all()
+    ):
+        observed = (
+            float(norms.min()),  # bench-ok: opt-in public-boundary debug validation
+            float(norms.max()),  # bench-ok: opt-in public-boundary debug validation
+        )
         raise QuaternionNormError(
             f"quaternion norm of a spherical or free-flyer joint outside [{1 - tolerance}, {1 + tolerance}] "
             f"(observed range {observed}). Normalise q before passing it."
         )
 
 
-def forward_kinematics(model: Model, q: torch.Tensor, *, check_quaternion_norm: bool = False) -> KinematicState:
+def forward_kinematics(
+    model: Model, q: torch.Tensor, *, check_quaternion_norm: bool = False
+) -> KinematicState:
     """Forward kinematics. ``q: (B..., nq)`` -> `KinematicState` of every joint and frame at batch ``broadcast(B..., I...)``.
 
     ``I...`` is the model's value batch; a ``q`` batch that does not broadcast with it raises `ShapeError`.
@@ -233,7 +274,9 @@ def forward_kinematics(model: Model, q: torch.Tensor, *, check_quaternion_norm: 
     if check_quaternion_norm:
         _check_quaternion_norms(model, q_full)
     joints = world_transforms(model, q_full, placements)
-    return KinematicState(model=model, q=q, joint_transforms=joints.view(*batch, nj, 3, 4))
+    return KinematicState(
+        model=model, q=q, joint_transforms=joints.view(*batch, nj, 3, 4)
+    )
 
 
 __all__ = ["KinematicState", "forward_kinematics"]

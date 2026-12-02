@@ -24,7 +24,9 @@ def identity(
 ) -> torch.Tensor:
     """SE3 identity pose ``(*batch_shape, 7)``."""
     out = torch.zeros((*batch_shape, 7), device=device, dtype=dtype)
-    out[..., 6].fill_(1.0)  # a stored Python number would be read back with .item() on CUDA
+    out[..., 6].fill_(
+        1.0
+    )  # a stored Python number would be read back with .item() on CUDA
     return out
 
 
@@ -92,7 +94,9 @@ def exp_raw(v: torch.Tensor) -> torch.Tensor:
     """`exp` without input checks, for checked inputs: ``(..., 6) → (..., 7)``."""
     omega = v[..., 3:6]
     # The translation is V(w) v with V(w) = Jl(w) = Jr(-w), the left Jacobian of the SO(3) exponential.
-    translation = (right_jacobian_so3_raw(-omega) @ v[..., :3].unsqueeze(-1)).squeeze(-1)
+    translation = (right_jacobian_so3_raw(-omega) @ v[..., :3].unsqueeze(-1)).squeeze(
+        -1
+    )
     return torch.cat([translation, so3.exp_raw(omega)], dim=-1)
 
 
@@ -164,7 +168,9 @@ def to_matrix_raw(t: torch.Tensor) -> torch.Tensor:
     rotation = so3.to_matrix_raw(t[..., 3:7])
     upper = torch.cat((rotation, t[..., :3].unsqueeze(-1)), dim=-1)
     bottom = t.new_zeros((*t.shape[:-1], 1, 4))
-    bottom[..., 0, 3].fill_(1.0)  # a stored Python number would be read back with .item() on CUDA
+    bottom[..., 0, 3].fill_(
+        1.0
+    )  # a stored Python number would be read back with .item() on CUDA
     return torch.cat((upper, bottom), dim=-2)
 
 
@@ -189,7 +195,14 @@ def from_translation(translation: torch.Tensor) -> torch.Tensor:
 def from_translation_raw(translation: torch.Tensor) -> torch.Tensor:
     """`from_translation` without input checks, for checked inputs: ``(..., 3) → (..., 7)``."""
     batch = translation.shape[:-1]
-    return torch.cat((translation, translation.new_zeros(*batch, 3), translation.new_ones(*batch, 1)), dim=-1)
+    return torch.cat(
+        (
+            translation,
+            translation.new_zeros(*batch, 3),
+            translation.new_ones(*batch, 1),
+        ),
+        dim=-1,
+    )
 
 
 def normalize(t: torch.Tensor) -> torch.Tensor:
@@ -218,11 +231,16 @@ def sclerp(
     extrapolates along the screw axis.
 
     """
-    tensors: dict[str, tuple[object, tuple[int, ...]]] = {"T1": (T1, (7,)), "T2": (T2, (7,))}
+    tensors: dict[str, tuple[object, tuple[int, ...]]] = {
+        "T1": (T1, (7,)),
+        "T2": (T2, (7,)),
+    }
     if isinstance(t, torch.Tensor):
         tensors["t"] = (t, ())
     check_tensors(**tensors)
-    t = torch.as_tensor(t, dtype=T1.dtype, device=T1.device).unsqueeze(-1)  # (..., 1): t has no event axis
+    t = torch.as_tensor(t, dtype=T1.dtype, device=T1.device).unsqueeze(
+        -1
+    )  # (..., 1): t has no event axis
 
     xi = log_raw(compose_raw(inverse_raw(T1), T2))
     return compose_raw(T1, exp_raw(t * xi))
