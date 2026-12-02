@@ -113,7 +113,7 @@ def _as_pose(pose: np.ndarray | Sequence[float]) -> np.ndarray:
 def _placed(
     low: np.ndarray, high: np.ndarray, pose: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Return the world boxes round boxes given in a tag frame placed at `pose`.
+    """Return world boxes round the boxes of a tag frame placed at `pose`.
 
     Args:
         low: (M, 3) low corners in the tag frame.
@@ -425,6 +425,7 @@ class Viewer:
                     f"times must have shape ({layer.nsteps},) "
                     f"for layer {layer.name!r}, got {times.shape}"
                 )
+
             if valid is not None:
                 shapes = [(layer.nsteps,)] + (
                     [(layer.nsteps, layer.elements)]
@@ -491,6 +492,7 @@ class Viewer:
                 isinstance(layer, PlotPanel | ImagePanel) for layer in self._tagged(tag)
             )
         ]
+
         if len(tags) < 2:
             if self._boxes:
                 self._boxes.clear()
@@ -709,6 +711,7 @@ class Viewer:
         # Pause, else the playback thread pushes its steps between the saved ones.
         playing = self.timeline.playing
         self.timeline.pause()
+
         try:
             with self.lock:
                 serializer = self.server.get_scene_serializer()
@@ -720,6 +723,7 @@ class Viewer:
             self._push_all(self.timeline.step, force=True)
             if playing:
                 self.timeline.play()
+
         path.write_bytes(data)
         return path
 
@@ -791,6 +795,7 @@ class Viewer:
             if steps is None
             else steps
         )
+
         if not all(isinstance(step, int | np.integer) for step in steps):
             raise ArgumentError(f"steps must be integers, got {steps}")
         steps = [int(step) for step in steps]
@@ -808,6 +813,7 @@ class Viewer:
             raise ArgumentError(
                 f"size must be (width, height) with both even for a video, got {size}"
             )
+
         if fps is not None and not fps > 0.0:
             raise ArgumentError(
                 f"fps must be positive (None: the timeline's), got {fps}"
@@ -817,6 +823,7 @@ class Viewer:
                 "bitrate must be positive (None: 8 Mbit/s scaled by the pixels over "
                 f"full HD), got {bitrate}"
             )
+
         if not 0.0 < fov < math.pi:
             raise ArgumentError(f"fov must lie in (0, pi) radians, got {fov}")
         if camera is not None and len(camera) != 2:
@@ -905,12 +912,14 @@ class Viewer:
         """
         if not 0.0 < fov < math.pi:
             raise ArgumentError(f"fov must lie in (0, pi) radians, got {fov}")
+
         if look_from is not None:
             if azimuth is not None:
                 raise ArgumentError(
                     "pass azimuth or look_from, not both: look_from sets the azimuth, "
                     f"got {azimuth}"
                 )
+
             look_from = np.asarray(look_from, dtype=np.float64)
             if look_from.shape != (3,):
                 raise ShapeError(
@@ -1006,6 +1015,7 @@ class Viewer:
         centre = (low + high) / 2.0 - middle  # (M, 3)
         half = (high - low) / 2.0  # (M, 3)
         axes = np.stack([right, screen_up, direction])
+
         seen = centre @ axes.T  # (M, 3) along the view's own axes
         reach = half @ np.abs(axes).T
         center = (
@@ -1117,6 +1127,7 @@ class Viewer:
                     f"layer {new.name!r} is already in this viewer; "
                     "replace takes a new layer object"
                 )
+
             root = f"/{old.tags[0]}/{new.name}"
             if new.name != old.name and any(
                 other.root == root for other in self._entries
@@ -1155,6 +1166,7 @@ class Viewer:
         Playing is a no-op for a single step. The call returns after the pause.
         """
         self.timeline.play()
+
         try:
             self.server.sleep_forever()
         except KeyboardInterrupt:
@@ -1162,7 +1174,8 @@ class Viewer:
             # status 130.
             pass
         finally:
-            # A playback thread still running at interpreter exit dies inside torch and aborts the process.
+            # A playback thread still running at interpreter exit dies inside torch and
+            # aborts the process.
             self.timeline.pause()
 
     def _targets(self, target: Layer | str) -> list[Layer]:
@@ -1247,6 +1260,7 @@ class Viewer:
         if self._pointer is not None:
             kind, callback = self._pointer
             scene = self.server.scene
+
             remove = (
                 scene.remove_click_callback
                 if kind == "click"
@@ -1285,11 +1299,13 @@ class Viewer:
 
     def _push(self, entry: _Entry, step: int, *, force: bool = True) -> None:
         step = self._index(entry, step)
+
         if force or step != entry.step:
             entry.layer.set_step(step)
             entry.step = step
             valid = entry.layer.valid
-            # Hidden on an invalid sample through its frame, so the layer's own switch stays on.
+            # Hidden on an invalid sample through its frame, so the layer's own switch
+            # stays on.
             shown = valid is None or valid.ndim != 1 or bool(valid[step])
             if entry.node.visible != shown:
                 entry.node.visible = shown
