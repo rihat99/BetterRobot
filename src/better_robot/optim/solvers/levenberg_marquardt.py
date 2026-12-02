@@ -9,7 +9,7 @@ import torch
 from ...exceptions import ArgumentError
 from ..linearization import linearize
 from ..problem import Problem
-from .base import Solver, State, cost_only, no_step, select, selected_fields, selected_terms, tolerances
+from .base import Solver, State, cost_only, nielsen, no_step, select, selected_fields, selected_terms, tolerances
 
 
 @final
@@ -50,21 +50,17 @@ class LevenbergMarquardt(Solver):
 
     @override
     def step(self, problem: Problem, state: State) -> State:
-        damping, growth, normal = state.extra["damping"], state.extra["growth"], state.extra["normal"]
+        normal = state.extra["normal"]
         bounds = problem.step_bounds(state.x)
         if bounds is not None:
             normal = normal.restrict(*bounds)
-        delta = normal.solve(damping)
+        delta = normal.solve(state.extra["damping"])
         with torch.no_grad():
             candidate = problem.retract(state.x, delta)
         normal_new, loss_new, terms_new, _ = linearize(problem, candidate)
         decrease = state.loss - loss_new
         accept = (decrease > 0) & torch.isfinite(loss_new) & ~state.done
-        ratio = decrease / normal.predicted_decrease(delta).clamp_min(1e-30)
-        shrink = (1.0 - (2.0 * ratio - 1.0) ** 3).clamp(min=1.0 / 3.0, max=1.0)
-        # A done problem keeps its damping and growth, so a warm start from it does not begin at a limit.
-        new_damping = (damping * torch.where(accept, shrink, torch.where(state.done, 1.0, growth))).clamp(1e-12, 1e12)
-        new_growth = torch.where(accept, 2.0, torch.where(state.done, growth, growth * 2.0))
+        new_damping, new_growth = nielsen(state, decrease, normal.predicted_decrease(delta), accept, most=1.0)
         gradient_tolerance, loss_tolerance, step_tolerance = tolerances(
             state.loss.dtype, self.gradient_tolerance, self.loss_tolerance, self.step_tolerance
         )

@@ -12,7 +12,7 @@ from ..linear import DenseSink, Normal
 from ..linearization import Rows, linearize
 from ..problem import Problem
 from ..qp import QPSolution, solve_qp
-from .base import Solver, State, select, selected_fields, selected_terms, tolerances
+from .base import Solver, State, nielsen, select, selected_fields, selected_terms, tolerances
 
 
 @final
@@ -101,9 +101,7 @@ class SequentialQP(Solver):
 
     @override
     def step(self, problem: Problem, state: State) -> State:
-        damping, growth, radius, normal, rows = (
-            state.extra[key] for key in ("damping", "growth", "radius", "normal", "rows")
-        )
+        damping, radius, normal, rows = (state.extra[key] for key in ("damping", "radius", "normal", "rows"))
         point, point_loss = state.extra["iterate"]
         matrix, lower, upper = _program(problem, point, rows, self.gain, 1.0)
         solution = solve_qp(
@@ -135,13 +133,8 @@ class SequentialQP(Solver):
             predicted = predicted + penalty * repair
             violation, violation_new = rows.violation, rows_new.violation
         accept = (decrease > 0) & ~state.done
-        ratio = decrease / predicted.clamp_min(1e-30)
         # Nielsen's factor whole: a taken step whose ratio is under a half raises the damping.
-        factor = (1.0 - (2.0 * ratio - 1.0) ** 3).clamp(min=1.0 / 3.0, max=2.0)
-        # A done problem keeps its damping, growth and radius, so a warm start from it does not begin at a limit.
-        new_damping = torch.where(accept, damping * factor, damping * growth).clamp(1e-12, 1e12)
-        new_damping = torch.where(state.done, damping, new_damping)
-        new_growth = torch.where(accept, torch.full_like(growth, 2.0), torch.where(state.done, growth, growth * 2.0))
+        new_damping, new_growth = nielsen(state, decrease, predicted, accept, most=2.0)
         # Below a damping of 1 a refusal is the damping's to answer, and the radius stays. Past it a refused step
         # leaves its length, and a quarter of it where the damping cannot shorten it: the step was already cut to
         # the radius, or it is no shorter than the last one refused.
@@ -149,6 +142,7 @@ class SequentialQP(Solver):
         forced = (length > radius) | (stiff & (step_norm >= 0.9 * radius))
         refused = torch.where(forced, 0.25 * step_norm, torch.where(stiff, step_norm, radius))
         new_radius = torch.where(accept, 2.0 * radius, refused)
+        # A done problem keeps its radius (and, in `nielsen`, its damping and growth): a warm start begins at no limit.
         new_radius = torch.where(state.done, radius, new_radius.clamp_min(1e-12))
         gradient_tolerance, _, step_tolerance = tolerances(
             state.loss.dtype, self.gradient_tolerance, None, self.step_tolerance

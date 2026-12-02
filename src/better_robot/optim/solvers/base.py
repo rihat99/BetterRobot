@@ -3,6 +3,8 @@
 - Where a batch element takes no step (it is done, or its step was refused), it keeps its variables, loss, per-term
   losses and normal equations: `select`, `selected_terms` and `selected_fields` take the new value only where the
   step was taken.
+- The damping of LM and ``SequentialQP`` follows Nielsen's rule, and a done problem keeps its damping and growth:
+  `nielsen`.
 - A first state has the diagnostics of a stepped one, for no step: `no_step`.
 - A tolerance left at ``None`` takes a value the dtype can resolve: `tolerances`.
 - A solver that minimizes the loss alone refuses an active constraint term: `cost_only`.
@@ -125,6 +127,24 @@ def selected_terms(
 ) -> dict[str, torch.Tensor]:
     """Per-term losses ``{name: (B,)}``: ``new`` where ``mask: (B,)`` is true, else ``old``."""
     return {name: torch.where(mask, value, old[name]) for name, value in new.items()}
+
+
+def nielsen(
+    state: State, decrease: torch.Tensor, predicted: torch.Tensor, taken: torch.Tensor, *, most: float
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """The damping and growth, each ``(B,)``, after a step from ``state`` (``extra["damping"]`` and
+    ``extra["growth"]``), by Nielsen's rule on the ratio of the ``decrease`` of the loss to the ``predicted`` one.
+
+    Where the step was ``taken`` the damping is scaled by ``1 - (2 · ratio - 1)³`` clamped to ``[1/3, most]`` (1 never
+    raises the damping on a taken step, 2 is Nielsen's factor whole) and the growth is reset to 2; elsewhere the
+    damping is multiplied by the growth and the growth doubles, except on a done problem, which keeps both so that a
+    warm start from it does not begin at a limit. The damping stays within ``[1e-12, 1e12]``.
+    """
+    damping, growth = state.extra["damping"], state.extra["growth"]
+    ratio = decrease / predicted.clamp_min(1e-30)
+    factor = (1.0 - (2.0 * ratio - 1.0) ** 3).clamp(min=1.0 / 3.0, max=most)
+    new_damping = (damping * torch.where(taken, factor, torch.where(state.done, 1.0, growth))).clamp(1e-12, 1e12)
+    return new_damping, torch.where(taken, 2.0, torch.where(state.done, growth, growth * 2.0))
 
 
 def cost_only(problem: Problem, solver: Solver) -> None:
