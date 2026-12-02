@@ -1997,7 +1997,11 @@ def _stick_figure(
 def _ball(
     tree: _Tree, rows: _Rows, anchor: int, radius: float, joint: int, base: int | None
 ) -> None:
-    """The ball of ``radius`` at ``anchor`` of the cluster of ``joint``, or the cube of the floating root ``base``."""
+    """Add the ball of a cluster, or the cube of its floating root.
+
+    The ball of `radius` sits at `anchor`, for the cluster of `joint`. With `base`,
+    the floating root, a cube rigid in the root body takes its place.
+    """
     if base is None:
         rows.add(
             "balls",
@@ -2029,24 +2033,35 @@ def _heads(
     *,
     part: str,
 ) -> dict[int, _Head]:
-    """The heads of the trunks (``_head``: a second frame outside the body), each a ball of ``part`` as small as a
-    joint's, added; returned per trunk group."""
+    """Add the heads of the trunks, each a ball of `part` as small as a joint's.
+
+    A head is what `_head` finds: a second frame outside the body.
+
+    Returns:
+        The head of each trunk group.
+    """
     heads = {}
     for g in tree.glyphs:
-        if (tree.group[g] == 0 and tree.kind[g] == "free") or len(
+        # A trunk: a floating root, or two or more child joints.
+        trunk = (tree.group[g] == 0 and tree.kind[g] == "free") or len(
             tree.children[g]
-        ) >= 2:
+        ) >= 2
+        if trunk:
             head = _head(tree, recipe, g, clouds.get(g, []))
             if head is not None:
                 heads[g] = head
+
     for g, (body, center) in heads.items():
         rows.add("balls", part, body, center, np.full(3, tree.reference), owner=g)
     return heads
 
 
 def _mirrored(tree: _Tree, joint: int, other: int) -> bool:
-    """Whether the origins of ``joint`` and ``other`` mirror each other across the root body's x-z plane (left and
-    right, each more than 2 % of the robot off it, within 2 % of the robot)."""
+    """Return whether the origins of two joints mirror each other.
+
+    They mirror across the root body's x-z plane: left and right, each more than 2 %
+    of the robot off it, within 2 % of the robot.
+    """
     root = tree.root[joint]
     a, b = (
         (tree.origin[j] - tree.origin[root]) @ tree.rotation[root]
@@ -2057,21 +2072,31 @@ def _mirrored(tree: _Tree, joint: int, other: int) -> bool:
 
 
 def _knob(
-    tree: _Tree, recipe: SkeletonRecipe, rows: _Rows, group: int, clouds: Sequence[_Cloud], *, start: int,
-    radius: float, part: str, head: bool,
+    tree: _Tree, recipe: SkeletonRecipe, rows: _Rows, group: int,
+    clouds: Sequence[_Cloud], *, start: int, radius: float, part: str, head: bool,
 ) -> list[tuple[int, int, int]]:  # fmt: skip
-    """The stick from the ball of leaf ``group`` (anchor ``start``, drawn radius ``radius``) on to the end of its
-    body (``_tip``), and the small ball of ``part`` that ends it, both rigid in the leaf's frame; the stick is
-    returned, the ball added. Nothing when the end is inside the leaf's ball. The ball's radius is 0.55 of the leaf's ball, or less to
-    stay clear of it, and at least 1.25 times the stick's; a ``head``'s is a ball of the reference radius in the
-    middle of its body. A ``part`` other than ``"knob"`` (the glyphs beside the rods) adds no ball but a head: the
-    stick stops a stick's radius short of the end, where ``_stick_figure`` rounds it with a cap.
+    """Add the stick of leaf `group` on to the end of its body, and its end ball.
+
+    The stick runs from the leaf's ball (anchor `start`, drawn radius `radius`) to
+    the end of its body (`_tip`). The stick and the small ball of `part` that ends it
+    are rigid in the leaf's frame. Nothing is added when the end is inside the
+    leaf's ball.
+
+    The ball's radius is 0.55 of the leaf's ball, or less to stay clear of it, and at
+    least 1.25 times the stick's. A `head`'s is a ball of the reference radius in the
+    middle of its body. A `part` other than "knob" (the glyphs beside the rods) adds
+    no ball but a head: the stick stops a stick's radius short of the end, where
+    `_stick_figure` rounds it with a cap.
+
+    Returns:
+        The stick as `(start, end anchor, group)` in a list, or an empty list. The
+        ball is added, not returned.
     """
     end, centred = _tip(tree, group, clouds)
+    # A head sits in the middle of its body.
     if head:
-        points = (_extent(tree, group, clouds) - tree.origin[group]) @ tree.rotation[
-            group
-        ]
+        offsets = _extent(tree, group, clouds) - tree.origin[group]
+        points = offsets @ tree.rotation[group]
         end = tree.origin[group] + tree.rotation[group] @ (
             (points.min(axis=0) + points.max(axis=0)) / 2
         )
@@ -2079,20 +2104,20 @@ def _knob(
     length = float(np.linalg.norm(toward))
     if length <= radius:
         return []
-    clear = min(
-        _TIP[0] * radius, (length - radius) / 2.0
-    )  # clear of the leaf's ball: no blob round a short finger
+
+    # Clear of the leaf's ball: no blob round a short finger.
+    clear = min(_TIP[0] * radius, (length - radius) / 2.0)
     ball = (
         tree.reference
         if head
         else max(1.25 * min(recipe.bones * tree.reference, radius), clear)
     )
+    # Without a knob or a head, the radius is the cap's.
     ball = (
         ball if head or part == "knob" else min(recipe.bones * tree.reference, radius)
-    )  # else the cap's radius
-    end = (
-        end if centred or head else end - ball * toward / length
-    )  # a surface end: the ball ends there
+    )
+    # A surface end: the ball ends there.
+    end = end if centred or head else end - ball * toward / length
     if ball > 0.0 and (head or part == "knob"):  # a knob, wider than its stick
         rows.add("balls", part, group, end, (ball, ball, ball), owner=group)
     return [(start, rows.point(group, end), group)]
@@ -2100,33 +2125,48 @@ def _knob(
 
 def _sticks(
     tree: _Tree, rows: _Rows, heads: Mapping[int, _Head], *,
-    members: Mapping[int, list[int]], cluster: Mapping[int, int], anchor: Mapping[int, int], bodies: bool,
+    members: Mapping[int, list[int]], cluster: Mapping[int, int],
+    anchor: Mapping[int, int], bodies: bool,
 ) -> list[tuple[int, int, int]]:  # fmt: skip
-    """The sticks of the stick figure as ``(anchor, anchor, joint whose side tints it)``.
+    """Lay out the sticks of the stick figure.
 
-    Each ball hangs from the ball of the nearest drawn group above it. A group with two or more balls below it
-    joins them through a hub that is rigid in the group, the mean of its child joints; a left and right pair of
-    them hangs from a bar whose middle joins the hub, so a quadruped has a spine and two shoulder bars and a pelvis
-    a hip bar, not a star of sticks from the hub. A fixed base gets a cube at the root body's origin and a stick up
-    to each first ball; a head hangs from its group's hub, else from its group's ball. Without ``bodies`` no group
-    has a hub: its balls hang from its own.
+    Each ball hangs from the ball of the nearest drawn group above it. A group with
+    two or more balls below it joins them through a hub that is rigid in the group,
+    the mean of its child joints. A left and right pair of them hangs from a bar
+    whose middle joins the hub, so a quadruped has a spine and two shoulder bars and
+    a pelvis a hip bar, not a star of sticks from the hub. A fixed base gets a cube at
+    the root body's origin and a stick up to each first ball. A head hangs from its
+    group's hub, else from its group's ball. Without `bodies` no group has a hub:
+    its balls hang from its own.
+
+    Returns:
+        The sticks, each as `(anchor, anchor, joint whose side tints it)`.
     """
     origin = tree.origin
 
     def above(joint: int) -> int:
-        while (
-            joint and cluster[joint] not in anchor
-        ):  # a twist that is not drawn: the stick runs through
+        """Return the first joint from `joint` up whose cluster is drawn, or 0.
+
+        A twist that is not drawn is passed: the stick runs through.
+        """
+        while joint and cluster[joint] not in anchor:
             joint = tree.group[joint]
         return joint
 
+    # The clusters that hang from each drawn group.
     below: dict[int, list[int]] = {}
     for c in anchor:
-        below.setdefault(above(tree.group[members[c][0]]), []).append(c)
-    sticks, bases, hubs = [], {}, {}
+        parent = above(tree.group[members[c][0]])
+        below.setdefault(parent, []).append(c)
+
+    sticks = []
+    bases = {}
+    hubs = {}
     for group, kids in below.items():
         own = cluster[group] if group else -1
         first = {c: members[c][0] for c in kids if c != own}
+
+        # Below the world: a fixed base's cube, and a stick up to each first ball.
         for c, joint in first.items() if group == 0 else ():
             root = tree.root[joint]
             if root != joint and root not in bases:
@@ -2141,17 +2181,17 @@ def _sticks(
                     rotation=tree.rotation[root],
                     owner=root,
                 )
-            if (
-                root != joint
-            ):  # else the first joint moves the root body itself: nothing is below it
+            # Else the first joint moves the root body itself: nothing is below it.
+            if root != joint:
                 sticks.append((bases[root], anchor[c], joint))
+
+        # Two or more balls below a group hang from its hub, and a mirror pair of
+        # them from a bar: hips, shoulders.
         if group and len(first) >= 2 and bodies:
             where = np.mean([origin[joint] for joint in first.values()], axis=0)
             hub = hubs[group] = rows.point(group, where)
             sticks.append((anchor[own], hub, group))
-            bars: dict[
-                frozenset[int], int
-            ] = {}  # a mirror pair of child balls hangs from a bar: hips, shoulders
+            bars: dict[frozenset[int], int] = {}
             for c, joint in first.items():
                 twin = next(
                     (d for d in first if d != c and _mirrored(tree, joint, first[d])),
@@ -2162,20 +2202,21 @@ def _sticks(
                     continue
                 pair = frozenset((c, twin))
                 if pair not in bars:
-                    bars[pair] = rows.point(
-                        group, (rows.where[anchor[c]] + rows.where[anchor[twin]]) / 2
-                    )
+                    middle = (rows.where[anchor[c]] + rows.where[anchor[twin]]) / 2
+                    bars[pair] = rows.point(group, middle)
                     sticks.append((hub, bars[pair], group))
                 sticks.append((bars[pair], anchor[c], joint))
         elif group:
             sticks += [(anchor[own], anchor[c], joint) for c, joint in first.items()]
-    for group, (body, center) in heads.items():  # a head hangs from its trunk's hub
+
+    # A head hangs from its trunk's hub.
+    for group, (body, center) in heads.items():
         start = hubs[group] if group in hubs else anchor[cluster[above(group)]]
         sticks.append((start, rows.point(body, center), group))
     return sticks
 
 
-# ------------------------------------------------------------------------------------------------ the three unit meshes
+# ----------------------------------------------------------- the three unit meshes
 
 
 def unit_cylinder(sides: int = 48) -> tuple[np.ndarray, np.ndarray]:
