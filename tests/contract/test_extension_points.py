@@ -90,7 +90,7 @@ def test_normal_equations_come_from_a_sink() -> None:
     normals = {"Normal", "BandedNormal", "ArrowNormal"}
     built = [
         f"{path.name}: {node.func.id}"
-        for path in sorted((SRC / "optim").glob("*.py"))
+        for path in sorted((SRC / "optim").rglob("*.py"))
         if path.name != "linear.py"
         for node in ast.walk(ast.parse(path.read_text()))
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in normals

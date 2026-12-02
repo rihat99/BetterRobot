@@ -723,7 +723,7 @@ def test_scalar_term_that_reads_only_data_linearizes():
 def test_each_private_name_is_used_only_by_the_module_that_defines_it():
     """The split modules (evaluation, linearization, phases, constrained) read a ``Problem`` through its public fields."""
     reach_ins = []
-    for path in sorted(Path(optim.__file__).parent.glob("*.py")):
+    for path in sorted(Path(optim.__file__).parent.rglob("*.py")):
         tree = ast.parse(path.read_text())
         defined = {node.name for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.ClassDef))}
         defined |= {
