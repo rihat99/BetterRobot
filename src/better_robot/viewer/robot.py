@@ -1,4 +1,7 @@
-"""``RobotVisual``: one robot in the viewer, as its meshes or as a skeleton, with a collision overlay and frames.
+"""One robot in the viewer, as its meshes or as a skeleton.
+
+`RobotVisual` draws a robot in one of three styles, with a collision overlay and
+frames on top.
 
 ```python
 import better_robot as br
@@ -11,8 +14,9 @@ robot.update(model.q_neutral)  # a new configuration, or a clip (T, nq) of as ma
 viewer.serve()
 ```
 
-The visual runs forward kinematics once per ``q`` it is given; its parts receive numpy arrays and never touch the
-model again. The skeleton's layout is ``src/better_robot/viewer/skeleton.py``.
+The visual runs forward kinematics once per `q` it is given. Its parts receive numpy
+arrays and never touch the model again. The skeleton's layout is
+`src/better_robot/viewer/skeleton.py`.
 """
 
 from __future__ import annotations
@@ -56,30 +60,43 @@ if TYPE_CHECKING:
     from ..model.model import Model
 
 
-# ------------------------------------------------------------------------------------------------ the robot visual
+# --------------------------------------------------------------------- the robot visual
 
 Style = Literal["meshes", "minimal", "medium"]
 
 _STYLES = ("meshes", "minimal", "medium")
 _SKELETONS = _STYLES[1:]
-_TRIAD = (
-    2.0,
-    0.05,
-)  # length and thickness of a frame's axes, over the glyph radius of the joint it hangs on
-#: Over the meshes the triads grow by this factor: a link's mesh reaches about twice its joint's medium glyph radius
-#: (G1 median 2.1), which hid them; on the skeletons they keep their size, one radius out of the drum.
+
+# Length and thickness of a frame's axes, over the glyph radius of the joint it hangs
+# on.
+_TRIAD = (2.0, 0.05)
+
+# Over the meshes the triads grow by this factor. A link's mesh reaches about twice
+# its joint's medium glyph radius (G1 median 2.1), which hid them. On the skeletons
+# they keep their size, one radius out of the drum.
 _TRIAD_OVER_MESHES = 1.75
-#: Directions in which ``bounds`` keeps a collision mesh's furthest vertex: a box round a turned foot stood a Cassie
-#: 8 cm off the ground, these vertices within a few millimetres of the mesh's lowest point.
+
+# Directions in which `bounds` keeps a collision mesh's furthest vertex. A box round
+# a turned foot stood a Cassie 8 cm off the ground, these vertices within a few
+# millimetres of the mesh's lowest point.
 _AROUND = unit_ball(8, 16)[0].astype(np.float64)
-_GLASS = 0.002  # the collision glass stands this share of the robot's size off its shapes: clear of the meshes
+
+# The collision glass stands this share of the robot's size off its shapes: clear of
+# the meshes.
+_GLASS = 0.002
 
 
 @final
 @dataclass(frozen=True)
 class Skin:
-    """A skinned surface over a model's joints: ``vertices (V, 3)`` in the world at ``bind``, ``faces (F, 3)`` and
-    ``weights (V, njoints)``; ``bind (nq,)`` is the configuration of the rest surface, ``None`` for ``q_neutral``."""
+    """A skinned surface over a model's joints.
+
+    Attributes:
+        vertices: (V, 3) surface in the world at `bind`.
+        faces: (F, 3) triangles of the surface.
+        weights: (V, njoints) skin weights.
+        bind: (nq,) configuration of the rest surface, `None` for `q_neutral`.
+    """
 
     vertices: np.ndarray
     faces: np.ndarray
@@ -89,36 +106,41 @@ class Skin:
 
     @override
     def __repr__(self) -> str:
-        return f"Skin(V={len(self.vertices)}, F={len(self.faces)}, njoints={self.weights.shape[-1]})"
+        return (
+            f"Skin(V={len(self.vertices)}, F={len(self.faces)}, "
+            f"njoints={self.weights.shape[-1]})"
+        )
 
 
 @final
 class _Blocks(Layer):
-    """The nodes of one skeleton: a batched node per unit mesh in use and a line node for limit arcs.
+    """The nodes of one skeleton.
 
-    With ``values`` ``(T, njoints)`` a step also colours the joint glyphs, one write of colours to each node that
-    holds one (``_paint``), or with ``sized`` scales them from ``low`` to ``high`` times their size, the ends of
-    ``growth``, one write of scales (``_grown``).
+    There is a batched node per unit mesh in use and a line node for limit arcs. With
+    `values` (T, njoints), a step also colours the joint glyphs, one write of colours
+    to each node that holds one (`_paint`). With `sized`, it instead scales them from
+    `low` to `high` times their size, the ends of `growth`, one write of scales
+    (`_grown`).
     """
 
     def __init__(
-        self, name: str, skeleton: Skeleton, poses: np.ndarray, hue: RGB, theme: Theme, *, opacity: float,
-        values: np.ndarray | None, value_range: tuple[float, float], sized: bool, growth: tuple[float, float],
+        self, name: str, skeleton: Skeleton, poses: np.ndarray, hue: RGB,
+        theme: Theme, *, opacity: float, values: np.ndarray | None,
+        value_range: tuple[float, float], sized: bool, growth: tuple[float, float],
     ) -> None:  # fmt: skip
         super().__init__(name, poses.shape[0])
         self.skeleton, self.poses, self.hue, self.theme = skeleton, poses, hue, theme
         self.values, self.value_range, self.sized = values, value_range, sized
         self.growth = growth
         self._store_opacity(opacity)
+
         self._nodes: dict[str, Any] = {}
         self._lines: Any = None
         self._step = 0
-        self._colors: dict[
-            str, np.ndarray
-        ] = {}  # per node, the colours of its blocks without values
-        self._ends: dict[
-            str, tuple[np.ndarray, np.ndarray, np.ndarray]
-        ] = {}  # per node, its glyphs (_shade)
+
+        # Per node: the colours of its blocks without values, and its glyphs (_shade).
+        self._colors: dict[str, np.ndarray] = {}
+        self._ends: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
 
     @override
     def build(self, scene: Any, root: str) -> None:
@@ -128,17 +150,23 @@ class _Blocks(Layer):
             "boxes": unit_box(),
         }
         colors = self._shade()
+
+        # One batched node per unit mesh in use. viser's batched nodes do not take
+        # zero instances.
         for mesh, (world, scale) in self.skeleton.place(self.poses[0]).items():
-            if len(world):  # viser's batched nodes do not take zero instances
+            if len(world):
                 vertices, faces = meshes[mesh]
-                self._nodes[mesh] = self._track(
-                    scene.add_batched_meshes_simple(
-                        f"{root}/{mesh}", vertices, faces, batched_wxyzs=world[:, [6, 3, 4, 5]],
-                        batched_positions=world[:, :3], batched_scales=scale.astype(np.float32),
-                        batched_colors=linear_uint8(colors[mesh]), lod="off", flat_shading=mesh == "boxes",
-                        **self._surface(),
-                    )
+                node = scene.add_batched_meshes_simple(
+                    f"{root}/{mesh}", vertices, faces,
+                    batched_wxyzs=world[:, [6, 3, 4, 5]],
+                    batched_positions=world[:, :3],
+                    batched_scales=scale.astype(np.float32),
+                    batched_colors=linear_uint8(colors[mesh]), lod="off",
+                    flat_shading=mesh == "boxes", **self._surface(),
                 )  # fmt: skip
+                self._nodes[mesh] = self._track(node)
+
+        # One line node for the limit arcs.
         if len(self.skeleton.line_body):
             points = self.skeleton.lines(self.poses[0])
             color = linear_uint8(self.theme.shade(self.hue, "face"))
@@ -156,6 +184,9 @@ class _Blocks(Layer):
     def set_step(self, step: int) -> None:
         self._step = step
         values = None if self.values is None else self.values[step]
+
+        # Place the blocks, and scale the glyphs or the sticks that change with the
+        # step. A moving cylinder (a stick) takes its anchors' distance as its length.
         for mesh, (world, scale) in self.skeleton.place(self.poses[step]).items():
             if mesh in self._nodes:
                 self._nodes[mesh].batched_positions = world[:, :3]
@@ -165,35 +196,46 @@ class _Blocks(Layer):
                 elif (
                     mesh == "cylinders"
                     and (self.skeleton.blocks[mesh].anchors[:, 0] >= 0).any()
-                ):  # sticks stretch
+                ):
                     self._nodes[mesh].batched_scales = scale.astype(np.float32)
+
         if self._lines is not None:
             self._lines.points = self.skeleton.lines(self.poses[step])
         if values is not None and not self.sized:
             self._paint(values)
 
     def _shade(self) -> dict[str, np.ndarray]:
-        """The colours ``(N, 3)`` of every block in the shades of the hue, kept with, per unit mesh, its glyphs: their
-        rows, the joints each stands for and the colours of the two ends of the theme's ramp in each one's shade (a
-        drum face darker, as the recipe's colour of a glyph is)."""
+        """Compute the colours of every block in the shades of the hue.
+
+        Also keep, per unit mesh, its glyphs: their rows, the joints each stands for,
+        and the colours of the two ends of the theme's ramp in each one's shade. A drum
+        face is darker, as the recipe's colour of a glyph is.
+
+        Returns:
+            Per unit mesh, the (N, 3) colours of its blocks.
+        """
         self._colors, self._ends = self.skeleton.colors(self.hue, self.theme), {}
         ramp = np.array(self.theme.ramp, dtype=np.float32)  # (2, 3)
         dark = np.array(
             [self.theme.shade(end, "face") for end in self.theme.ramp], dtype=np.float32
         )
+
         for mesh in self._colors:
             rows, joints, faces = self.skeleton.glyphs(mesh)
             if len(rows):
-                self._ends[mesh] = (
-                    rows,
-                    joints,
-                    np.where(faces[:, None, None], dark, ramp),
-                )  # (n, 2, 3)
+                ends = np.where(faces[:, None, None], dark, ramp)  # (n, 2, 3)
+                self._ends[mesh] = (rows, joints, ends)
         return self._colors
 
     def _paint(self, values: np.ndarray) -> None:
-        """Colour each glyph by its joint's value in ``values (njoints,)``, a ball of the minimal skeleton by the value
-        of the largest magnitude among its joints; a glyph without a value (NaN) keeps its colour."""
+        """Colour each glyph by its joint's value.
+
+        A ball of the minimal skeleton takes the value of the largest magnitude among
+        its joints. A glyph without a value (NaN) keeps its colour.
+
+        Args:
+            values: (njoints,) value of each joint at the step.
+        """
         for mesh, (rows, _, ends) in self._ends.items():
             share, valued = self._shares(mesh, values)
             colors = self._colors[mesh].copy()
@@ -205,12 +247,14 @@ class _Blocks(Layer):
     def _grown(
         self, mesh: str, scale: np.ndarray, values: np.ndarray | None
     ) -> np.ndarray:
-        """The scales ``(N, 3)`` of ``mesh`` at a step, each glyph from ``low`` times its size at the low end of the
-        value range to ``high`` times it at the high end (``growth``), by the value ``_paint`` would colour it by."""
-        grown = np.array(
-            np.broadcast_to(scale, (len(self.skeleton.blocks[mesh]), 3)),
-            dtype=np.float32,
-        )
+        """Return the (N, 3) scales of the blocks of `mesh` at a step.
+
+        Each glyph goes from `low` times its size at the low end of the value range to
+        `high` times it at the high end (`growth`), by the value `_paint` would colour
+        it by.
+        """
+        nblocks = len(self.skeleton.blocks[mesh])
+        grown = np.array(np.broadcast_to(scale, (nblocks, 3)), dtype=np.float32)
         if values is not None:
             rows = self._ends[mesh][0]
             share, valued = self._shares(mesh, values)
@@ -219,26 +263,34 @@ class _Blocks(Layer):
         return grown
 
     def _shares(self, mesh: str, values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """Per glyph of ``mesh``, where its value lies in the value range, ``(n, 1)`` in ``[0, 1]``, and whether it has
-        one, ``(n,)``."""
+        """Return where the value of each glyph of `mesh` lies in the value range.
+
+        Returns:
+            (n, 1) place of each glyph's value in the value range, in [0, 1], and (n,)
+            whether the glyph has a value.
+        """
         low, high = self.value_range
         rows, joints, _ = self._ends[mesh]
+
+        # Each glyph takes the value of the largest magnitude among its joints.
         picked = np.where(joints, values, np.nan)  # (n, njoints)
-        picked = picked[
-            np.arange(len(rows)), np.nan_to_num(np.abs(picked), nan=-1.0).argmax(axis=1)
-        ]
-        return np.clip((picked - low) / (high - low), 0.0, 1.0)[:, None], ~np.isnan(
-            picked
-        )
+        glyphs = np.arange(len(rows))
+        magnitudes = np.nan_to_num(np.abs(picked), nan=-1.0)
+        picked = picked[glyphs, magnitudes.argmax(axis=1)]
+
+        share = np.clip((picked - low) / (high - low), 0.0, 1.0)
+        return share[:, None], ~np.isnan(picked)
 
     @override
     def set_opacity(self, opacity: float) -> None:
-        self._fade(
-            opacity, list(self._nodes.values())
-        )  # the limit arcs are lines: they stay as they are
+        # The limit arcs are lines: they stay as they are.
+        self._fade(opacity, list(self._nodes.values()))
 
     def recolor(self, hue: RGB, theme: Theme) -> None:
-        """Draw the blocks in ``theme``'s shades of ``hue``, the glyphs with values in its ramp."""
+        """Draw the blocks in `theme`'s shades of `hue`.
+
+        The glyphs with values take colours of the theme's ramp.
+        """
         self.hue, self.theme = hue, theme
         colors = self._shade()
         for mesh, node in self._nodes.items():
