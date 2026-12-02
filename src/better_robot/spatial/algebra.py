@@ -61,10 +61,15 @@ def cross_motion_raw(twist: torch.Tensor, other: torch.Tensor) -> torch.Tensor:
     linear, angular = twist[..., :3], twist[..., 3:]
     other_linear, other_angular = other[..., :3], other[..., 3:]
 
-    w_cross_u = torch.linalg.cross(angular, other_linear)
-    linear_rate = w_cross_u + torch.linalg.cross(linear, other_angular)
-    angular_rate = torch.linalg.cross(angular, other_angular)
-    return torch.cat((linear_rate, angular_rate), dim=-1)
+    # One statement, so the cross products die inside it.
+    return torch.cat(
+        (
+            torch.linalg.cross(angular, other_linear)
+            + torch.linalg.cross(linear, other_angular),
+            torch.linalg.cross(angular, other_angular),
+        ),
+        dim=-1,
+    )
 
 
 def cross_force(twist: torch.Tensor, wrench: torch.Tensor) -> torch.Tensor:
@@ -104,10 +109,14 @@ def cross_force_raw(twist: torch.Tensor, wrench: torch.Tensor) -> torch.Tensor:
     linear, angular = twist[..., :3], twist[..., 3:]
     force, torque = wrench[..., :3], wrench[..., 3:]
 
-    force_rate = torch.linalg.cross(angular, force)
-    w_cross_n = torch.linalg.cross(angular, torque)
-    torque_rate = w_cross_n + torch.linalg.cross(linear, force)
-    return torch.cat((force_rate, torque_rate), dim=-1)
+    # One statement, so the cross products die inside it.
+    return torch.cat(
+        (
+            torch.linalg.cross(angular, force),
+            torch.linalg.cross(angular, torque) + torch.linalg.cross(linear, force),
+        ),
+        dim=-1,
+    )
 
 
 def transform_motion(pose: torch.Tensor, twist: torch.Tensor) -> torch.Tensor:
@@ -135,8 +144,10 @@ def transform_motion(pose: torch.Tensor, twist: torch.Tensor) -> torch.Tensor:
 
     rotation = pose[..., 3:7]
     angular = so3.act_raw(rotation, twist[..., 3:])
-    rotated_linear = so3.act_raw(rotation, twist[..., :3])
-    linear = rotated_linear + torch.linalg.cross(pose[..., :3], angular)
+    # One statement, so the rotated linear part dies inside it.
+    linear = so3.act_raw(rotation, twist[..., :3]) + torch.linalg.cross(
+        pose[..., :3], angular
+    )
     return torch.cat((linear, angular), dim=-1)
 
 
@@ -166,8 +177,10 @@ def transform_force(pose: torch.Tensor, wrench: torch.Tensor) -> torch.Tensor:
 
     rotation = pose[..., 3:7]
     linear = so3.act_raw(rotation, wrench[..., :3])
-    rotated_angular = so3.act_raw(rotation, wrench[..., 3:])
-    angular = rotated_angular + torch.linalg.cross(pose[..., :3], linear)
+    # One statement, so the rotated angular part dies inside it.
+    angular = so3.act_raw(rotation, wrench[..., 3:]) + torch.linalg.cross(
+        pose[..., :3], linear
+    )
     return torch.cat((linear, angular), dim=-1)
 
 

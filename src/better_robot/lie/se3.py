@@ -164,9 +164,10 @@ def exp_raw(v: torch.Tensor) -> torch.Tensor:
     """
     omega = v[..., 3:6]
     # The translation is V(w) v with V(w) = Jl(w) = Jr(-w), the left Jacobian of the
-    # SO(3) exponential.
-    left_jacobian = right_jacobian_so3_raw(-omega)
-    translation = (left_jacobian @ v[..., :3].unsqueeze(-1)).squeeze(-1)
+    # SO(3) exponential. One statement, so the Jacobian dies inside it.
+    translation = (right_jacobian_so3_raw(-omega) @ v[..., :3].unsqueeze(-1)).squeeze(
+        -1
+    )
     return torch.cat([translation, so3.exp_raw(omega)], dim=-1)
 
 
@@ -398,8 +399,8 @@ def sclerp(
     # t has no event axis: give it one, (..., 1).
     t = torch.as_tensor(t, dtype=T1.dtype, device=T1.device).unsqueeze(-1)
 
-    relative = compose_raw(inverse_raw(T1), T2)
-    xi = log_raw(relative)
+    # One statement, so the relative pose dies inside it.
+    xi = log_raw(compose_raw(inverse_raw(T1), T2))
     return compose_raw(T1, exp_raw(t * xi))
 
 

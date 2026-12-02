@@ -109,15 +109,19 @@ def from_matrix_raw(R: torch.Tensor) -> torch.Tensor:
     # The (..., 9) skew part, whose entries (2, 1), (0, 2), (1, 0) are 7, 2, 3.
     skew = (R - transpose).flatten(-2)
     axial = torch.stack([skew[..., 7], skew[..., 2], skew[..., 3]], dim=-1)
-    top_rows = torch.cat([block, axial.unsqueeze(-1)], dim=-1)
-    last_row = torch.cat([axial, 1.0 + trace], dim=-1).unsqueeze(-2)
-    rows = torch.cat([top_rows, last_row], dim=-2)  # (..., 4, 4) = 4 q qᵀ
+    # The (..., 4, 4) rows 4 q qᵀ, in one statement so the partial rows die inside it.
+    rows = torch.cat(
+        [
+            torch.cat([block, axial.unsqueeze(-1)], dim=-1),
+            torch.cat([axial, 1.0 + trace], dim=-1).unsqueeze(-2),
+        ],
+        dim=-2,
+    )
 
     # argmax returns the first of equal entries; flipped, the last, which the sign rule
-    # above asks for.
-    positive_trace = trace > 0
-    last_largest = 2 - diagonal.flip(-1).argmax(-1, keepdim=True)
-    index = torch.where(positive_trace, 3, last_largest)  # (..., 1)
+    # above asks for. The (..., 1) index takes one statement, so the trace test and
+    # the argmax die inside it.
+    index = torch.where(trace > 0, 3, 2 - diagonal.flip(-1).argmax(-1, keepdim=True))
     row_index = index.unsqueeze(-1).expand(*index.shape, 4)
     row = rows.gather(-2, row_index).squeeze(-2)
     return row / row.norm(dim=-1, keepdim=True)
@@ -410,8 +414,10 @@ def to_euler(q: torch.Tensor) -> torch.Tensor:
         2.0 * lock_qx * lock_qw, lock_qw.square() - lock_qx.square()
     )
     roll = torch.where(lock, lock_roll, roll)
-    lock_pitch = torch.copysign(torch.full_like(pitch, math.pi / 2), sin_pitch)
-    pitch = torch.where(lock, lock_pitch, pitch)
+    # One statement, so the locked pitch dies inside it.
+    pitch = torch.where(
+        lock, torch.copysign(torch.full_like(pitch, math.pi / 2), sin_pitch), pitch
+    )
     return torch.stack((roll, pitch, yaw), dim=-1)
 
 

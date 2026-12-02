@@ -184,8 +184,10 @@ class WorldKinematics:
         linear = motions[..., :3] - torch.linalg.cross(
             self.translations, motions[..., 3:]
         )
-        linear = small_matmul(rotations_t, linear.unsqueeze(-1))
-        angular = small_matmul(rotations_t, motions[..., 3:, None])
+        linear, angular = (
+            small_matmul(rotations_t, linear.unsqueeze(-1)),
+            small_matmul(rotations_t, motions[..., 3:, None]),
+        )
         return torch.cat((linear, angular), dim=-2).squeeze(-1)
 
     def to_world_force(self, wrenches: torch.Tensor) -> torch.Tensor:
@@ -318,17 +320,22 @@ def inverse_dynamics_full(
     weighted = kin.columns * a_full.unsqueeze(-2) + column_rates * v_full.unsqueeze(-2)
 
     # Gravity is given about the world origin. Move its linear part to the reference
-    # origin.
-    gravity_linear = gravity[:, :3] + torch.linalg.cross(gravity[:, 3:], kin.origin)
-    gravity = torch.cat((gravity_linear, gravity[:, 3:]), dim=-1)
+    # origin, in one statement so the moved part dies inside it.
+    gravity = torch.cat(
+        (
+            gravity[:, :3] + torch.linalg.cross(gravity[:, 3:], kin.origin),
+            gravity[:, 3:],
+        ),
+        dim=-1,
+    )
     accelerations = (weighted @ plan.column_support.mT).mT - gravity.unsqueeze(-2)
 
     # Body wrenches in the joint frames (the inertia lives there), then back to the
-    # world frame.
+    # world frame. One statement for the inertial wrenches, so the local accelerations
+    # die inside it.
     local_velocities = kin.to_joint_frames(velocities)
     momenta = apply_inertias(kin.inertias, local_velocities)
-    local_accelerations = kin.to_joint_frames(accelerations)
-    local_wrenches = apply_inertias(kin.inertias, local_accelerations)
+    local_wrenches = apply_inertias(kin.inertias, kin.to_joint_frames(accelerations))
     local_wrenches = local_wrenches + cross_force_raw(local_velocities, momenta)
     if external_forces is not None:
         local_wrenches = local_wrenches - external_forces

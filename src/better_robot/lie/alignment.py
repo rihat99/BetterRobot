@@ -159,8 +159,10 @@ def umeyama(
     )
     rotation = (u * correction.unsqueeze(-2)) @ vh
 
-    squared_norms = source_centered.square().sum(dim=-1)
-    source_variance = (normalized_weights * squared_norms).sum(dim=-1)
+    # One statement, so the squared norms die inside it.
+    source_variance = (normalized_weights * source_centered.square().sum(dim=-1)).sum(
+        dim=-1
+    )
     if check_values:
         _check_values(
             source_variance > torch.finfo(source.dtype).eps,
