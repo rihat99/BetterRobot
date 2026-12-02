@@ -19,7 +19,7 @@ uv run mkdocs build --strict                                 # the docs site int
 uv run ruff check . && uv run ruff format --check .          # lint and format, under a second
 uv run python -m better_robot.testing.api_snapshot better_robot tests/contract/public_api.json --check  # about 3 s
 uv run tools/ratchet_counts.py                               # no ratchet grew, under a second
-uv run python benchmarks/run.py --counters-only              # the counter gate, about 4 min
+uv run python benchmarks/run.py --counters-only              # the counter and accuracy gate, about 4 min
 ```
 
 While editing a package, run its folder beside the fast tier (`uv run pytest tests/kinematics -q`, about 10 s).
@@ -47,6 +47,8 @@ tolerance, a counter threshold, the edge table) changes only in a commit of its 
   parity, `tests/parity/mujoco/`: 27 tests.
 - Counters: graph breaks, recompiles, operators and host syncs of the counter rows never exceed
   `benchmarks/thresholds/torch-2.13.0.json` (rule C-PERF-3, `tests/contract/test_compile_counters.py`).
+- Solver accuracy: the same run fails when an IK row's `success_fraction` falls below its floor, or a clearance
+  violation or the tracker's `mean_loss` rises above its ceiling, in `benchmarks/thresholds/accuracy.json`.
 - Ratchets in `tests/contract/ratchets/` only shrink, and an entry leaves in the commit that fixes it
   (`tools/ratchet_counts.py`, `tests/contract/test_ratchet_history.py`). Open today: pyright 49 errors (the `CAP`
   of `tests/contract/test_pyright_ratchet.py`), keyword_only 6, value_checks 1, vocabulary 3; the other six are
