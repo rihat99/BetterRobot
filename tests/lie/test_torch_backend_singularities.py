@@ -16,7 +16,7 @@ import pytest
 import torch
 
 from better_robot.lie import se3, so3
-from better_robot.lie.so3 import _taylor_theta2
+from better_robot.lie.so3 import _LOG_SERIES_FP32, _taylor_theta2
 
 
 @pytest.mark.parametrize("theta", [0.0, math.pi / 2, math.pi - 1e-6])
@@ -94,7 +94,8 @@ def test_fp32_gradcheck_on_both_sides_of_taylor_cutoff(name, op, cutoff_ratio) -
     angles, ``eps=5e-4`` remains on the selected side of the cutoff; the
     tolerances account for fp32 output quantization divided by that step.
     """
-    cutoff = _taylor_theta2(torch.float32)
+    # log switches at tan²(theta / 2) = _LOG_SERIES_FP32, about theta² / 4; exp at theta² = _taylor_theta2
+    cutoff = 4.0 * _LOG_SERIES_FP32 if name.endswith("log") else _taylor_theta2(torch.float32)
     theta = math.sqrt(cutoff) * cutoff_ratio
     value = _input(name, theta, torch.float32).requires_grad_(True)
 

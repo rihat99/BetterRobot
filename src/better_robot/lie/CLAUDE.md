@@ -11,10 +11,12 @@ Each module opens with its conventions; the layouts other repositories read are 
   # Wrong: the gradient of exp at w = 0 is nan.
   theta = theta2.sqrt()
   ```
-  The cutoffs are on `theta²`. Those of `so3.exp` and `so3.log` depend on the dtype (`_taylor_theta2`); the
-  Jacobian coefficients of `tangents.py` switch at `theta² = 0.04` in every dtype (`_SERIES_THETA2`), because their
-  closed forms cancel below `theta = 0.2`. fp64 `gradcheck` and `gradgradcheck` at and near identity guard the
-  public exp, log and right Jacobians (`tests/lie/test_torch_backend_gradcheck.py`).
+  The cutoffs depend on the dtype: `so3.exp`'s on `theta²` (`_taylor_theta2`), `so3.log`'s on `tan²(theta / 2)`,
+  free of the quaternion's norm and set where the series' dropped term in the second derivative meets the closed
+  form's rounding (`_LOG_SERIES_FP32`, `_LOG_SERIES_FP64`); the Jacobian coefficients of `tangents.py` switch at
+  `theta² = 0.04` in every dtype (`_SERIES_THETA2`), because their closed forms cancel below `theta = 0.2`. fp64
+  `gradcheck` and `gradgradcheck` at and near identity guard the public exp, log and right Jacobians
+  (`tests/lie/test_torch_backend_gradcheck.py`).
 - Keep `theta²` as `(..., 1)` (`keepdim=True`): under `torch.func.jacfwd` the 0-dim `theta²` of an unbatched float32
   input gets a float64 tangent, which turns the result float64 or makes a matmul raise.
 - Every public function checks its tensor inputs with `checks.py` (the library's one validator) and, when an

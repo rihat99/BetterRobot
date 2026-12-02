@@ -81,6 +81,31 @@ def test_log_and_its_jacobian_match_the_closed_form_at_small_angles(theta, scale
     torch.testing.assert_close(torch.func.jacrev(so3.log)(q), expected_jacobian, atol=4e-15, rtol=0.0)
 
 
+#: Rotation angles about each of three axes: both sides of the float32 and float64 series switches, up to 3 rad.
+PATH_ANGLES = (1e-4, 1e-3, 3.2e-3, 5.7e-3, 1e-2, 2.8e-2, 3e-2, 0.1, 1.0, 3.0)
+#: dtype -> absolute tolerance of the value, the first and the second derivative along the path.
+PATH_ATOLS = {torch.float32: (4e-7, 4e-7, 1e-5), torch.float64: (1e-15, 1e-15, 1e-12)}
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_log_derivatives_hold_float_accuracy_along_a_rotation(dtype):
+    """``log((sin(t/2) a, cos(t/2))) = t a`` for ``t`` in ``[0, pi]``, so its first and second derivatives in ``t`` are
+    ``a`` and 0 (worked by hand), within ``PATH_ATOLS``. The float32 switch to the series at ``theta = 3.2e-3``, set
+    for the value, left the closed form's rounding in the second derivative: 2.6e-5 at ``t = 3.2e-3``."""
+    value_atol, first_atol, second_atol = PATH_ATOLS[dtype]
+    for axis in [(0.36, -0.48, 0.80), (1.0, 0.0, 0.0), (0.6, 0.0, -0.8)]:
+        a = torch.tensor(axis, dtype=dtype)
+        for angle in PATH_ANGLES:
+            t = torch.tensor(angle, dtype=dtype, requires_grad=True)
+            value = so3.log(torch.cat((torch.sin(t / 2) * a, torch.cos(t / 2)[None])))
+            first = torch.stack([torch.autograd.grad(component, t, create_graph=True)[0] for component in value])
+            second = torch.stack([torch.autograd.grad(component, t, retain_graph=True)[0] for component in first])
+            expected = a.double()
+            torch.testing.assert_close(value.double(), angle * expected, rtol=0, atol=value_atol)
+            torch.testing.assert_close(first.double(), expected, rtol=0, atol=first_atol)
+            torch.testing.assert_close(second.double(), torch.zeros_like(expected), rtol=0, atol=second_atol)
+
+
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
 def test_log_of_the_zero_quaternion_is_zero_with_a_finite_gradient(dtype):
     """A zero quaternion (padding, a zeroed buffer) logs to zero, and a batch gradient through it stays finite; the

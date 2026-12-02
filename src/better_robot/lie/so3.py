@@ -16,10 +16,14 @@ import torch
 from .checks import check_tensor, check_tensors
 
 
-# Below these cutoffs on theta squared, exp and log use two-term series whose first dropped term stays below the
-# dtype's rounding. Above them the closed forms are exact in value; their second derivatives lose about eps / theta.
+# Below these cutoffs on theta squared, exp uses two-term series whose first dropped term stays below the dtype's
+# rounding. Above them the closed forms are exact in value; their second derivatives lose about eps / theta.
 _TAYLOR_THETA2_FP32 = 1e-5
 _TAYLOR_THETA2_FP64 = 1e-8
+# log uses its series below these cutoffs on tan²(theta / 2), about s² with s = sin(theta / 2), where the series' first
+# dropped term in the second derivative (about 3.6 s³) meets the closed form's rounding there (about eps / s).
+_LOG_SERIES_FP32 = 2e-4
+_LOG_SERIES_FP64 = 1e-8
 
 
 def _taylor_theta2(dtype: torch.dtype) -> float:
@@ -116,8 +120,8 @@ def inverse_raw(q: torch.Tensor) -> torch.Tensor:
 def log(q: torch.Tensor) -> torch.Tensor:
     """SO3 → so3 tangent. ``(..., 4) → (..., 3)``.
 
-    A ``q`` of norm ``r >= 0.25`` gives the log of ``q / r`` to rounding (below, the series branch widens and loses
-    accuracy: float64 relative error 6e-11 at ``r = 0.01``). The zero quaternion gives zero.
+    A ``q`` of norm ``r >= 1e-6`` gives the log of ``q / r`` to rounding: the switch to the series depends on the
+    angle only. The zero quaternion gives zero.
     """
     check_tensor("q", q, shape=(4,))
     return log_raw(q)
@@ -129,9 +133,11 @@ def log_raw(q: torch.Tensor) -> torch.Tensor:
     qxyz = q[..., :3]
     qw = q[..., 3:4]
     sin_half2 = (qxyz * qxyz).sum(dim=-1, keepdim=True)
-    use_taylor = sin_half2 < _taylor_theta2(q.dtype) / 4.0
-    sin_half2_safe = torch.where(use_taylor, torch.ones_like(sin_half2), sin_half2)
-    sin_half = sin_half2_safe.sqrt()
+    # The series below tan²(theta / 2) = sin_half2 / qw² of the cutoff, whatever the norm of q; the zero quaternion
+    # (0 <= 0) takes it. The full branch sees sin_half2 = 1 there, a Python 1.0 in place of ones_like: one operator less.
+    cutoff = _LOG_SERIES_FP64 if q.dtype == torch.float64 else _LOG_SERIES_FP32
+    use_taylor = torch.addcmul(sin_half2, qw, qw, value=-cutoff) <= 0
+    sin_half = torch.where(use_taylor, 1.0, sin_half2).sqrt()
 
     theta = 2.0 * torch.atan2(sin_half, qw)
     factor_full = theta / sin_half
