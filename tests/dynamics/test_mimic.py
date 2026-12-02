@@ -17,12 +17,14 @@ from better_robot.kinematics import forward_kinematics
 from better_robot.io import ModelBuilder, build_model
 from better_robot.model import JointRevolute
 
-# The mimic rule target = -0.5 source + 0.2, written by hand: the twin's configuration is [q, -0.5 q + 0.2] and its
-# tangent EXPANSION @ v, so its Jacobians and torques map to the reduced ones through EXPANSION.
+# The mimic rule target = -0.5 source + 0.2, written by hand: the twin's configuration
+# is [q, -0.5 q + 0.2] and its tangent EXPANSION @ v, so its Jacobians and torques map
+# to the reduced ones through EXPANSION.
 EXPANSION = torch.tensor([[1.0], [-0.5]], dtype=torch.float64)  # (nv_full, nv)
 
 
 def _model_pair():
+    """Build a chain whose second joint mimics the first, and its free twin."""
     inertia = torch.diag(torch.tensor([0.2, 0.3, 0.4]))
     builder = ModelBuilder("mimic_dynamics")
     root = builder.add_body("root", mass=1.0, inertia=inertia)
@@ -32,6 +34,7 @@ def _model_pair():
     second = builder.add_body(
         "second", mass=0.7, com=torch.tensor([0.25, 0.0, 0.0]), inertia=inertia
     )
+
     builder.add_joint(
         "source",
         kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
@@ -41,6 +44,7 @@ def _model_pair():
         lower=-1.0,
         upper=1.0,
     )
+
     builder.add_joint(
         "target",
         kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
@@ -53,6 +57,8 @@ def _model_pair():
         mimic_multiplier=-0.5,
         mimic_offset=0.2,
     )
+
+    # The twin is the same tree with the mimic rule dropped.
     constrained_ir = builder.finalize()
     full_ir = dataclasses.replace(
         constrained_ir,
@@ -61,6 +67,7 @@ def _model_pair():
             for joint in constrained_ir.joints
         ],
     )
+
     return (
         build_model(constrained_ir, dtype=torch.float64),
         build_model(full_ir, dtype=torch.float64),
@@ -68,6 +75,7 @@ def _model_pair():
 
 
 def test_rnea_crba_centroidal_and_aba_use_one_reduced_map() -> None:
+    """RNEA, CRBA, the centroidal map and ABA all reduce through `EXPANSION`."""
     constrained, full = _model_pair()
     q = torch.tensor([[-0.2], [0.3]], dtype=torch.float64)
     v = torch.tensor([[0.1], [-0.15]], dtype=torch.float64)
@@ -95,16 +103,16 @@ def test_rnea_crba_centroidal_and_aba_use_one_reduced_map() -> None:
         rtol=1e-11,
         atol=1e-11,
     )
-    torch.testing.assert_close(
-        centroidal_momentum(constrained, state, v=v),
-        (centroidal @ v.unsqueeze(-1)).squeeze(-1),
-    )
+    momentum = centroidal_momentum(constrained, state, v=v)
+    expected_momentum = (centroidal @ v.unsqueeze(-1)).squeeze(-1)
+    torch.testing.assert_close(momentum, expected_momentum)
 
     ddq = forward_dynamics(constrained, state, v=v, tau=tau)
     torch.testing.assert_close(ddq, acceleration, rtol=1e-10, atol=1e-10)
 
 
 def test_projected_aba_matches_reduced_mass_and_bias_solve() -> None:
+    """Projected ABA solves the reduced mass matrix against the reduced bias."""
     constrained, full = _model_pair()
     q = torch.tensor([0.25], dtype=torch.float64)
     v = torch.tensor([-0.12], dtype=torch.float64)
@@ -117,9 +125,8 @@ def test_projected_aba_matches_reduced_mass_and_bias_solve() -> None:
     bias_full = inverse_dynamics(full, state_full, v=v_full, a=torch.zeros_like(v_full))
     reduced_mass = EXPANSION.mT @ mass_full @ EXPANSION
     reduced_bias = bias_full @ EXPANSION
-    expected = torch.linalg.solve(
-        reduced_mass, (tau - reduced_bias).unsqueeze(-1)
-    ).squeeze(-1)
+    generalized_force = (tau - reduced_bias).unsqueeze(-1)
+    expected = torch.linalg.solve(reduced_mass, generalized_force).squeeze(-1)
 
     actual = forward_dynamics(
         constrained, forward_kinematics(constrained, q), v=v, tau=tau
