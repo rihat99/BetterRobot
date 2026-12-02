@@ -1,8 +1,8 @@
 """A glossary page as data, and names spelled with its entries.
 
-This module serves principle 3.9. BetterRobot's page `docs/reference/glossary.md` is the one copy. A wheel ships it beside
-this module as `glossary.md` (the build includes it, `pyproject.toml`), and a source
-checkout reads it from `docs/`. So a library built on BetterRobot checks its names
+This module serves principle 3.9. BetterRobot's page `docs/reference/glossary.md` is
+the one copy. A wheel ships it beside this module as `glossary.md` (the build includes
+it, `pyproject.toml`), and a source checkout reads it from `docs/`. So a library built on BetterRobot checks its names
 against the shared words of an installed BetterRobot. `read()` parses that page, and
 `read(page)` another page of the same form.
 
