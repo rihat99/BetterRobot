@@ -131,10 +131,11 @@ def check_joint_model(
                 f"placement{batch} is {tuple(pose.shape)}, "
                 f"motion_subspace {tuple(subspace.shape)}"
             )
+
     if nv == 0:
         return
 
-    # A unit quaternion at every drawn q, and a subspace that does not depend on q.
+    # A unit quaternion at every drawn q.
     q = torch.stack(samples)  # (6, nq)
     eps = torch.finfo(dtype).eps
     quaternion_norm = joint.placement(q)[..., 3:].norm(dim=-1)
@@ -144,6 +145,8 @@ def check_joint_model(
         tolerance=100 * eps,
         what="placement(q) quaternion is unit",
     )
+
+    # A motion subspace that does not depend on q.
     subspace = joint.motion_subspace(q)
     neutral_subspace = joint.motion_subspace(neutral).expand_as(subspace)
     _close(
