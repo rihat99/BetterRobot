@@ -1,11 +1,16 @@
-"""Record a Panda clip into a full-HD video through a headless Chromium, and save it as a ``.viser`` file.
+"""Record a Panda clip as a full-HD video, and save it as a `.viser` file.
 
-    uv run python examples/viewer/04_record.py --out /tmp/panda.mp4           # renders on the CPU
-    uv run python examples/viewer/04_record.py --out /tmp/panda.mp4 --gpu 0   # renders on GPU 0 (nvidia-smi index)
-    uv run python examples/viewer/04_record.py --check                        # builds the clip on the stand-in server
+A headless Chromium renders the video.
 
-Needs Chromium (``$BETTER_ROBOT_CHROME`` or on ``PATH``) and, for ``.mp4``, ffmpeg (``.webm`` needs none); see
-``better_robot.viewer.record``.
+    # Render on the CPU:
+    uv run python examples/viewer/04_record.py --out /tmp/panda.mp4
+    # Render on GPU 0 (nvidia-smi index):
+    uv run python examples/viewer/04_record.py --out /tmp/panda.mp4 --gpu 0
+    # Build the clip on the stand-in server:
+    uv run python examples/viewer/04_record.py --check
+
+Needs Chromium (`$BETTER_ROBOT_CHROME` or on `PATH`) and, for `.mp4`, ffmpeg (`.webm`
+needs none). See `better_robot.viewer.record`.
 """
 
 from __future__ import annotations
@@ -38,13 +43,13 @@ def main() -> None:
     args = parser.parse_args()
 
     model = br.load(panda_description.URDF_PATH)
-    phase = torch.linspace(0.0, 2 * torch.pi, 150)[
-        :, None
-    ]  # 5 s at 30 fps, one slow wave about the ready pose
+
+    # 5 s at 30 fps, one slow wave about the ready pose.
+    phase = torch.linspace(0.0, 2 * torch.pi, 150)[:, None]
     ready = torch.tensor([0.0, -0.8, 0.0, -2.4, 0.0, 1.6, 0.8, 0.04])
-    q = ready + torch.tensor([0.8, 0.3, 0.0, 0.3, 0.0, 0.3, 0.0, 0.0]) * torch.sin(
-        phase
-    )  # (T, nq)
+    amplitude = torch.tensor([0.8, 0.3, 0.0, 0.3, 0.0, 0.3, 0.0, 0.0])
+    q = ready + amplitude * torch.sin(phase)  # (T, nq)
+
     geometry = br.io.load_geometry(panda_description.URDF_PATH, model)
     viewer = Viewer(fps=30.0, server=FakeServer() if args.check else None)
     viewer.add(
@@ -59,12 +64,13 @@ def main() -> None:
     if args.check:
         print(f"{viewer.timeline.nsteps} steps")
         return
-    print(
-        viewer.record(args.out, gpu=args.gpu)
-    )  # 1920 x 1080, every step, the camera aimed at the clip
-    print(
-        viewer.save(args.out.with_suffix(".viser"))
-    )  # the same clip for viser's static client
+
+    # 1920 x 1080, every step, the camera aimed at the clip.
+    print(viewer.record(args.out, gpu=args.gpu))
+
+    # The same clip for viser's static client.
+    viser_path = args.out.with_suffix(".viser")
+    print(viewer.save(viser_path))
     viewer.server.stop()
 
 
