@@ -390,6 +390,7 @@ class RobotVisual(Layer):
         self.styles: tuple[Style, ...] = (
             _STYLES if visual or skin is not None else _SKELETONS
         )
+
         self.style: Style = style or ("meshes" if "meshes" in self.styles else "medium")
         if self.style not in self.styles:
             raise ArgumentError(
@@ -586,18 +587,20 @@ class RobotVisual(Layer):
                     f"got {values.shape}"
                 )
 
-        # Hand the values to the built skeleton styles, then redraw the step.
         with self._lock():
             if values_as is not None:
                 self._show_values_as(values_as)
             self.joint_values = values
             self.value_range = self.value_range if value_range is None else value_range
+
+            # Hand the values to the built skeleton styles, then redraw the step.
             for part in _SKELETONS:
                 if part in self._parts:
                     blocks = self._blocks(part)
                     blocks.values, blocks.value_range = values, self.value_range
                     if values is None:
                         blocks.recolor(self.hue, self._theme)
+
             if self.viewer is not None:
                 self.redraw()
             elif self._scene is not None:
@@ -759,6 +762,7 @@ class RobotVisual(Layer):
             for attached in shapes
             if attached.collision == collision
         ]
+
         opacity = self._theme.collision_opacity if collision else self.opacity
         return [RigidMeshLayer(part, specs, body_poses=self._poses, opacity=opacity)]
 
