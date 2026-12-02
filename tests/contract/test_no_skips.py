@@ -1,11 +1,13 @@
-"""No test skips or xfails, whatever spells it: the plugin ``better_robot.testing.no_skips`` fails each one
-(principle 6.5).
+"""No test skips or xfails, whatever spells it (principle 6.5).
 
-A test that needs what the fast and full tiers lack (a GPU) carries the ``cuda`` marker, which deselects it there; a
-missing oracle, fixture or browser is an error. The hooks read the test reports, so an aliased ``pytest``, a
-``unittest`` skip or a non-strict ``xfail`` fails like a plain ``pytest.skip``. These cases plant each spelling in a
-scratch suite that loads only the plugin, as this repository's ``tests/conftest.py`` and BetterHuman's do.
-``collect_ignore`` in a conftest, which drops a test from every tier without a skip, is refused too.
+The plugin `better_robot.testing.no_skips` fails each one. A test that needs what the
+fast and full tiers lack (a GPU) carries the `cuda` marker, which deselects it there.
+A missing oracle, fixture or browser is an error. The hooks read the test reports, so
+an aliased `pytest`, a `unittest` skip or a non-strict `xfail` fails like a plain
+`pytest.skip`. These cases plant each spelling in a scratch suite that loads only the
+plugin, as this repository's `tests/conftest.py` and BetterHuman's do.
+`collect_ignore` in a conftest, which drops a test from every tier without a skip, is
+refused too.
 """
 
 from __future__ import annotations
@@ -100,29 +102,37 @@ def test_xfail_call():
 def test_every_skip_or_xfail_spelling_fails(
     pytester: pytest.Pytester, planted: str, outcomes: dict[str, int]
 ) -> None:
-    """Every planted test fails and pytest exits nonzero; the three that skip in setup (two marks, a fixture) report
-    as errors. The xfails run alone, as pytest's exit code ignores a failed report that still carries ``wasxfail``
-    (a strict xpass fails without the plugin, so it is not planted)."""
+    """Every planted skip or xfail spelling fails the run.
+
+    Every planted test fails and pytest exits nonzero. The three that skip in setup (two
+    marks, a fixture) report as errors. The xfails run alone, as pytest's exit code
+    ignores a failed report that still carries `wasxfail` (a strict xpass fails without
+    the plugin, so it is not planted).
+    """
     pytester.makeconftest(CONFTEST)
     pytester.makepyfile(test_planted=planted)
+
     result = pytester.runpytest("-p", "no:cacheprovider")
     assert result.parseoutcomes() == outcomes, result.outlines
     assert result.ret == pytest.ExitCode.TESTS_FAILED, result.outlines
 
 
 def test_a_module_skipped_at_collection_fails(pytester: pytest.Pytester) -> None:
-    """A module-level ``importorskip`` is a collection error, not a skipped module."""
+    """A module-level `importorskip` is a collection error, not a skip."""
     pytester.makeconftest(CONFTEST)
     pytester.makepyfile(
-        test_planted='import pytest\n\npytest.importorskip("a_module_that_does_not_exist")\n'
+        test_planted=(
+            'import pytest\n\npytest.importorskip("a_module_that_does_not_exist")\n'
+        )
     )
+
     result = pytester.runpytest("-p", "no:cacheprovider")
     assert result.parseoutcomes() == {"errors": 1}, result.outlines
     assert result.ret == pytest.ExitCode.INTERRUPTED, result.outlines
 
 
 def _tier_drops(path: str, source: str) -> list[str]:
-    """``collect_ignore`` named in a conftest, in ``source``."""
+    """List each `collect_ignore` name in `source`, when `path` is a conftest."""
     found = []
     for node in ast.walk(ast.parse(source)):
         if (
@@ -135,7 +145,10 @@ def _tier_drops(path: str, source: str) -> list[str]:
 
 
 def test_no_test_is_dropped_from_every_tier() -> None:
-    """Every Python file under ``tests/``, committed or not, as pytest collects it."""
+    """No conftest under `tests/` names `collect_ignore`.
+
+    Every Python file under `tests/` is read, committed or not, as pytest collects it.
+    """
     files = sorted((REPO / "tests").rglob("*.py"))
     assert [
         drop
@@ -152,5 +165,8 @@ def test_no_test_is_dropped_from_every_tier() -> None:
     ],
 )
 def test_a_planted_tier_drop_is_found(path: str, source: str) -> None:
-    """Each form drops a test from every tier without a skip, so each is found."""
+    """`_tier_drops` finds each planted `collect_ignore` form.
+
+    Each form drops a test from every tier without a skip, so each is found.
+    """
     assert len(_tier_drops(path, source)) == 1
