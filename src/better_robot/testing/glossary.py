@@ -100,7 +100,7 @@ def entry(word: str, vocabulary: set[str]) -> str | None:
     The plurals are those like `joints`, `bodies` and `poses`.
 
     Args:
-        word: One word, lower case.
+        word: A word, or several words joined, lower case.
         vocabulary: The entries, lower case and without punctuation.
 
     Returns:
