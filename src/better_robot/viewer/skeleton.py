@@ -1506,40 +1506,55 @@ def _tip(tree: _Tree, group: int, clouds: Sequence[_Cloud]) -> tuple[np.ndarray,
 
 @final
 class _Rows:
-    """The blocks of a skeleton while it is built: world placements at neutral, packed into joint frames at the end."""
+    """The blocks of a skeleton while it is built.
+
+    Placements are in the world at neutral, and `pack` moves them into joint frames
+    at the end.
+    """
 
     def __init__(self, tree: _Tree, recipe: SkeletonRecipe) -> None:
         self.tree, self.recipe = tree, recipe
         self.rows: dict[str, list[tuple]] = {mesh: [] for mesh in _MESHES}
+        # Anchor points, each rigid in a joint; the first ones are the joint origins.
         self.points: list[tuple[int, np.ndarray]] = [
             (j, np.zeros(3)) for j in range(tree.model.njoints)
         ]
-        self.weights: list[
-            Mapping[int, float]
-        ] = []  # per anchor, point index to weight
+        # Per anchor, point index to weight.
+        self.weights: list[Mapping[int, float]] = []
         self.where: list[np.ndarray] = []  # per anchor, its place at neutral
         self.lines: list[tuple[int, np.ndarray, np.ndarray]] = []
 
     def add(
-        self, mesh: str, part: str, body: int, center: np.ndarray, scale: Sequence[float] | np.ndarray, *,
-        owner: int, rotation: np.ndarray | None = None, anchors: tuple[int, int] = (-1, -1),
+        self, mesh: str, part: str, body: int, center: np.ndarray,
+        scale: Sequence[float] | np.ndarray, *, owner: int,
+        rotation: np.ndarray | None = None, anchors: tuple[int, int] = (-1, -1),
     ) -> None:  # fmt: skip
-        """One block of ``part``, rigid in joint ``body`` at ``center`` and ``rotation`` (world, at neutral) or
-        moving between ``anchors``; ``owner`` is the joint it draws or belongs to."""
-        tree, side = self.tree, 0
-        if (
-            self.recipe.sides
-        ):  # left is positive y of the root body, by more than 2 % of the robot
+        """Add one block of `part`.
+
+        The block is rigid in joint `body` at `center` and `rotation`, or moves
+        between `anchors`.
+
+        Args:
+            mesh: The unit mesh: "cylinders", "balls" or "boxes".
+            center: (3,) centre in the world at neutral.
+            scale: (3,) per-axis scale of the unit mesh.
+            owner: The joint the block draws or belongs to.
+            rotation: (3, 3) rotation in the world at neutral, or None for the
+                identity.
+            anchors: The two anchors a moving block sits between, or (-1, -1) for a
+                rigid block.
+        """
+        tree = self.tree
+        side = 0
+        # Left is positive y of the root body, by more than 2 % of the robot.
+        if self.recipe.sides:
             root = tree.root[owner]
-            offset = float(
-                tree.rotation[root][:, 1] @ (tree.origin[owner] - tree.origin[root])
-            )
+            left = tree.rotation[root][:, 1]
+            offset = float(left @ (tree.origin[owner] - tree.origin[root]))
             side = int(np.sign(offset)) if abs(offset) > 0.02 * tree.scale else 0
-        named = part not in (
-            "stick",
-            "rod",
-            "cap",
-        )  # a recipe colours glyphs, never what joins them
+
+        # A recipe colours glyphs, never what joins them.
+        named = part not in ("stick", "rod", "cap")
         color = self.recipe.color.get(tree.model.joint_names[owner]) if named else None
         rotation = np.eye(3) if rotation is None else rotation
         self.rows[mesh].append(
@@ -1557,22 +1572,36 @@ class _Rows:
         )
 
     def anchor(self, members: Mapping[int, float], where: np.ndarray) -> int:
-        """A new anchor, the weighted mean of the points ``members`` (index to weight), at ``where`` at neutral."""
+        """Add an anchor at the weighted mean of some points.
+
+        Args:
+            members: The weight of each point, by point index.
+            where: (3,) place of the anchor in the world at neutral.
+
+        Returns:
+            The index of the new anchor.
+        """
         self.weights.append(members)
         self.where.append(where)
         return len(self.weights) - 1
 
     def point(self, body: int, where: np.ndarray) -> int:
-        """A new anchor rigid in joint ``body`` at ``where`` (world, at neutral)."""
-        self.points.append(
-            (body, self.tree.rotation[body].T @ (where - self.tree.origin[body]))
-        )
+        """Add an anchor rigid in joint `body` at `where` (world, at neutral).
+
+        Returns:
+            The index of the new anchor.
+        """
+        local = self.tree.rotation[body].T @ (where - self.tree.origin[body])
+        self.points.append((body, local))
         return self.anchor({len(self.points) - 1: 1.0}, where)
 
     def stick(
         self, start: int, end: int, radius: float, owner: int, *, part: str = "stick"
     ) -> None:
-        """A cylinder that follows anchors ``start`` and ``end``; nothing when they coincide at neutral."""
+        """Add a cylinder that follows anchors `start` and `end`.
+
+        Nothing is added when the anchors coincide at neutral or `radius` is 0.
+        """
         if np.linalg.norm(self.where[end] - self.where[start]) > 1e-6 and radius > 0.0:
             center = (self.where[start] + self.where[end]) / 2
             self.add(
@@ -1592,38 +1621,52 @@ class _Rows:
         shrinks: Mapping[str, float],
         radii: Mapping[int, float],
     ) -> Skeleton:
-        """The finished ``Skeleton``: every world placement expressed in its joint's frame; ``radii`` per glyph."""
+        """Finish the `Skeleton`, with every world placement in its joint's frame.
+
+        Args:
+            slides: The `Skeleton.slides`.
+            shrinks: The `Skeleton.shrinks`.
+            radii: The radius of each glyph, by joint.
+        """
         tree = self.tree
+
+        # The blocks of each unit mesh, moved from the world into their joints'
+        # frames.
         packed = {}
         for mesh, rows in self.rows.items():
             body = np.array([row[0] for row in rows], dtype=np.int64)
             world = np.zeros((len(rows), 7))
             if rows:
                 world[:, :3] = np.stack([row[1] for row in rows])
-                world[:, 3:] = so3.from_matrix(
-                    torch.from_numpy(np.stack([row[2] for row in rows]))
-                ).numpy()
+                rotations = torch.from_numpy(np.stack([row[2] for row in rows]))
+                world[:, 3:] = so3.from_matrix(rotations).numpy()
             inverse = se3.inverse(torch.from_numpy(tree.neutral[body]))
+            local_poses = se3.compose(inverse, torch.from_numpy(world)).numpy()
+            scales = np.array([row[3] for row in rows]).reshape(len(rows), 3)
+            anchor_rows = np.array([row[4] for row in rows], dtype=np.int64)
+            anchor_pairs = anchor_rows.reshape(len(rows), 2)
             packed[mesh] = Blocks(
                 body=body,
-                local=se3.compose(inverse, torch.from_numpy(world)).numpy(),
-                scale=np.array([row[3] for row in rows]).reshape(len(rows), 3),
-                anchors=np.array([row[4] for row in rows], dtype=np.int64).reshape(
-                    len(rows), 2
-                ),
+                local=local_poses,
+                scale=scales,
+                anchors=anchor_pairs,
                 owner=np.array([row[5] for row in rows], dtype=np.int64),
                 part=tuple(row[6] for row in rows),
                 side=np.array([row[7] for row in rows], dtype=np.int64),
                 color=tuple(row[8] for row in rows),
             )
+
+        # The weights of each anchor over the points.
         weights = np.zeros((len(self.weights), len(self.points)))
         for k, members in enumerate(self.weights):
             weights[k, list(members)] = list(members.values())
+
+        # The limit arcs and ticks, in their joints' frames.
         line_local = np.zeros((len(self.lines), 2, 3))
         for i, (body, start, end) in enumerate(self.lines):
-            line_local[i] = (
-                np.stack([start, end]) - tree.origin[body]
-            ) @ tree.rotation[body]
+            ends = np.stack([start, end]) - tree.origin[body]
+            line_local[i] = ends @ tree.rotation[body]
+
         return Skeleton(
             scale=tree.scale,
             radius=tree.reference,
@@ -1639,7 +1682,7 @@ class _Rows:
         )
 
 
-# ------------------------------------------------------------------------------------------------ a glyph per joint kind
+# ---------------------------------------------------------- a glyph per joint kind
 
 
 def _placed(
