@@ -2,8 +2,10 @@
 
 A tensor field is plural exactly when its documented shape has an axis over named things (``njoints``, ``nframes``,
 ``nbodies``, ``J``, ``V``); a tuple field holds one entry per joint, body or frame, so it is plural. A field of
-integer indices ends in ``_ids``, and a ``_ids`` field holds integers. The shapes are read from the class docstring's
-field table and from each field's ``#:`` comment.
+integer indices ends in ``_ids``, and a ``_ids`` field holds integers.
+
+The shapes are read from three forms: a row of the class docstring's field table, an
+entry of its `Attributes` block, and a `#:` comment on the field's own line.
 """
 
 from __future__ import annotations
@@ -13,9 +15,12 @@ import inspect
 import re
 
 import pytest
+import torch
 
 from better_robot.kinematics import KinematicState
 from better_robot.model import Model
+
+from ._docstring_attributes import docstring_attributes
 
 ENTITY_AXES = re.compile(r"\b(njoints|nframes|nbodies|J|V)\b")
 COORDINATE_FIELDS = {
@@ -43,13 +48,18 @@ def _public_fields(cls: type) -> dict[str, str]:
 
 
 def _documented_shapes(cls: type) -> dict[str, str]:
-    """Field to the text documenting it: its docstring table row (``| ``a``, ``b`` | ... |``) or ``#:`` comment."""
+    """Map each field to the text that documents it.
+
+    The text is the rest of its docstring table row (`| ``a``, `b` | ... |`), its
+    `Attributes` entry with the wrapped lines joined, or its `#:` comment.
+    """
     shapes: dict[str, str] = {}
     for row in (inspect.getdoc(cls) or "").splitlines():
         cells = row.split("|")
         if len(cells) > 3:
-            for name in re.findall(r"``(\w+)``", cells[1]):
+            for name in re.findall(r"`(\w+)`", cells[1]):
                 shapes[name] = "|".join(cells[2:])
+    shapes |= docstring_attributes(cls)
     for line in inspect.getsource(cls).splitlines():
         match = re.match(r"\s+(\w+):[^#]*#:(.*)", line)
         if match:
@@ -106,3 +116,49 @@ def test_integer_index_fields_end_in_ids_and_ids_fields_hold_integers(
         )
         == []
     )
+
+
+@dataclasses.dataclass(frozen=True)
+class _TableForm:
+    """Fields in a docstring table.
+
+    | field | shape |
+    |---|---|
+    | ``joint_poses``, `frame_poses` | ``(B..., njoints, 7)`` |
+    """
+
+    joint_poses: torch.Tensor
+    frame_poses: torch.Tensor
+
+
+@dataclasses.dataclass(frozen=True)
+class _CommentForm:
+    """Fields with trailing comments."""
+
+    q: torch.Tensor  #: ``(B..., nq)`` configuration.
+
+
+@dataclasses.dataclass(frozen=True)
+class _AttributesForm:
+    """Fields in a Google block.
+
+    Attributes:
+        q: (B..., nq) configuration.
+        joint_transforms: (B..., njoints, 3, 4) world transform of every
+            joint.
+    """
+
+    q: torch.Tensor
+    joint_transforms: torch.Tensor
+
+
+def test_shapes_are_read_from_a_table_row_an_attributes_entry_and_a_comment() -> None:
+    assert _documented_shapes(_TableForm) == {
+        "joint_poses": " ``(B..., njoints, 7)`` |",
+        "frame_poses": " ``(B..., njoints, 7)`` |",
+    }
+    assert _documented_shapes(_CommentForm) == {"q": " ``(B..., nq)`` configuration."}
+    assert _documented_shapes(_AttributesForm) == {
+        "q": "(B..., nq) configuration.",
+        "joint_transforms": "(B..., njoints, 3, 4) world transform of every joint.",
+    }

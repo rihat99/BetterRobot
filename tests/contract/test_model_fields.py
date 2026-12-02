@@ -1,8 +1,11 @@
 """``Model`` is one flat frozen record.
 
-The class docstring table is the field contract: every dataclass field appears there as ``static`` or ``tensor``,
-the tensor fields hold tensors and the static ones do not, no field is geometry, and no property forwards to a
-part (there are no parts).
+The class docstring is the field contract: every dataclass field appears there as
+static or tensor, the tensor fields hold tensors and the static ones do not, no field
+is geometry, and no property forwards to a part (there are no parts). A field's kind
+is the `static` or `tensor` cell of its table row or, in an `Attributes` block,
+whether its entry opens with a shape: a tensor field's does, a static field's does
+not.
 """
 
 from __future__ import annotations
@@ -19,19 +22,59 @@ from better_robot import load
 from better_robot.model import Model
 from tests.support.robots import panda_urdf
 
+from ._docstring_attributes import docstring_attributes
 
-def _documented_fields() -> dict[str, str]:
-    """``{field: "static" | "tensor"}`` read from the docstring table."""
-    table: dict[str, str] = {}
-    for line in inspect.getdoc(Model).splitlines():
+
+def _documented_fields(cls: type = Model) -> dict[str, str]:
+    """Map each field to `"static"` or `"tensor"`, read from the class docstring.
+
+    The kind is the cell of the field's table row, or in an `Attributes` entry
+    `"tensor"` exactly when the entry opens with a shape (`(nq,)`, in backticks or
+    not).
+    """
+    table = {
+        name: "tensor" if re.match(r"`?\(", entry) else "static"
+        for name, entry in docstring_attributes(cls).items()
+    }
+    for line in inspect.getdoc(cls).splitlines():
         cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
         if len(cells) != 3 or not (
             cells[1] == "tensor" or cells[1].startswith("static")
         ):
             continue
-        for name in re.findall(r"``(\w+)``", cells[0]):
+        for name in re.findall(r"`(\w+)`", cells[0]):
             table[name] = "tensor" if cells[1] == "tensor" else "static"
     return table
+
+
+class _TableForm:
+    """Fields in a docstring table.
+
+    | field | kind | shape / type |
+    |---|---|---|
+    | ``name`` | static | ``str`` |
+    | `gravity` | tensor | `(6,)` |
+    """
+
+
+class _AttributesForm:
+    """Fields in a Google block.
+
+    Attributes:
+        name: Name of the robot.
+        gravity: (6,) spatial gravity
+            `[linear, angular]`.
+        q_neutral: `(nq,)` neutral configuration.
+    """
+
+
+def test_kinds_are_read_from_a_table_row_or_an_attributes_entry() -> None:
+    assert _documented_fields(_TableForm) == {"name": "static", "gravity": "tensor"}
+    assert _documented_fields(_AttributesForm) == {
+        "name": "static",
+        "gravity": "tensor",
+        "q_neutral": "tensor",
+    }
 
 
 @pytest.fixture(scope="module")

@@ -1,7 +1,7 @@
 # model/ traps
 
-The field table is the `Model` class docstring (`model.py`); the plan sharing between copies is explained beside
-`_plan_owner`.
+The `Model` class docstring (`model.py`) documents every field and its kind; the plan sharing between copies is
+explained beside `_plan_owner`.
 
 - A model is a value: never edit its tensors in place. Queries memoise placement matrices and inertias on the model,
   so an edited model keeps serving the old values.
@@ -13,8 +13,9 @@ The field table is the `Model` class docstring (`model.py`); the plan sharing be
   ```
   `Model.to(device, dtype)` moves every tensor field the same way. `Model(...)` itself validates nothing (no
   `__post_init__`): `src/better_robot/io/model_from_ir.py` builds the record, and `with_values` is the public rebind.
-- A new field goes into the class docstring table as `static` or `tensor`; no property forwards to a part, and
-  there is no `__getattr__` (`tests/contract/test_model_fields.py`). `nq`, `nv`, `njoints`, `dtype` and `device`
+- A new field goes into the class docstring: a table row marked `static` or `tensor`, or an `Attributes` entry that
+  opens with the shape exactly when the field is a tensor. No property forwards to a part, and there is no
+  `__getattr__` (`tests/contract/test_model_fields.py`). `nq`, `nv`, `njoints`, `dtype` and `device`
   are derived.
 - Constant tensors derived from the static fields are plans, built once per dtype and device by
   `Model._plan(kind, build, *, dtype=, device=)`; no other cache exists (`tests/contract/test_caches.py`).
