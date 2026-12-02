@@ -1030,31 +1030,39 @@ class RobotVisual(Layer):
 
     @override
     def bounds(self, step: int) -> Bounds | None:
-        """A box per joint (a point), per collision sphere and per collision shape that is not a mesh (each exact),
-        per extreme vertex of a collision mesh (a point, ``_AROUND``), per block of the medium skeleton on a rigid
-        body without one of those, and per bone of the ``skin`` that carries vertices (``SkinnedMeshLayer.bounds``:
-        no vertex is skinned), ``(lo (N, 3), hi (N, 3))``: the robot's extent in any style. A sole or a foot with such
-        a shape gives the lowest point to stand a robot on.
+        """Return the robot's extent at a step in any style, as boxes.
+
+        There is a box per joint (a point), per collision sphere and per collision
+        shape that is not a mesh (each exact), and per extreme vertex of a collision
+        mesh (a point, `_AROUND`). There is one per block of the medium skeleton on a
+        rigid body without one of those, and one per bone of the `skin` that carries
+        vertices (`SkinnedMeshLayer.bounds`: no vertex is skinned). A sole or a foot
+        with such a shape gives the lowest point to stand a robot on.
+
+        Returns:
+            (N, 3) low corners and (N, 3) high corners of the boxes.
         """
         model, poses = self.model, torch.from_numpy(self._poses[step])
         fit = self._fit = self._fit or self._fitted()
-        joints = self._poses[
-            step, min(1, model.njoints - 1) :, :3
-        ]  # not the universe, unless it is all there is
+
+        # Every joint but the universe, unless it is all there is.
+        joints = self._poses[step, min(1, model.njoints - 1) :, :3]
         lows, highs = [joints], [joints]
+
         if self.spheres is not None:
             centers = _centers(model, self.spheres, poses)
             lows.append(centers - fit.radii)
             highs.append(centers + fit.radii)
+
+        # The shapes that are not meshes, each box exact: the half extents along the
+        # shape's own axes, a round side's half length along its z and its radius
+        # across it, and the radius of a ball swept round it.
         if fit.bodies:
-            world = se3.compose(
-                poses[fit.bodies], fit.placements.to(poses.dtype)
-            ).numpy()
+            placed = se3.compose(poses[fit.bodies], fit.placements.to(poses.dtype))
+            world = placed.numpy()
             axes = _axes(world)
-            axis, sizes = (
-                axes[:, 2],
-                fit.sizes.astype(world.dtype),
-            )  # each shape's own z
+            axis = axes[:, 2]  # each shape's own z
+            sizes = fit.sizes.astype(world.dtype)
             reach = np.einsum("nk,nkc->nc", sizes[:, :3], axes) + sizes[:, 3:4] * axis
             reach += (
                 sizes[:, 4:5] * np.sqrt(np.clip(1.0 - axis**2, 0.0, None))
@@ -1062,39 +1070,49 @@ class RobotVisual(Layer):
             )
             lows.append(world[:, :3] - reach)
             highs.append(world[:, :3] + reach)
+
+        # The extreme vertices of the collision meshes, each a point.
         if len(fit.points):
-            points = se3.act(
-                poses[fit.point_bodies], fit.points.to(poses.dtype)
-            ).numpy()
+            world_points = se3.act(poses[fit.point_bodies], fit.points.to(poses.dtype))
+            points = world_points.numpy()
             lows.append(points)
             highs.append(points)
+
+        # The blocks of the medium skeleton on the bodies nothing above covers, each
+        # as its world box.
         for mesh, (world, scale) in fit.skeleton.place(self._poses[step]).items():
             keep = fit.keep[mesh]
-            reach = np.einsum(
-                "nk,nkc->nc", (scale * _HALF_EXTENT[mesh])[keep], _axes(world[keep])
-            )  # its world box
+            half = (scale * _HALF_EXTENT[mesh])[keep]
+            reach = np.einsum("nk,nkc->nc", half, _axes(world[keep]))
             lows.append(world[keep, :3] - reach)
             highs.append(world[keep, :3] + reach)
+
+        # A skin's layer always has its boxes per bone.
         if fit.skin is not None:
-            low, high = cast(
-                "Bounds", fit.skin.bounds(step)
-            )  # a skin's layer always has its boxes per bone
+            low, high = cast("Bounds", fit.skin.bounds(step))
             lows.append(low)
             highs.append(high)
         return np.concatenate(lows), np.concatenate(highs)
 
     def _fitted(self) -> _Fit:
-        """What ``bounds`` reads that no step changes: the sphere radii, the shapes that are not meshes, the extreme
-        vertices of the meshes, which
-        blocks of the medium skeleton sit on a body that neither covers, and the skin's boxes per bone."""
+        """Collect what `bounds` reads that no step changes.
+
+        These are the sphere radii, the shapes that are not meshes, the extreme
+        vertices of the meshes, which blocks of the medium skeleton sit on a body that
+        neither covers, and the skin's boxes per bone.
+        """
         model = self.model
-        anchor = list(range(model.njoints))  # the joint each body is welded to
+
+        # The joint each body is welded to.
+        anchor = list(range(model.njoints))
         for j in range(1, model.njoints):
             anchor[j] = (
                 anchor[model.parent_joint_ids[j]]
                 if isinstance(model.joints[j], JointFixed)
                 else j
             )
+
+        # The spheres, and the bodies they cover.
         covered, radii = set(), np.zeros((0, 1))
         if self.spheres is not None:
             radii = self.spheres.radii.detach().cpu().numpy()[:, None]
@@ -1107,38 +1125,40 @@ class RobotVisual(Layer):
             if self.geometry is not None
             else []
         )
-        points, point_bodies = (
-            [],
-            [],
-        )  # a mesh's vertices that reach furthest along _AROUND, in its body's frame
+
+        # A mesh's vertices that reach furthest along _AROUND, in its body's frame. A
+        # file that does not read gives none: it warned.
+        points, point_bodies = [], []
         for body, mesh in ((attached.body, attached.shape) for attached in shapes):
             if (
                 isinstance(mesh, Mesh)
                 and (found := self._vertices(body, mesh)) is not None
-            ):  # unread: it warned
+            ):
                 found = found * mesh.scale
-                found = torch.from_numpy(
-                    found[np.unique((found @ _AROUND.T).argmax(axis=0))]
-                )
-                points.append(
-                    se3.act(torch.tensor(mesh.placement, dtype=found.dtype), found)
-                )
+                furthest = np.unique((found @ _AROUND.T).argmax(axis=0))
+                found = torch.from_numpy(found[furthest])
+                placement = torch.tensor(mesh.placement, dtype=found.dtype)
+                points.append(se3.act(placement, found))
                 point_bodies += [body] * len(found)
+
+        # The shapes that are not meshes, and the bodies they and the points cover.
         shapes = [
             attached for attached in shapes if not isinstance(attached.shape, Mesh)
         ]
-        covered |= {anchor[attached.body] for attached in shapes} | {
-            anchor[body] for body in point_bodies
-        }
+        shape_bodies = {anchor[attached.body] for attached in shapes}
+        covered |= shape_bodies | {anchor[body] for body in point_bodies}
         skeleton = self._skeleton("medium")
+
+        # The skin's layer, never built: its boxes per bone follow the joint poses that
+        # update writes.
         skin = None
-        if (
-            self.skin is not None
-        ):  # never built: its boxes per bone follow the joint poses that update writes
+        if self.skin is not None:
             skin = SkinnedMeshLayer(
-                "skin", self.skin.vertices, faces=self.skin.faces, weights=self.skin.weights,
+                "skin", self.skin.vertices, faces=self.skin.faces,
+                weights=self.skin.weights,
                 bind_poses=self._solve(self.skin.bind)[1][0], bone_poses=self._poses,
             )  # fmt: skip
+
         return _Fit(
             radii=radii,
             bodies=[attached.body for attached in shapes],
@@ -1148,9 +1168,9 @@ class RobotVisual(Layer):
             sizes=np.array(
                 [_sizes(attached.shape) for attached in shapes], dtype=np.float64
             ).reshape(-1, 6),
-            points=torch.cat(points)
-            if points
-            else torch.zeros(0, 3, dtype=torch.float64),
+            points=(
+                torch.cat(points) if points else torch.zeros(0, 3, dtype=torch.float64)
+            ),
             point_bodies=point_bodies,
             skeleton=skeleton,
             keep={
@@ -1162,9 +1182,13 @@ class RobotVisual(Layer):
             skin=skin,
         )
 
+    # The switch is the main operand, so it is positional.
     @override
-    def set_visible(self, visible: bool) -> None:  # noqa: FBT001 - the switch is the main operand
-        """Show or hide the robot; shown, it is caught up to its viewer's step, as ``Viewer.set_visible`` does."""
+    def set_visible(self, visible: bool) -> None:  # noqa: FBT001
+        """Show or hide the robot.
+
+        Shown, it is caught up to its viewer's step, as `Viewer.set_visible` does.
+        """
         super().set_visible(visible)
         self._apply()
         if visible:
@@ -1178,31 +1202,48 @@ class RobotVisual(Layer):
         super().dispose()
 
 
-# ------------------------------------------------------------------------------------------------ mesh files
+# --------------------------------------------------------------------------- mesh files
 
 
 def load_meshes(
     geometry: Geometry, *, root: str | Path | None = None, collision: bool = False
 ) -> list[MeshSpec]:
-    """The display shapes of ``geometry``, or its collision shapes with ``collision=True``, as arrays: one
-    ``MeshSpec`` per shape, in description order, for code that needs a robot's surface without a viewer.
+    """Load the display or collision shapes of `geometry` as arrays.
 
-    Each spec holds ``vertices (V, 3)`` (float32, scaled) in the shape's own frame, ``faces (F, 3)``, the ``body``
-    (a joint id: the body hangs on that joint's frame) and ``origin``, the shape's placement ``(7,)`` in that frame,
-    so ``se3.act(origin, vertices)`` gives the vertices in the body's frame. Mesh files are found as
-    ``RobotVisual(root=)`` finds them, under ``root`` (the description file or its folder, ``None`` for the working
-    directory) and each folder above it; primitives are tessellated. A file that is not found, does not load or has
-    no faces raises ``ModelError`` naming the body and the file; a ``geometry`` that is not a ``Geometry`` or a
-    ``collision`` that is not a bool, ``ArgumentError``. ``RigidMeshLayer(name, specs, body_poses=)`` draws the result.
+    This is for code that needs a robot's surface without a viewer. Mesh files are
+    found as `RobotVisual(root=)` finds them, under `root` and each folder above it.
+    Primitives are tessellated. `RigidMeshLayer(name, specs, body_poses=)` draws the
+    result.
+
+    Args:
+        geometry: The shapes to load.
+        root: The description file or its folder, `None` for the working directory.
+        collision: `True` loads the collision shapes instead of the display shapes.
+
+    Returns:
+        One `MeshSpec` per shape, in description order. Each spec holds `vertices`
+        (V, 3) (float32, scaled) in the shape's own frame, `faces` (F, 3), the `body`
+        (a joint id: the body hangs on that joint's frame) and `origin`, the shape's
+        (7,) placement in that frame. So `se3.act(origin, vertices)` gives the
+        vertices in the body's frame.
+
+    Raises:
+        ModelError: A file that is not found, does not load or has no faces. The
+            message names the body and the file.
+        ArgumentError: A `geometry` that is not a `Geometry`, or a `collision` that
+            is not a bool.
     """
     if not isinstance(geometry, Geometry):
         raise ArgumentError(
-            f"load_meshes takes a Geometry (io.load_geometry), got {type(geometry).__name__}"
+            "load_meshes takes a Geometry (io.load_geometry), "
+            f"got {type(geometry).__name__}"
         )
     if not isinstance(collision, bool):
         raise ArgumentError(f"collision must be True or False, got {collision!r}")
+
+    # Each file is read once, however many shapes name it.
     folder = None if root is None else Path(root)
-    read: dict[str, Any] = {}  # each file once, however many shapes name it
+    read: dict[str, Any] = {}
 
     def load(body: int, mesh: Mesh) -> Any:
         if mesh.uri not in read:
@@ -1219,8 +1260,14 @@ def load_meshes(
 
 
 def _read_mesh(body: int, uri: str, root: Path | None) -> Any:
-    """The ``trimesh.Trimesh`` of the mesh file ``uri`` on ``body`` (``_mesh_file``), before its scale.
-    ``ModelError`` names the body and the file when it is not found, does not load or has no faces."""
+    """Read the `trimesh.Trimesh` of the mesh file `uri` on `body`.
+
+    The mesh is before its scale. `_mesh_file` finds the file.
+
+    Raises:
+        ModelError: The file is not found, does not load or has no faces. The message
+            names the body and the file.
+    """
     with needs_extra("meshes"):
         import trimesh  # noqa: PLC0415 - optional dependency, imported at the boundary
 
@@ -1235,11 +1282,20 @@ def _read_mesh(body: int, uri: str, root: Path | None) -> Any:
 
 
 def _mesh_file(body: int, uri: str, root: Path | None) -> Path:
-    """The file a mesh ``uri`` names: as written when absolute, else under ``root`` (a description file or its
-    folder) or a folder above it; ``package://<package>/<path>`` is tried with and without its package folder."""
+    """Find the file a mesh `uri` names.
+
+    An absolute path is taken as written. Otherwise the file is under `root` (a
+    description file or its folder) or a folder above it.
+    `package://<package>/<path>` is tried with and without its package folder.
+
+    Raises:
+        ModelError: No such file under `root` or a folder above it.
+    """
     path = Path(uri.removeprefix("package://"))
     if path.is_absolute():
         return path
+
+    # The path as written, and without its package folder.
     relative = [
         path,
         *(
@@ -1258,13 +1314,22 @@ def _mesh_file(body: int, uri: str, root: Path | None) -> Path:
         for candidate in relative:
             if (folder / candidate).is_file():
                 return folder / candidate
+
     raise ModelError(
-        f"body {body}: mesh {uri!r} is not a file under {start} or a folder above it; pass root=, the description file"
+        f"body {body}: mesh {uri!r} is not a file under {start} or a folder above "
+        "it; pass root=, the description file"
     )
 
 
 def _centers(model: Model, spheres: RobotSpheres, poses: torch.Tensor) -> np.ndarray:
-    """World centres ``(..., S, 3)`` of ``spheres`` at joint poses ``(..., njoints, 7)``."""
+    """Place the centres of `spheres` in the world at the joint poses.
+
+    Args:
+        poses: (..., njoints, 7) joint poses.
+
+    Returns:
+        (..., S, 3) world centres.
+    """
     ids = spheres.frame_ids.tolist()
     parents = [model.frame_parent_joint_ids[f] for f in ids]
     frames = se3.compose(poses[..., parents, :], model.frame_placements[ids].to(poses))
@@ -1272,15 +1337,21 @@ def _centers(model: Model, spheres: RobotSpheres, poses: torch.Tensor) -> np.nda
 
 
 def _axes(world: np.ndarray) -> np.ndarray:
-    """``(N, 3, 3)``: row ``k`` holds the absolute world components of axis ``k`` of each pose of ``world (N, 7)``."""
-    rotations, eye = (
-        torch.from_numpy(world[:, None, 3:]),
-        torch.from_numpy(np.eye(3, dtype=world.dtype)),
-    )
-    return np.abs(so3.act(rotations, eye).numpy())
+    """Return the absolute world components of each pose's axes.
+
+    Args:
+        world: (N, 7) poses.
+
+    Returns:
+        (N, 3, 3) axes: row k holds the absolute world components of axis k.
+    """
+    rotations = torch.from_numpy(world[:, None, 3:])
+    eye = torch.from_numpy(np.eye(3, dtype=world.dtype))
+    axes = so3.act(rotations, eye).numpy()
+    return np.abs(axes)
 
 
-#: Per unit mesh, its half extent along x, y and z over its scale, read off the mesh.
+# Per unit mesh, its half extent along x, y and z over its scale, read off the mesh.
 _HALF_EXTENT = {
     mesh: np.abs(unit()[0]).max(axis=0)
     for mesh, unit in (
@@ -1294,42 +1365,48 @@ _HALF_EXTENT = {
 @final
 @dataclass(frozen=True)
 class _Fit:
-    """What ``RobotVisual.bounds`` reads that no step changes."""
+    """What `RobotVisual.bounds` reads that no step changes.
 
-    radii: np.ndarray  # (S, 1): the radius of each collision sphere
-    bodies: list[int]  # per collision shape that is not a mesh, the body it is on
-    placements: torch.Tensor  # (P, 7): its placement on that body
-    sizes: np.ndarray  # (P, 6): what its world box needs (``_sizes``)
-    points: (
-        torch.Tensor
-    )  # (K, 3): the extreme vertices of the collision meshes, each in its body's frame
-    point_bodies: list[int]  # (K,): the body each is on
-    skeleton: Skeleton  # the medium skeleton
-    keep: dict[
-        str, np.ndarray
-    ]  # per unit mesh, (N,): whether a block is on a body that no sphere or shape covers
-    skin: (
-        SkinnedMeshLayer | None
-    )  # the skin's layer, never built, for its boxes per bone
+    Attributes:
+        radii: (S, 1) radius of each collision sphere.
+        bodies: The body of each collision shape that is not a mesh.
+        placements: (P, 7) placement of each such shape on its body.
+        sizes: (P, 6) what each such shape's world box needs (`_sizes`).
+        points: (K, 3) extreme vertices of the collision meshes, each in its body's
+            frame.
+        point_bodies: The body of each extreme vertex, K entries.
+        skeleton: The medium skeleton.
+        keep: Per unit mesh, an (N,) mask of the blocks on a body that no sphere or
+            shape covers.
+        skin: The skin's layer, never built, for its boxes per bone.
+    """
+
+    radii: np.ndarray
+    bodies: list[int]
+    placements: torch.Tensor
+    sizes: np.ndarray
+    points: torch.Tensor
+    point_bodies: list[int]
+    skeleton: Skeleton
+    keep: dict[str, np.ndarray]
+    skin: SkinnedMeshLayer | None
 
 
 def _sizes(shape: Any) -> list[float]:
-    """What the world box of a primitive needs: its half extents (3), the half length and radius of a round side
-    along its z, and the radius of a ball swept round it."""
+    """Return what the world box of a primitive needs.
+
+    These are its half extents (3), the half length and radius of a round side along
+    its z, and the radius of a ball swept round it.
+    """
     if isinstance(shape, Box):
         return [*(np.asarray(shape.size, dtype=np.float64) / 2.0), 0.0, 0.0, 0.0]
     if isinstance(shape, Sphere):
         return [0.0, 0.0, 0.0, 0.0, 0.0, shape.radius]
     if isinstance(shape, Cylinder):
         return [0.0, 0.0, 0.0, shape.length / 2.0, shape.radius, 0.0]
-    return [
-        0.0,
-        0.0,
-        0.0,
-        shape.length / 2.0,
-        0.0,
-        shape.radius,
-    ]  # a capsule: a ball swept along a segment
+
+    # A capsule: a ball swept along a segment.
+    return [0.0, 0.0, 0.0, shape.length / 2.0, 0.0, shape.radius]
 
 
 def _shape_spec(
@@ -1341,22 +1418,25 @@ def _shape_spec(
     own_colors: bool,
     margin: float = 0.0,
 ) -> MeshSpec:
-    """One shape as a ``MeshSpec``: a mesh file's trimesh from ``load`` (``RobotVisual._mesh``), a primitive
-    tessellated by trimesh; each vertex moved ``margin`` metres out along its normal."""
+    """Make a `MeshSpec` of one shape.
+
+    A mesh file's trimesh comes from `load` (`RobotVisual._mesh`), and trimesh
+    tessellates a primitive. Each vertex moves `margin` metres out along its normal.
+    """
     with needs_extra("meshes"):
         import trimesh  # noqa: PLC0415 - optional dependency, imported at the boundary
         from trimesh.visual.material import empty_material  # noqa: PLC0415
 
     source = None
     if isinstance(shape, Mesh):
-        mesh = load(
-            body, shape
-        ).copy()  # the loaded one stays unscaled for the next shape that names its file
+        # A copy: the loaded one stays unscaled for the next shape that names its file.
+        mesh = load(body, shape).copy()
         mesh.apply_scale(shape.scale)
-        visual = mesh.visual  # a texture or more than one vertex or face colour: the mesh keeps its own look, but not
-        kind = (
-            None if visual is None else visual.kind
-        )  # trimesh's grey stand-in for a missing material file (black)
+
+        # A texture or more than one vertex or face colour: the mesh keeps its own
+        # look, but not trimesh's grey stand-in for a missing material file (black).
+        visual = mesh.visual
+        kind = None if visual is None else visual.kind
         textured = kind == "texture" and hash(visual.material) != hash(empty_material())
         colors = (
             visual.vertex_colors
@@ -1377,9 +1457,12 @@ def _shape_spec(
         mesh = trimesh.creation.icosphere(subdivisions=2, radius=shape.radius)
     else:
         mesh = trimesh.creation.capsule(radius=shape.radius, height=shape.length)
+
     own = shape.color[:3] if own_colors and shape.color is not None else color
     vertices = mesh.vertices + margin * mesh.vertex_normals if margin else mesh.vertices
     return MeshSpec(
-        np.asarray(vertices, dtype=np.float32), np.asarray(mesh.faces, dtype=np.uint32), body=body,
-        origin=np.asarray(shape.placement, dtype=np.float32), color=own, trimesh=source,
+        np.asarray(vertices, dtype=np.float32),
+        np.asarray(mesh.faces, dtype=np.uint32), body=body,
+        origin=np.asarray(shape.placement, dtype=np.float32), color=own,
+        trimesh=source,
     )  # fmt: skip
