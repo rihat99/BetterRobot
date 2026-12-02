@@ -245,11 +245,14 @@ def load_spheres(
             'radii, and "ignore": [[frame, frame, reason], ...]'
         )
 
-    frame_spheres = {
-        frame: [(row[:3], row[3]) for row in entries]
-        for frame, entries in spheres.items()
-    }
-    robot = RobotSpheres.from_frames(model, frame_spheres)
+    # The table stays inline: pyright infers its type from the parameter only there.
+    robot = RobotSpheres.from_frames(
+        model,
+        {
+            frame: [(row[:3], row[3]) for row in entries]
+            for frame, entries in spheres.items()
+        },
+    )
     return robot, [(first, second) for first, second, _ in ignore]
 
 
