@@ -15,10 +15,15 @@ ROBOTS = Path(__file__).resolve().parents[1] / "fixtures" / "robots"
     ids=lambda p: p.name,
 )
 def test_robot_fixture_has_licence_and_provenance(robot: Path) -> None:
-    """``LICENSE`` is the upstream licence; ``README.md`` states source, version, licence and changes."""
+    """Each tracked robot folder holds a `LICENSE` and a `README.md` file.
+
+    `LICENSE` is the upstream licence. `README.md` states source, version, licence
+    and changes.
+    """
     missing = [
         name for name in ("LICENSE", "README.md") if not (robot / name).is_file()
     ]
     assert not missing, (
-        f"tests/fixtures/robots/{robot.name} lacks {missing}: copy the upstream licence, write the provenance"
+        f"tests/fixtures/robots/{robot.name} lacks {missing}: "
+        "copy the upstream licence, write the provenance"
     )
