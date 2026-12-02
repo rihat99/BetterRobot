@@ -1,7 +1,7 @@
-"""Display a branching tree built with ``ModelBuilder`` as a skeleton.
+"""Display a branching tree built with `ModelBuilder` as a skeleton.
 
-The viewer works on a robot built in Python, with no URDF and no geometry: ``RobotVisual`` draws the joints
-and the bones between them.
+The viewer works on a robot built in Python, with no URDF and no geometry: `RobotVisual`
+draws the joints and the bones between them.
 
 Usage:
     uv run python examples/07_branching_tree_body.py [--no-viewer | --check]
@@ -16,7 +16,11 @@ from better_robot.model import JointSpherical
 
 
 def make_branching_tree() -> br.Model:
-    """A 24-body tree: a free-flyer root and 23 spherical joints, each 15 cm above its parent."""
+    """Build a 24-body tree of a free-flyer root and 23 spherical joints.
+
+    Each joint sits 15 cm above its parent.
+    """
+    # The parent index of each body, -1 for the root.
     names = [f"j{index}" for index in range(24)]
     parents = (
         -1,
@@ -44,9 +48,11 @@ def make_branching_tree() -> br.Model:
         20,
         21,
     )
+
     builder = br.ModelBuilder("branching_tree")
     for name in names:
         builder.add_body(name)
+
     builder.add_joint("root", kind=br.JointFreeFlyer(), parent="world", child=names[0])
     for index in range(1, len(names)):
         builder.add_joint(
@@ -56,6 +62,7 @@ def make_branching_tree() -> br.Model:
             child=names[index],
             origin=torch.tensor([0.0, 0.0, 0.15, 0.0, 0.0, 0.0, 1.0]),
         )
+
     return br.io.build_model(builder.finalize())
 
 
@@ -73,7 +80,8 @@ def main() -> None:
 
     model = make_branching_tree()
     print(
-        f"Branching-tree body: njoints={model.njoints}, nq={model.nq}, nframes={model.nframes}"
+        f"Branching-tree body: njoints={model.njoints}, nq={model.nq}, "
+        f"nframes={model.nframes}"
     )
 
     # Forward kinematics at neutral pose
@@ -87,13 +95,14 @@ def main() -> None:
             if args.check
             else br.Viewer(port=8081)
         )
-        viewer.add(
-            br.viewer.RobotVisual(model)
-        )  # no meshes for a programmatic body: the skeleton
+
+        # No meshes for a programmatic body: the skeleton.
+        viewer.add(br.viewer.RobotVisual(model))
         viewer.show()
         if args.check:
             print(f"{len(viewer.layers)} layers built on the stand-in server")
             return
+
         print(f"\nOpening viewer at {viewer.url} — press Ctrl-C to exit.")
         viewer.serve()
     else:
