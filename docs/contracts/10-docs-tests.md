@@ -21,6 +21,10 @@ def integrate(model: Model, q: Tensor, v: Tensor) -> Tensor:
     """Advance a configuration by a tangent step."""
 ```
 
+`C-DOC-4` ("No Sphinx roles in docstrings") is retired and its ID is not reused: the owner retired it on 2 December
+2026, and its rule, plain backticks or an mkdocstrings cross-reference and never a Sphinx role, is the last sentence of
+this rule's first paragraph, which review checks.
+
 Enforcement: `tests/contract/test_ruff_ratchets.py` (ruff's `D1` rules on `src/`: every public name has a
 docstring); `[review]` (the shapes and the citations in it).
 

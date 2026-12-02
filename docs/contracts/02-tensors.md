@@ -36,6 +36,9 @@ for b in range(q.shape[0]):
     out[b] = step(q[b])
 ```
 
+`C-TENS-3` ("Shapes in docstrings") is retired and its ID is not reused: the owner retired it on 2 December 2026, and
+its rule, the shape of every tensor parameter and result in the docstring, is part of `C-DOC-1`, which review checks.
+
 Enforcement: `tests/contract/test_dtype_device.py` (runs each of those functions with inputs `(n,)`, `(2, n)` and
 `(3, 1, n)` and compares every batch element with its call alone); `[review]` for new code.
 
