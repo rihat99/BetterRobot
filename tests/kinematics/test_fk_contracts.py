@@ -1,7 +1,7 @@
-"""Contracts for the batched forward-kinematics pass behind ``forward_kinematics``.
+"""Contracts for the batched FK pass behind `forward_kinematics`.
 
 Parity against a hand-computed chain, the canonical-sign quaternion property and
-``torch.func`` (jacrev/jacfwd) agreement on a mixed-kind model.
+`torch.func` (jacrev/jacfwd) agreement on a mixed-kind model.
 
 All tests are float32 with loose tolerances (the library's target precision).
 """
@@ -25,10 +25,12 @@ from better_robot.model import (
 
 
 def _pose(x: float = 0.0, y: float = 0.0, z: float = 0.0) -> torch.Tensor:
+    """Return the (7,) pose at (x, y, z) with the identity rotation."""
     return torch.tensor([x, y, z, 0.0, 0.0, 0.0, 1.0])
 
 
 def _rot_z(angle: float) -> torch.Tensor:
+    """Return the (3, 3) float32 rotation by `angle` about z."""
     cos, sin = math.cos(angle), math.sin(angle)
     return torch.tensor(
         [[cos, -sin, 0.0], [sin, cos, 0.0], [0.0, 0.0, 1.0]],
@@ -37,10 +39,14 @@ def _rot_z(angle: float) -> torch.Tensor:
 
 
 def _mixed_kind_model() -> "object":
-    """Free-flyer root, then revolute, prismatic, spherical, revolute joints."""
+    """Build the mixed-kind model.
+
+    It has a free-flyer root, then revolute, prismatic, spherical, revolute joints.
+    """
     builder = ModelBuilder("mixed_kind")
     for body in ("base", "l1", "l2", "l3", "l4"):
         builder.add_body(body, mass=1.0)
+
     builder.add_joint("ff", kind=JointFreeFlyer(), parent="world", child="base")
     builder.add_joint(
         "rev_z",
@@ -49,6 +55,7 @@ def _mixed_kind_model() -> "object":
         child="l1",
         origin=_pose(0.1, 0.0, 0.05),
     )
+
     builder.add_joint(
         "pris_x",
         kind=JointPrismatic(axis=(1.0, 0.0, 0.0)),
@@ -56,6 +63,7 @@ def _mixed_kind_model() -> "object":
         child="l2",
         origin=_pose(0.1, 0.0, 0.0),
     )
+
     builder.add_joint(
         "sph",
         kind=JointSpherical(),
@@ -63,6 +71,7 @@ def _mixed_kind_model() -> "object":
         child="l3",
         origin=_pose(0.1, 0.0, 0.0),
     )
+
     builder.add_joint(
         "rev_y",
         kind=JointRevolute(axis=(0.0, 1.0, 0.0)),
@@ -70,12 +79,20 @@ def _mixed_kind_model() -> "object":
         child="l4",
         origin=_pose(0.1, 0.0, 0.0),
     )
+
     return build_model(builder.finalize())
 
 
 def _random_config(
     model, *, batch: tuple[int, ...] = (), scale: float = 1.0, seed: int = 0
 ) -> torch.Tensor:
+    """Sample configurations a random float32 tangent away from neutral.
+
+    Each tangent coordinate lies in [-scale, scale].
+
+    Returns:
+        (*batch, nq) contiguous configurations.
+    """
     generator = torch.Generator().manual_seed(seed)
     tangent = (torch.rand(*batch, model.nv, generator=generator) - 0.5) * 2.0 * scale
     q_neutral = model.q_neutral.expand(*batch, model.nq)
@@ -94,6 +111,7 @@ def test_matrix_fk_matches_hand_computed_two_link_chain() -> None:
         child="link1",
         origin=_pose(0.2, 0.0, 0.0),
     )
+
     builder.add_joint(
         "j2",
         kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
@@ -131,11 +149,11 @@ def test_matrix_fk_matches_hand_computed_two_link_chain() -> None:
 def test_matrix_fk_emits_canonical_sign_quaternions() -> None:
     """FK returns the Shepperd canonical quaternion for every pose.
 
-    The chosen canon is the fixed point of ``so3.from_matrix ∘ so3.to_matrix``:
-    a rotation maps to one deterministic representative, so a returned ``q``
-    already satisfies ``q == from_matrix(to_matrix(q))`` (never ``-q``). Feeding
-    the flipped ``-q`` collapses back to the same ``q``, proving the sign choice
-    is deterministic rather than input-dependent.
+    The chosen canon is the fixed point of `so3.from_matrix ∘ so3.to_matrix`: a
+    rotation maps to one deterministic representative. So a returned `q` already
+    satisfies `q == from_matrix(to_matrix(q))` (never `-q`). Feeding the flipped `-q`
+    collapses back to the same `q`, proving the sign choice is deterministic rather
+    than input-dependent.
     """
     model = _mixed_kind_model()
     # Large tangents so world rotations exceed the qw>0 hemisphere and exercise
@@ -157,6 +175,7 @@ def test_matrix_fk_jacrev_equals_jacfwd_on_mixed_kinds() -> None:
     q = _random_config(model, scale=1.0, seed=5)
 
     def scalar(config: torch.Tensor) -> torch.Tensor:
+        """Sum every joint pose and every frame pose at `config`."""
         result = forward_kinematics(model, config)
         return result.joint_poses.sum() + result.frame_poses.sum()
 
