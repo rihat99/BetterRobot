@@ -1812,16 +1812,22 @@ def _limit_arc(
 def _clusters(
     tree: _Tree, recipe: SkeletonRecipe
 ) -> tuple[dict[int, list[int]], dict[int, int], set[int]]:
-    """Clusters of close joints: ``(members per cluster, cluster of each glyph, clusters not drawn)``.
+    """Group close joints into clusters.
 
-    Two joints share a cluster when they are parent and child, or siblings, and closer than ``cluster`` times the
-    robot's size; a joint drawn as a glyph of its kind is a cluster of its own. With ``twists=False`` a lone twist
-    joint is not drawn.
+    Two joints share a cluster when they are parent and child, or siblings, and
+    closer than `cluster` times the robot's size. A joint drawn as a glyph of its kind
+    is a cluster of its own. With `twists=False` a lone twist joint is not drawn.
+
+    Returns:
+        `(members, cluster, skipped)`: the members of each cluster, the cluster of
+        each glyph, and the clusters not drawn.
     """
+    # Union-find: each joint joins its parent and its earlier siblings when close.
     label = {j: j for j in tree.glyphs}
     close = recipe.cluster * tree.scale if recipe.glyphs == "ball" else 0.0
 
     def find(j: int) -> int:
+        """Return the label of the cluster of joint `j`."""
         while label[j] != j:
             j = label[j]
         return j
@@ -1835,6 +1841,8 @@ def _clusters(
     members: dict[int, list[int]] = {}
     for j in tree.glyphs:
         members.setdefault(cluster[j], []).append(j)
+
+    # A lone joint with one ball after it is not drawn when it twists its limb.
     lone = (
         []
         if recipe.twists
@@ -1844,33 +1852,46 @@ def _clusters(
         c: tree.children[c]
         for c in lone
         if len({cluster[j] for j in tree.children[c]}) == 1
-    }  # one ball after it
+    }
     return members, cluster, {c for c, after in one.items() if _twists(tree, c, after)}
 
 
 def _stick_figure(
-    tree: _Tree, recipe: SkeletonRecipe, rows: _Rows, clouds: Mapping[int, list[_Cloud]], *,
-    factor: Mapping[int, float],
-    glyphs: tuple[Mapping[int, float], Mapping[int, float], Mapping[int, float]] | None = None,
+    tree: _Tree, recipe: SkeletonRecipe, rows: _Rows,
+    clouds: Mapping[int, list[_Cloud]], *, factor: Mapping[int, float],
+    glyphs: tuple[
+        Mapping[int, float], Mapping[int, float], Mapping[int, float]
+    ] | None = None,
 ) -> None:  # fmt: skip
-    """Sticks between the joints, and a ball per cluster of close joints.
+    """Add sticks between the joints, and a ball per cluster of close joints.
 
-    A ball sits at the mean of its member origins at every step; the cluster of a free-flyer root is rigid in the
-    root body and drawn as a cube. A ball is at most 0.4 of its shortest stick, and a stick never thicker than the
-    balls it joins (a rod beside glyphs: than 1 / 2.5 of them). A leaf joint gets a stick on to the end of its body
-    (``_knob``) and a small ball there, rigid in its frame: a foot stands on the ground, a hand and a finger have their length. A trunk's
-    head (``_heads``) is a ball as small as a joint's on a stick from the trunk; neither without ``recipe.bodies``. Then a ball takes the mean
-    ``factor`` (``joint_size``) of its joints; a ball of factor 0, or of mimic joints only (``_mimic``), is not
-    drawn, and its sticks keep their thickness.
+    A ball sits at the mean of its member origins at every step. The cluster of a
+    free-flyer root is rigid in the root body and drawn as a cube. A ball is at most
+    0.4 of its shortest stick, and a stick is never thicker than the balls it joins
+    (a rod beside glyphs: than 1 / 2.5 of them).
 
-    With ``glyphs``, the slide, drawn radius and undrawn radius of every joint (``build_skeleton``), each joint is
-    its own cluster and draws the glyph of its kind instead of a ball, its sticks meeting at the glyph's centre; a
-    chain ends in a round cap of its last rod's width and a head is a ``head`` in the rods' shade, as no ball
-    beside the drums may read as a joint.
+    A leaf joint gets a stick on to the end of its body (`_knob`) and a small ball
+    there, rigid in its frame: a foot stands on the ground, a hand and a finger have
+    their length. A trunk's head (`_heads`) is a ball as small as a joint's on a
+    stick from the trunk. Neither is drawn without `recipe.bodies`. Then a ball takes
+    the mean `factor` (`joint_size`) of its joints. A ball of factor 0, or of mimic
+    joints only (`_mimic`), is not drawn, and its sticks keep their thickness.
+
+    With `glyphs`, each joint is its own cluster and draws the glyph of its kind
+    instead of a ball, its sticks meeting at the glyph's centre. A chain ends in a
+    round cap of its last rod's width, and a head is a `head` in the rods' shade, as
+    no ball beside the drums may read as a joint.
+
+    Args:
+        factor: The `joint_size` factor of each glyph.
+        glyphs: The slide, drawn radius and undrawn radius of every joint, from
+            `build_skeleton`, or None for balls.
     """
     members, cluster, skipped = _clusters(tree, recipe)
     radius, share, anchor, base = {}, {}, {}, {}
     center, frame = _placed(tree, glyphs[0]) if glyphs is not None else ({}, {})
+
+    # The anchor, radius and factor of each drawn cluster.
     for c, joints in members.items():
         if c in skipped:
             continue
@@ -1888,17 +1909,16 @@ def _stick_figure(
         floating = [j for j in joints if tree.kind[j] == "free" and tree.group[j] == 0]
         if floating:
             base[c] = floating[0]
-        rigid = (
-            c if glyphs is not None else base.get(c)
-        )  # a glyph's centre lies on its joint's axis
+        # A glyph's centre lies on its joint's axis.
+        rigid = c if glyphs is not None else base.get(c)
         anchor[c] = (
             rows.anchor({j: 1.0 / len(joints) for j in joints}, where)
             if rigid is None
             else rows.point(rigid, where)
         )
-    tip = (
-        "knob" if glyphs is None else "head"
-    )  # beside drums a head is pale: a ball there is no joint
+
+    # Beside drums a head is pale: a ball there is no joint.
+    tip = "knob" if glyphs is None else "head"
     heads = _heads(tree, recipe, rows, clouds, part=tip) if recipe.bodies else {}
     crowned = _crowns(tree, clouds, heads) if recipe.bodies else {}
     sticks = _sticks(
@@ -1910,10 +1930,11 @@ def _stick_figure(
         anchor=anchor,
         bodies=recipe.bodies,
     )
+
+    # A ball is at most _FIXED_CAP of its shortest stick. A glyph is sized by the
+    # slide rule instead.
     ends: dict[int, list[float]] = {}
-    for start, end, _ in (
-        sticks if glyphs is None else ()
-    ):  # a glyph is sized by the slide rule instead
+    for start, end, _ in sticks if glyphs is None else ():
         length = float(np.linalg.norm(rows.where[end] - rows.where[start]))
         for a in (start, end) if length > 0.01 * tree.scale else ():
             ends.setdefault(a, []).append(length)
@@ -1921,6 +1942,8 @@ def _stick_figure(
         anchor[c]: min(radius[c], _FIXED_CAP * min(ends.get(anchor[c], [np.inf])))
         for c in radius
     }
+
+    # A stick on to the end of each leaf's body.
     capped: set[int] = set()
     for j in (j for j in tree.glyphs if not tree.children[j] and recipe.bodies):
         a = anchor[cluster[j]]
@@ -1941,6 +1964,8 @@ def _stick_figure(
             else set()
         )
         sticks += knob
+
+    # The ball or glyph of each cluster.
     ball = {
         anchor[c]: glyphs[1][c] if glyphs is not None else share[c] * drawn[anchor[c]]
         for c in radius
@@ -1950,9 +1975,9 @@ def _stick_figure(
             _glyph(tree, recipe, rows, c, center[c], frame[c], ball[a])
         elif ball[a] > 0.0:
             _ball(tree, rows, a, ball[a], members[c][0], base.get(c))
-    part = (
-        "stick" if glyphs is None else "rod"
-    )  # between glyphs a rod, in the pale bone shade
+
+    # The sticks. Between glyphs a stick is a rod, in the pale bone shade.
+    part = "stick" if glyphs is None else "rod"
     for start, end, owner in sticks:
         balls = [
             ball[a] / (1.0 if glyphs is None else _ROD)
@@ -1961,9 +1986,9 @@ def _stick_figure(
         ]
         side = min([recipe.bones * tree.reference, *balls])
         rows.stick(start, end, side, owner, part=part)
-        if (
-            end in capped
-        ):  # the rod that ends a chain beside drums ends round, in a cap no wider than itself
+        # The rod that ends a chain beside drums ends round, in a cap no wider than
+        # itself.
+        if end in capped:
             rows.add(
                 "balls", "cap", owner, rows.where[end], (side, side, side), owner=owner
             )
