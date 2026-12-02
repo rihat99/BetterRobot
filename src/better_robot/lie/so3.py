@@ -1,10 +1,11 @@
-"""SO(3) group operations on ``(..., 4)`` unit quaternions ``[qx, qy, qz, qw]`` (scalar last).
+"""SO(3) group operations on `(..., 4)` unit quaternions.
 
-Tangents are ``(..., 3)`` rotation vectors ``[wx, wy, wz]`` (axis times angle, radians). ``compose(a, b)`` equals
-the matrix product ``R_a @ R_b``; ``inverse(q)`` is the conjugate. ``exp`` maps a rotation vector to a quaternion
-and ``log`` returns the rotation vector with angle in ``[0, pi]``; ``q`` and ``-q`` give the same ``log``. Euler
-helpers use ``Rz(yaw) @ Ry(pitch) @ Rx(roll)`` with input ``[roll, pitch, yaw]``. Leading batch axes broadcast;
-dtype and device are preserved.
+A quaternion is `[qx, qy, qz, qw]`, scalar last. Tangents are `(..., 3)` rotation
+vectors `[wx, wy, wz]` (axis times angle, radians). `compose(a, b)` equals the matrix
+product `R_a @ R_b`, and `inverse(q)` is the conjugate. `exp` maps a rotation vector to
+a quaternion and `log` returns the rotation vector with angle in `[0, pi]`. `q` and
+`-q` give the same `log`. Euler helpers use `Rz(yaw) @ Ry(pitch) @ Rx(roll)` with input
+`[roll, pitch, yaw]`. Leading batch axes broadcast, and dtype and device are preserved.
 """
 
 from __future__ import annotations
@@ -16,27 +17,39 @@ import torch
 from .checks import check_tensor, check_tensors
 
 
-# Below these cutoffs on theta squared, exp uses two-term series whose first dropped term stays below the dtype's
-# rounding. Above them the closed forms are exact in value; their second derivatives lose about eps / theta.
+# Below these cutoffs on theta squared, exp uses two-term series whose first dropped
+# term stays below the dtype's rounding. Above them the closed forms are exact in
+# value; their second derivatives lose about eps / theta.
 _TAYLOR_THETA2_FP32 = 1e-5
 _TAYLOR_THETA2_FP64 = 1e-8
-# log uses its series below these cutoffs on tan²(theta / 2), about s² with s = sin(theta / 2), where the series' first
-# dropped term in the second derivative (about 3.6 s³) meets the closed form's rounding there (about eps / s).
+# log uses its series below these cutoffs on tan²(theta / 2), about s² with
+# s = sin(theta / 2), where the series' first dropped term in the second derivative
+# (about 3.6 s³) meets the closed form's rounding there (about eps / s).
 _LOG_SERIES_FP32 = 2e-4
 _LOG_SERIES_FP64 = 1e-8
 
 
 def _taylor_theta2(dtype: torch.dtype) -> float:
-    """Return the small-angle ``theta²`` cutoff for ``dtype``.
+    """Return the small-angle `theta²` cutoff for `dtype`.
 
-    The dtype branch is static under ``torch.compile``. Lower-precision
-    floating dtypes use the fp32 cutoff rather than the fp64 one.
+    The dtype branch is static under `torch.compile`. Lower-precision floating dtypes
+    use the fp32 cutoff rather than the fp64 one.
     """
     return _TAYLOR_THETA2_FP64 if dtype == torch.float64 else _TAYLOR_THETA2_FP32
 
 
 def compose_raw(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
-    """`compose` without input checks, for checked inputs: the Hamilton product ``(..., 4), (..., 4) → (..., 4)``."""
+    """Compute `compose` without input checks, for checked inputs.
+
+    It is the Hamilton product.
+
+    Args:
+        a: (..., 4) left quaternion.
+        b: (..., 4) right quaternion, applied first.
+
+    Returns:
+        (..., 4) product quaternion.
+    """
     ax, ay, az, aw = a.unbind(-1)
     bx, by, bz, bw = b.unbind(-1)
     qx = aw * bx + ax * bw + ay * bz - az * by
@@ -47,11 +60,19 @@ def compose_raw(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
 
 
 def to_matrix_raw(q: torch.Tensor) -> torch.Tensor:
-    """`to_matrix` without input checks, for checked inputs: ``(..., 4) → (..., 3, 3)``."""
+    """Compute `to_matrix` without input checks, for checked inputs.
+
+    Args:
+        q: (..., 4) unit quaternions.
+
+    Returns:
+        (..., 3, 3) rotation matrices.
+    """
     qx, qy, qz, qw = q.unbind(-1)
     xx, yy, zz = qx * qx, qy * qy, qz * qz
     xy, xz, yz = qx * qy, qx * qz, qy * qz
     wx, wy, wz = qw * qx, qw * qy, qw * qz
+
     return torch.stack(
         [
             torch.stack([1 - 2 * (yy + zz), 2 * (xy - wz), 2 * (xz + wy)], dim=-1),
@@ -63,35 +84,42 @@ def to_matrix_raw(q: torch.Tensor) -> torch.Tensor:
 
 
 def from_matrix_raw(R: torch.Tensor) -> torch.Tensor:
-    """`from_matrix` without input checks, for checked inputs: ``(..., 3, 3) → (..., 4)``.
+    """Compute `from_matrix` without input checks, for checked inputs.
 
-    Shepperd 1978: every row of ``4 q qᵀ`` is linear in ``R``, and row ``k`` is ``4 q_k q``. The row of ``qw`` when
-    ``trace > 0``, else of the component of the largest diagonal entry (the last of equal ones), divided by its norm
-    (at least 1) is ``q`` with that component positive, free of cancellation as ``qw → 0``; one gather,
+    Shepperd 1978: every row of `4 q qᵀ` is linear in `R`, and row `k` is `4 q_k q`.
+    The row of `qw` when `trace > 0`, else of the component of the largest diagonal
+    entry (the last of equal ones), divided by its norm (at least 1) is `q` with that
+    component positive, free of cancellation as `qw → 0`. It takes one gather and is
     differentiable.
+
+    Args:
+        R: (..., 3, 3) rotation matrices.
+
+    Returns:
+        (..., 4) unit quaternions.
     """
     diagonal = R.diagonal(dim1=-2, dim2=-1)  # (..., 3)
     trace = diagonal.sum(-1, keepdim=True)
     eye = torch.eye(3, dtype=R.dtype, device=R.device)
-    # 4 q_xyz q_xyzᵀ = R + Rᵀ + (1 - trace) I; 4 qw q_xyz = vee(R - Rᵀ); 4 qw² = 1 + trace.
+
+    # 4 q_xyz q_xyzᵀ = R + Rᵀ + (1 - trace) I, 4 qw q_xyz = vee(R - Rᵀ) and
+    # 4 qw² = 1 + trace.
     transpose = R.mT
     block = R + transpose + (1.0 - trace).unsqueeze(-1) * eye
-    skew = (R - transpose).flatten(
-        -2
-    )  # (..., 9); entries (2, 1), (0, 2), (1, 0) are 7, 2, 3
+    # The (..., 9) skew part, whose entries (2, 1), (0, 2), (1, 0) are 7, 2, 3.
+    skew = (R - transpose).flatten(-2)
     axial = torch.stack([skew[..., 7], skew[..., 2], skew[..., 3]], dim=-1)
-    rows = torch.cat(
-        [
-            torch.cat([block, axial.unsqueeze(-1)], dim=-1),
-            torch.cat([axial, 1.0 + trace], dim=-1).unsqueeze(-2),
-        ],
-        dim=-2,
-    )  # (..., 4, 4) = 4 q qᵀ
-    # argmax returns the first of equal entries; flipped, the last, which the sign rule above asks for.
-    index = torch.where(
-        trace > 0, 3, 2 - diagonal.flip(-1).argmax(-1, keepdim=True)
-    )  # (..., 1)
-    row = rows.gather(-2, index.unsqueeze(-1).expand(*index.shape, 4)).squeeze(-2)
+    top_rows = torch.cat([block, axial.unsqueeze(-1)], dim=-1)
+    last_row = torch.cat([axial, 1.0 + trace], dim=-1).unsqueeze(-2)
+    rows = torch.cat([top_rows, last_row], dim=-2)  # (..., 4, 4) = 4 q qᵀ
+
+    # argmax returns the first of equal entries; flipped, the last, which the sign rule
+    # above asks for.
+    positive_trace = trace > 0
+    last_largest = 2 - diagonal.flip(-1).argmax(-1, keepdim=True)
+    index = torch.where(positive_trace, 3, last_largest)  # (..., 1)
+    row_index = index.unsqueeze(-1).expand(*index.shape, 4)
+    row = rows.gather(-2, row_index).squeeze(-2)
     return row / row.norm(dim=-1, keepdim=True)
 
 
@@ -101,59 +129,107 @@ def identity(
     device: torch.device | None = None,
     dtype: torch.dtype = torch.float32,
 ) -> torch.Tensor:
-    """SO3 identity quaternion ``(*batch_shape, 4)``."""
+    """Return the SO3 identity quaternion.
+
+    Args:
+        batch_shape: Leading axes of the result.
+        device: Device of the result.
+        dtype: Dtype of the result.
+
+    Returns:
+        (*batch_shape, 4) identity quaternions.
+    """
     out = torch.zeros((*batch_shape, 4), device=device, dtype=dtype)
-    out[..., 3].fill_(
-        1.0
-    )  # a stored Python number would be read back with .item() on CUDA
+    # A stored Python number would be read back with .item() on CUDA.
+    out[..., 3].fill_(1.0)
     return out
 
 
 def compose(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
-    """SO3 composition. ``(..., 4), (..., 4) → (..., 4)``."""
+    """Compose two SO3 rotations, `R_a @ R_b`.
+
+    Args:
+        a: (..., 4) left quaternion.
+        b: (..., 4) right quaternion, applied first.
+
+    Returns:
+        (..., 4) product quaternion.
+    """
     check_tensors(a=(a, (4,)), b=(b, (4,)))
     return compose_raw(a, b)
 
 
 def inverse(q: torch.Tensor) -> torch.Tensor:
-    """SO3 inverse (the conjugate of a unit quaternion). ``(..., 4) → (..., 4)``."""
+    """Invert an SO3 rotation, the conjugate of a unit quaternion.
+
+    Args:
+        q: (..., 4) unit quaternions.
+
+    Returns:
+        (..., 4) inverse quaternions.
+    """
     check_tensor("q", q, shape=(4,))
     return inverse_raw(q)
 
 
 def inverse_raw(q: torch.Tensor) -> torch.Tensor:
-    """`inverse` without input checks, for checked inputs: ``(..., 4) → (..., 4)``."""
+    """Compute `inverse` without input checks, for checked inputs.
+
+    Args:
+        q: (..., 4) unit quaternions.
+
+    Returns:
+        (..., 4) inverse quaternions.
+    """
     return torch.cat([-q[..., :3], q[..., 3:]], dim=-1)
 
 
 def log(q: torch.Tensor) -> torch.Tensor:
-    """SO3 → so3 tangent. ``(..., 4) → (..., 3)``.
+    """Map an SO3 rotation to its so3 tangent.
 
-    A ``q`` of norm ``r >= 1e-6`` gives the log of ``q / r`` to rounding: the switch to the series depends on the
-    angle only. The zero quaternion gives zero.
+    A `q` of norm `r >= 1e-6` gives the log of `q / r` to rounding: the switch to the
+    series depends on the angle only. The zero quaternion gives zero.
+
+    Args:
+        q: (..., 4) quaternions.
+
+    Returns:
+        (..., 3) rotation vectors.
     """
     check_tensor("q", q, shape=(4,))
     return log_raw(q)
 
 
 def log_raw(q: torch.Tensor) -> torch.Tensor:
-    """`log` without input checks, for checked inputs: ``(..., 4) → (..., 3)``."""
+    """Compute `log` without input checks, for checked inputs.
+
+    Args:
+        q: (..., 4) quaternions.
+
+    Returns:
+        (..., 3) rotation vectors.
+    """
     q = torch.where(q[..., 3:4] < 0, -q, q)
     qxyz = q[..., :3]
     qw = q[..., 3:4]
     sin_half2 = (qxyz * qxyz).sum(dim=-1, keepdim=True)
-    # The series below tan²(theta / 2) = sin_half2 / qw² of the cutoff, whatever the norm of q; the zero quaternion
-    # (0 <= 0) takes it. The full branch sees sin_half2 = 1 there, a Python 1.0 in place of ones_like: one operator less.
+
+    # The series below tan²(theta / 2) = sin_half2 / qw² of the cutoff, whatever the
+    # norm of q; the zero quaternion (0 <= 0) takes it. The full branch sees
+    # sin_half2 = 1 there, a Python 1.0 in place of ones_like: one operator less.
     cutoff = _LOG_SERIES_FP64 if q.dtype == torch.float64 else _LOG_SERIES_FP32
     use_taylor = torch.addcmul(sin_half2, qw, qw, value=-cutoff) <= 0
     sin_half = torch.where(use_taylor, 1.0, sin_half2).sqrt()
 
     theta = 2.0 * torch.atan2(sin_half, qw)
     factor_full = theta / sin_half
-    # The full branch is 2 atan(s / qw) / s with s = |qxyz|; its series in s / qw is 2 / (qw + s² / (3 qw)) up to
-    # O((s / qw)⁴). Both formulas are unchanged when q is scaled, so the branches agree in value and in each partial
-    # derivative at the cutoff, also for a q of norm not exactly 1. The clamp keeps the zero quaternion (padding, a
-    # zeroed buffer) at a zero log with a finite gradient; it changes no q of squared norm above 1e-30.
+
+    # The full branch is 2 atan(s / qw) / s with s = |qxyz|; its series in s / qw is
+    # 2 / (qw + s² / (3 qw)) up to O((s / qw)⁴). Both formulas are unchanged when q is
+    # scaled, so the branches agree in value and in each partial derivative at the
+    # cutoff, also for a q of norm not exactly 1. The clamp keeps the zero quaternion
+    # (padding, a zeroed buffer) at a zero log with a finite gradient; it changes no q
+    # of squared norm above 1e-30.
     factor_taylor = (
         6.0 * qw / torch.addcmul(sin_half2, qw, qw, value=3.0).clamp(min=1e-30)
     )
@@ -162,18 +238,35 @@ def log_raw(q: torch.Tensor) -> torch.Tensor:
 
 
 def exp(w: torch.Tensor) -> torch.Tensor:
-    """so3 tangent → SO3. ``(..., 3) → (..., 4)``."""
+    """Map an so3 tangent to its SO3 rotation.
+
+    Args:
+        w: (..., 3) rotation vectors.
+
+    Returns:
+        (..., 4) unit quaternions.
+    """
     check_tensor("w", w, shape=(3,))
     return exp_raw(w)
 
 
 def exp_raw(w: torch.Tensor) -> torch.Tensor:
-    """`exp` without input checks, for checked inputs: ``(..., 3) → (..., 4)``."""
+    """Compute `exp` without input checks, for checked inputs.
+
+    Args:
+        w: (..., 3) rotation vectors.
+
+    Returns:
+        (..., 4) unit quaternions.
+    """
+    # The full branch sees theta² = 1 inside the Taylor region, so its gradient stays
+    # finite at w = 0.
     theta2 = (w * w).sum(dim=-1, keepdim=True)
     use_taylor = theta2 < _taylor_theta2(w.dtype)
     theta2_safe = torch.where(use_taylor, torch.ones_like(theta2), theta2)
     theta = theta2_safe.sqrt()
     half = theta / 2.0
+
     sin_half_over_theta_full = torch.sin(half) / theta.clamp(min=1e-30)
     sin_half_over_theta_taylor = 0.5 - theta2 / 48.0
     sin_half_over_theta = torch.where(
@@ -185,13 +278,29 @@ def exp_raw(w: torch.Tensor) -> torch.Tensor:
 
 
 def act(q: torch.Tensor, p: torch.Tensor) -> torch.Tensor:
-    """Rotate a point by a quaternion. ``q: (..., 4), p: (..., 3) → (..., 3)``."""
+    """Rotate a point by a quaternion.
+
+    Args:
+        q: (..., 4) unit quaternions.
+        p: (..., 3) points.
+
+    Returns:
+        (..., 3) rotated points.
+    """
     check_tensors(q=(q, (4,)), p=(p, (3,)))
     return act_raw(q, p)
 
 
 def act_raw(q: torch.Tensor, p: torch.Tensor) -> torch.Tensor:
-    """`act` without input checks, for checked inputs: ``q: (..., 4), p: (..., 3) → (..., 3)``."""
+    """Compute `act` without input checks, for checked inputs.
+
+    Args:
+        q: (..., 4) unit quaternions.
+        p: (..., 3) points.
+
+    Returns:
+        (..., 3) rotated points.
+    """
     qxyz = q[..., :3]
     qw = q[..., 3:4]
     qxyz_b, p_b = torch.broadcast_tensors(qxyz, p)
@@ -201,28 +310,44 @@ def act_raw(q: torch.Tensor, p: torch.Tensor) -> torch.Tensor:
 
 
 def from_matrix(R: torch.Tensor) -> torch.Tensor:
-    """Rotation matrix → unit quaternion. ``(..., 3, 3) → (..., 4)``."""
+    """Convert a rotation matrix to a unit quaternion.
+
+    Args:
+        R: (..., 3, 3) rotation matrices.
+
+    Returns:
+        (..., 4) unit quaternions.
+    """
     check_tensor("R", R, shape=(3, 3))
     return from_matrix_raw(R)
 
 
 def to_matrix(q: torch.Tensor) -> torch.Tensor:
-    """Unit quaternion → rotation matrix. ``(..., 4) → (..., 3, 3)``."""
+    """Convert a unit quaternion to a rotation matrix.
+
+    Args:
+        q: (..., 4) unit quaternions.
+
+    Returns:
+        (..., 3, 3) rotation matrices.
+    """
     check_tensor("q", q, shape=(4,))
     return to_matrix_raw(q)
 
 
 def from_euler(euler: torch.Tensor) -> torch.Tensor:
-    """Extrinsic XYZ Euler angles to a unit quaternion. ``(..., 3) → (..., 4)``.
+    """Convert extrinsic XYZ Euler angles to a unit quaternion.
 
-    ``euler[..., :]`` is ``[roll, pitch, yaw]`` in radians.  The rotations
-    are active and extrinsic XYZ (equivalently intrinsic ZYX), so the
-    resulting matrix is ``Rz(yaw) @ Ry(pitch) @ Rx(roll)``.  The returned
-    quaternion is scalar-last ``[qx, qy, qz, qw]``.
+    The rotations are active and extrinsic XYZ (equivalently intrinsic ZYX), so the
+    resulting matrix is `Rz(yaw) @ Ry(pitch) @ Rx(roll)`. This is the fixed library
+    convention, and the function deliberately does not accept other axis orders. See
+    `to_euler` for the inverse and its gimbal-lock behaviour.
 
-    This is the fixed library convention; the function deliberately does
-    not accept other axis orders.  See ``to_euler`` for the inverse and
-    its gimbal-lock behaviour.
+    Args:
+        euler: (..., 3) angles `[roll, pitch, yaw]` in radians.
+
+    Returns:
+        (..., 4) scalar-last quaternions `[qx, qy, qz, qw]`.
     """
     check_tensor("euler", euler, shape=(3,))
 
@@ -240,31 +365,35 @@ def from_euler(euler: torch.Tensor) -> torch.Tensor:
 
 
 def to_euler(q: torch.Tensor) -> torch.Tensor:
-    """Unit quaternion to extrinsic XYZ Euler angles. ``(..., 4) → (..., 3)``.
+    """Convert a unit quaternion to extrinsic XYZ Euler angles.
 
-    Returns ``[..., (roll, pitch, yaw)]`` in radians for the same active
-    convention as ``from_euler``: ``Rz(yaw) @ Ry(pitch) @ Rx(roll)``.
-    The principal branch has roll/yaw in ``[-pi, pi]`` and pitch in
-    ``[-pi/2, pi/2]``.  At pitch ``+/- pi/2`` (gimbal lock) roll and yaw are
-    not individually identifiable; there the result has yaw ``0``, pitch
-    exactly ``+/- pi/2`` and the combined angle in roll, so the round trip
-    through ``from_euler`` is exact.
+    The convention is the active one of `from_euler`: `Rz(yaw) @ Ry(pitch) @ Rx(roll)`.
+    The principal branch has roll and yaw in `[-pi, pi]` and pitch in `[-pi/2, pi/2]`.
+    At pitch `+/- pi/2` (gimbal lock) roll and yaw are not individually identifiable.
+    There the result has yaw `0`, pitch exactly `+/- pi/2` and the combined angle in
+    roll, so the round trip through `from_euler` is exact.
+
+    Args:
+        q: (..., 4) unit quaternions.
+
+    Returns:
+        (..., 3) angles `(roll, pitch, yaw)` in radians.
     """
     check_tensor("q", q, shape=(4,))
 
     q = normalize_raw(q)
     qx, qy, qz, qw = q.unbind(dim=-1)
     sin_pitch = 2.0 * (qw * qy - qz * qx)
-    roll_sin, roll_cos = (
-        2.0 * (qw * qx + qy * qz),
-        1.0 - 2.0 * (qx.square() + qy.square()),
-    )
-    # The regular formulas read atan2(~0, ~0) when cos(pitch) = hypot(roll_sin, roll_cos) is
-    # rounding-sized; the band is set in angle (sqrt(eps) rad) because a sine band of a few
-    # ulps is ~1e-3 rad in float32. Masked inputs keep both branches' gradients finite
-    # (C-DIFF-3) and leave every other input bit-identical.
+    roll_sin = 2.0 * (qw * qx + qy * qz)
+    roll_cos = 1.0 - 2.0 * (qx.square() + qy.square())
+
+    # The regular formulas read atan2(~0, ~0) when cos(pitch) = hypot(roll_sin,
+    # roll_cos) is rounding-sized; the band is set in angle (sqrt(eps) rad) because a
+    # sine band of a few ulps is ~1e-3 rad in float32. Masked inputs keep both branches'
+    # gradients finite (C-DIFF-3) and leave every other input bit-identical.
     lock = torch.hypot(roll_sin, roll_cos) < math.sqrt(torch.finfo(q.dtype).eps)
     zero, one = torch.zeros_like(qx), torch.ones_like(qx)
+
     roll = torch.atan2(
         torch.where(lock, zero, roll_sin), torch.where(lock, one, roll_cos)
     )
@@ -273,46 +402,76 @@ def to_euler(q: torch.Tensor) -> torch.Tensor:
         torch.where(lock, zero, 2.0 * (qw * qz + qx * qy)),
         torch.where(lock, one, 1.0 - 2.0 * (qy.square() + qz.square())),
     )
-    # At the lock q = +/-(qy(+/-pi/2) * qx(roll - +/-yaw)), so tan(combined / 2) = qx / qw for both signs.
+
+    # At the lock q = +/-(qy(+/-pi/2) * qx(roll - +/-yaw)), so tan(combined / 2) =
+    # qx / qw for both signs.
     lock_qx, lock_qw = torch.where(lock, qx, zero), torch.where(lock, qw, one)
     lock_roll = torch.atan2(
         2.0 * lock_qx * lock_qw, lock_qw.square() - lock_qx.square()
     )
     roll = torch.where(lock, lock_roll, roll)
-    pitch = torch.where(
-        lock, torch.copysign(torch.full_like(pitch, math.pi / 2), sin_pitch), pitch
-    )
+    lock_pitch = torch.copysign(torch.full_like(pitch, math.pi / 2), sin_pitch)
+    pitch = torch.where(lock, lock_pitch, pitch)
     return torch.stack((roll, pitch, yaw), dim=-1)
 
 
 def from_axis_angle(axis: torch.Tensor, angle: torch.Tensor) -> torch.Tensor:
-    """Unit quaternion from axis-angle. ``axis: (..., 3)`` unit, ``angle: (...) → (..., 4)``."""
+    """Build a unit quaternion from an axis and an angle.
+
+    Args:
+        axis: (..., 3) unit axes.
+        angle: (...) angles.
+
+    Returns:
+        (..., 4) unit quaternions.
+    """
     check_tensors(axis=(axis, (3,)), angle=(angle, ()))
     return from_axis_angle_raw(axis, angle)
 
 
 def from_axis_angle_raw(axis: torch.Tensor, angle: torch.Tensor) -> torch.Tensor:
-    """`from_axis_angle` without input checks, for checked inputs: ``angle: (...) → (..., 4)``."""
-    # Python ``2.0`` promotes a forward-mode fp32 tangent to fp64 on Torch
-    # 2.13, producing mixed dual tensors in FK under ``jacfwd``.
+    """Compute `from_axis_angle` without input checks, for checked inputs.
+
+    Args:
+        axis: (..., 3) unit axes.
+        angle: (...) angles.
+
+    Returns:
+        (..., 4) unit quaternions.
+    """
+    # Python `2.0` promotes a forward-mode fp32 tangent to fp64 on Torch 2.13,
+    # producing mixed dual tensors in FK under `jacfwd`.
     half = angle * torch.full_like(angle, 0.5)
     sin_h = torch.sin(half)
     cos_h = torch.cos(half)
     qxyz = sin_h.unsqueeze(-1) * axis
-    qw = cos_h.unsqueeze(-1).expand(
-        *qxyz.shape[:-1], 1
-    )  # the batch of axis and angle together
+    # The batch of axis and angle together.
+    qw = cos_h.unsqueeze(-1).expand(*qxyz.shape[:-1], 1)
     return torch.cat([qxyz, qw], dim=-1)
 
 
 def normalize(q: torch.Tensor) -> torch.Tensor:
-    """Quaternion re-normalized to unit length. ``(..., 4) → (..., 4)``."""
+    """Re-normalize a quaternion to unit length.
+
+    Args:
+        q: (..., 4) quaternions.
+
+    Returns:
+        (..., 4) unit quaternions.
+    """
     check_tensor("q", q, shape=(4,))
     return normalize_raw(q)
 
 
 def normalize_raw(q: torch.Tensor) -> torch.Tensor:
-    """`normalize` without input checks, for checked inputs: ``(..., 4) → (..., 4)``."""
+    """Compute `normalize` without input checks, for checked inputs.
+
+    Args:
+        q: (..., 4) quaternions.
+
+    Returns:
+        (..., 4) unit quaternions.
+    """
     return q / q.norm(dim=-1, keepdim=True).clamp(min=1e-8)
 
 
@@ -321,13 +480,20 @@ def slerp(
     q2: torch.Tensor,
     t: torch.Tensor | float,
 ) -> torch.Tensor:
-    """SO3 spherical linear interpolation. ``(..., 4), (..., 4), (...) → (..., 4)``.
+    """Interpolate two SO3 rotations by spherical linear interpolation.
 
-    Classical quaternion SLERP along the shortest arc. Falls back to
-    normalized LERP when the two quaternions are nearly parallel to avoid
-    a ``0/sin(0)`` division. ``t`` is broadcast against the leading batch
-    of ``q1``/``q2`` (scalar or tensor accepted; ``t`` outside ``[0, 1]``
-    extrapolates along the geodesic).
+    This is classical quaternion SLERP along the shortest arc. It falls back to
+    normalized LERP when the two quaternions are nearly parallel, to avoid a
+    `0/sin(0)` division. A `t` outside `[0, 1]` extrapolates along the geodesic.
+
+    Args:
+        q1: (..., 4) start quaternion.
+        q2: (..., 4) end quaternion.
+        t: (...) interpolation parameter, a scalar or a tensor, broadcast against the
+            leading batch of `q1` and `q2`.
+
+    Returns:
+        (..., 4) interpolated unit quaternions.
     """
     tensors: dict[str, tuple[object, tuple[int, ...]]] = {
         "q1": (q1, (4,)),
@@ -336,9 +502,9 @@ def slerp(
     if isinstance(t, torch.Tensor):
         tensors["t"] = (t, ())
     check_tensors(**tensors)
-    t = torch.as_tensor(t, dtype=q1.dtype, device=q1.device).unsqueeze(
-        -1
-    )  # (..., 1): t has no event axis
+
+    # t has no event axis: give it one, (..., 1).
+    t = torch.as_tensor(t, dtype=q1.dtype, device=q1.device).unsqueeze(-1)
 
     dot = (q1 * q2).sum(dim=-1, keepdim=True)
     q2 = torch.where(dot < 0, -q2, q2)
