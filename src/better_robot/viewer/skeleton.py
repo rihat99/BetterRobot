@@ -1108,20 +1108,26 @@ def _fit(
 @final
 @dataclass(frozen=True)
 class _Cloud:
-    """Geometry of one frame: ``points (n, 3)`` in the frame at ``rotation``, ``origin`` (world, at neutral)."""
+    """The geometry of one frame.
+
+    Attributes:
+        joint: The joint the frame is rigid in.
+        rotation: (3, 3) rotation of the frame, in the world at neutral.
+        origin: (3,) origin of the frame, in the world at neutral.
+        points: (n, 3) points in the frame.
+        radii: (n,) radius of each point for a sphere set, or None when the points
+            lie on the surface.
+    """
 
     joint: int
     rotation: np.ndarray
     origin: np.ndarray
     points: np.ndarray
-    radii: (
-        np.ndarray | None
-    )  # per point for a sphere set; None when the points lie on the surface
+    radii: np.ndarray | None
 
 
-_Head = tuple[
-    int, np.ndarray
-]  # a head: the joint it is rigid in, its centre (world, at neutral)
+# A head: the joint it is rigid in, and its centre (world, at neutral).
+_Head = tuple[int, np.ndarray]
 
 
 def _clouds(
@@ -1130,11 +1136,16 @@ def _clouds(
     geometry: Geometry | None,
     mesh_vertices: Callable[[int, Mesh], np.ndarray | None] | None,
 ) -> dict[int, list[_Cloud]]:
-    """Per rigid group, the geometry its leaf glyph, head and chain end are sized from: its collision shapes, else
-    its sphere set. A sphere set is an overlay first: the look of a body with collision shapes does not change with
-    it."""
+    """Collect, per rigid group, the geometry that sizes its glyphs.
+
+    The geometry sizes the group's leaf glyph, head and chain end. It is the group's
+    collision shapes, else its sphere set. A sphere set is an overlay first: the look
+    of a body with collision shapes does not change with it.
+    """
     model = tree.model
     found: dict[int, list[_Cloud]] = {}
+
+    # The points of the collision shapes, per body, in the body's frame.
     shapes: dict[int, list[np.ndarray]] = {}
     for attached in geometry.shapes if geometry is not None else ():
         points = (
@@ -1152,20 +1163,18 @@ def _clouds(
             joint, tree.rotation[joint], tree.origin[joint], np.concatenate(parts), None
         )
         found.setdefault(tree.anchor[joint], []).append(cloud)
+
+    # The sphere sets, for the groups without collision shapes.
     if spheres is not None:
-        frame_ids, offsets, radii = (
-            spheres.frame_ids.cpu().numpy(),
-            _numpy(spheres.offsets),
-            _numpy(spheres.radii),
-        )
+        frame_ids = spheres.frame_ids.cpu().numpy()
+        offsets = _numpy(spheres.offsets)
+        radii = _numpy(spheres.radii)
         placements = _numpy(model.frame_placements)
         shaped = set(found)
         for f in np.unique(frame_ids):
-            joint, placement, mask = (
-                model.frame_parent_joint_ids[f],
-                placements[f],
-                frame_ids == f,
-            )
+            joint = model.frame_parent_joint_ids[f]
+            placement = placements[f]
+            mask = frame_ids == f
             if tree.anchor[joint] in shaped:
                 continue
             rotation = tree.rotation[joint] @ _matrix(placement[3:])
@@ -1180,38 +1189,29 @@ def _shape_points(
     shape: object,
     mesh_vertices: Callable[[int, Mesh], np.ndarray | None] | None,
 ) -> np.ndarray | None:
-    """Points ``(n, 3)`` on the surface of a shape on ``body``, in the shape's own frame; ``None`` for a mesh without
-    ``mesh_vertices`` or whose vertices it does not give."""
+    """Return points on the surface of a shape on `body`, in the shape's own frame.
+
+    Returns:
+        (n, 3) points, or None for a mesh without `mesh_vertices` or whose vertices
+        it does not give.
+    """
     if isinstance(shape, Box):
-        return (
-            np.array(
-                [
-                    [x, y, z]
-                    for x in (-0.5, 0.5)
-                    for y in (-0.5, 0.5)
-                    for z in (-0.5, 0.5)
-                ]
-            )
-            * shape.size
+        corners = np.array(
+            [[x, y, z] for x in (-0.5, 0.5) for y in (-0.5, 0.5) for z in (-0.5, 0.5)]
         )
+        return corners * shape.size
+
     if isinstance(shape, Sphere):
         return np.concatenate([np.eye(3), -np.eye(3)]) * shape.radius
+
+    # A ring of 8 points at each end of the axis, and the two tips on the axis. A
+    # capsule's tips reach one radius further.
     if isinstance(shape, (Cylinder, Capsule)):
         angles = np.linspace(0.0, 2.0 * np.pi, 8, endpoint=False)
-        ring = (
-            np.stack([np.cos(angles), np.sin(angles), np.zeros(8)], axis=1)
-            * shape.radius
-        )
-        tip = np.array(
-            [
-                [
-                    0.0,
-                    0.0,
-                    shape.length / 2
-                    + (shape.radius if isinstance(shape, Capsule) else 0.0),
-                ]
-            ]
-        )
+        circle = np.stack([np.cos(angles), np.sin(angles), np.zeros(8)], axis=1)
+        ring = circle * shape.radius
+        top = shape.length / 2 + (shape.radius if isinstance(shape, Capsule) else 0.0)
+        tip = np.array([[0.0, 0.0, top]])
         return np.concatenate(
             [
                 ring + [0.0, 0.0, shape.length / 2],
@@ -1220,6 +1220,7 @@ def _shape_points(
                 -tip,
             ]
         )
+
     if isinstance(shape, Mesh) and mesh_vertices is not None:
         vertices = mesh_vertices(body, shape)
         return (
@@ -1231,7 +1232,12 @@ def _shape_points(
 
 
 def _inertia(tree: _Tree, group: int) -> tuple[float, np.ndarray, np.ndarray] | None:
-    """Mass, centre of mass (world, at neutral) and inertia about it of rigid ``group``; ``None`` without mass."""
+    """Return the mass, centre of mass and inertia of a rigid group.
+
+    Returns:
+        `(mass, center, inertia)`: the mass, the (3,) centre of mass in the world at
+        neutral, and the (3, 3) world-aligned inertia about it. None without mass.
+    """
     inertias = _numpy(tree.model.body_inertias)
     bodies = [
         b
@@ -1240,9 +1246,13 @@ def _inertia(tree: _Tree, group: int) -> tuple[float, np.ndarray, np.ndarray] | 
     ]
     if not bodies:
         return None
+
     mass = float(inertias[bodies, 0].sum())
     centers = {b: tree.origin[b] + tree.rotation[b] @ inertias[b, 1:4] for b in bodies}
     center = np.sum([inertias[b, 0] * centers[b] for b in bodies], axis=0) / mass
+
+    # Each body's inertia turned into the world, moved to the group's centre of mass
+    # by the parallel-axis theorem.
     total = np.zeros((3, 3))
     for b in bodies:
         xx, yy, zz, xy, xz, yz = inertias[b, 4:]
@@ -1252,25 +1262,34 @@ def _inertia(tree: _Tree, group: int) -> tuple[float, np.ndarray, np.ndarray] | 
             @ tree.rotation[b].T
         )
         arm = centers[b] - center
-        total += own + inertias[b, 0] * (
-            float(arm @ arm) * np.eye(3) - np.outer(arm, arm)
-        )
+        shift = inertias[b, 0] * (float(arm @ arm) * np.eye(3) - np.outer(arm, arm))
+        total += own + shift
     return mass, center, total
 
 
 def _solid(mass: float, moments: np.ndarray) -> np.ndarray:
-    """Half sides ``(3,)`` of the uniform solid box of ``mass`` whose moments of inertia about its axes are
-    ``moments (3,)``."""
-    return np.sqrt(np.maximum(6.0 * (moments.sum() - 2.0 * moments) / mass, 0.0)) / 2
+    """Return the (3,) half sides of the uniform solid box of a mass.
+
+    The box's moments of inertia about its axes are `moments` (3,).
+    """
+    sides_squared = np.maximum(6.0 * (moments.sum() - 2.0 * moments) / mass, 0.0)
+    return np.sqrt(sides_squared) / 2
 
 
 def _crowns(
     tree: _Tree, clouds: Mapping[int, list[_Cloud]], heads: Mapping[int, _Head]
 ) -> dict[int, int]:
-    """The leaf groups that are heads, each to the first joint of its neck: of each trunk (the root, or two or more child joints) without a head in
-    ``heads``, the end of a chain of at most two joints from it (a neck's pan and tilt) whose first joint is above
-    every other joint but the trunk's own along the root body's z, and whose geometry is round (no more than twice as
-    long as wide): a Talos, an Atlas, a Tiago."""
+    """Find the leaf groups that are heads, each with the first joint of its neck.
+
+    Of each trunk (the root, or two or more child joints) without a head in `heads`,
+    the head is the end of a chain of at most two joints from it (a neck's pan and
+    tilt). The first joint of that chain is above every other joint but the trunk's
+    own along the root body's z, and its geometry is round (no more than twice as
+    long as wide): a Talos, an Atlas, a Tiago.
+
+    Returns:
+        The first joint of the neck, per head leaf.
+    """
     crowned = {}
     for g in (0, *tree.glyphs):
         if g in heads or not (
@@ -1282,7 +1301,8 @@ def _crowns(
         height = tree.origin @ tree.rotation[tree.root[g]][:, 2]
         for first in tree.children[g]:
             chain = (first, *tree.children[first])
-            leaf, others = chain[-1], [j for j in tree.glyphs if j not in (g, *chain)]
+            leaf = chain[-1]
+            others = [j for j in tree.glyphs if j not in (g, *chain)]
             if (
                 len(chain) > 2
                 or tree.children[leaf]
@@ -1292,12 +1312,12 @@ def _crowns(
                 continue
             if height[first] <= max((height[j] for j in others), default=-np.inf):
                 continue
-            points = (
-                np.concatenate(
-                    [c.origin + c.points @ c.rotation.T for c in clouds[leaf]]
-                )
-                @ tree.rotation[leaf]
+
+            # The leaf's geometry, in the leaf's frame, must be round.
+            world = np.concatenate(
+                [c.origin + c.points @ c.rotation.T for c in clouds[leaf]]
             )
+            points = world @ tree.rotation[leaf]
             long, wide = np.sort(np.ptp(points, axis=0))[:0:-1]
             if long <= 2.0 * wide:
                 crowned[leaf] = first
