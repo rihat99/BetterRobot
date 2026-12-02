@@ -1270,7 +1270,7 @@ def run(args: argparse.Namespace) -> None:
 
 
 def per_sample_us(row: dict[str, Any]) -> float | None:
-    """Microseconds per sample of a timed row."""
+    """Return the microseconds per sample of a timed row, or None."""
     return (
         1e6 * row["seconds_per_call"] / row["batch"]
         if "seconds_per_call" in row
@@ -1279,19 +1279,24 @@ def per_sample_us(row: dict[str, Any]) -> float | None:
 
 
 def spread(row: dict[str, Any]) -> float | None:
-    """Interquartile range over the median of a timed row (a frax row gives its quartiles)."""
+    """Return the interquartile range over the median of a timed row, or None.
+
+    A frax row gives its quartiles instead.
+    """
     if row.get("seconds_spread") is not None:
         return row["seconds_spread"]
     if "seconds_per_call_q75" in row:
-        return (row["seconds_per_call_q75"] - row["seconds_per_call_q25"]) / row[
-            "seconds_per_call"
-        ]
+        interquartile = row["seconds_per_call_q75"] - row["seconds_per_call_q25"]
+        return interquartile / row["seconds_per_call"]
     return None
 
 
 def ratio(numerator: dict[str, Any], denominator: dict[str, Any]) -> str:
-    """``numerator / denominator`` in time per sample, marked ``~`` inside the noise, ``?`` without a spread and
-    ``*`` across dtypes (module docstring)."""
+    """Format `numerator / denominator` in time per sample (module docstring).
+
+    The ratio is marked `~` inside the noise, `?` without a spread and `*` across
+    dtypes.
+    """
     value = per_sample_us(numerator) / per_sample_us(denominator)
     spreads = [spread(numerator), spread(denominator)]
     mark = "?" if None in spreads else "~" if abs(value - 1) <= sum(spreads) else ""
@@ -1301,7 +1306,7 @@ def ratio(numerator: dict[str, Any], denominator: dict[str, Any]) -> str:
 
 
 def row_key(row: dict[str, Any]) -> tuple:
-    """What makes a row of a run the same row of another run."""
+    """Return what makes a row of a run the same row of another run."""
     return (
         row["function"],
         row["robot"],
@@ -1316,8 +1321,13 @@ def row_key(row: dict[str, Any]) -> tuple:
 def match_reference(
     candidates: list[dict[str, Any]], library: str, row: dict[str, Any]
 ) -> dict[str, Any] | None:
-    """The row of ``library`` among ``candidates`` that ``row`` compares with (module docstring), if any."""
+    """Find the row of `library` among `candidates` that `row` compares with.
+
+    The module docstring gives the rule. The result is None when no row matches.
+    """
     serial = library in SERIAL_REFERENCES
+
+    # A serial reference matches every device and batch. A gradient row matches none.
     matches = [
         candidate
         for candidate in candidates
@@ -1333,6 +1343,8 @@ def match_reference(
         )
         and not row.get("grad")
     ]
+
+    # Prefer a match of the same dtype.
     return min(
         matches, key=lambda candidate: candidate["dtype"] != row["dtype"], default=None
     )
@@ -1341,13 +1353,18 @@ def match_reference(
 def reference_cells(
     library: str, match: dict[str, Any] | None, row: dict[str, Any], *, ik: bool
 ) -> list[str]:
-    """The cells of one reference library for ``row``: time per sample, run, IK cells, ratio; then the note."""
+    """Build the cells of one reference library for `row`.
+
+    Returns:
+        The time per sample, run, IK cells and ratio cells, then the note.
+    """
     run_cell = f"{match['dtype']} {match['mode']}" if match else "-"
     if match and match.get("nv") not in (None, row.get("nv")):
         run_cell += f" nv {match['nv']}"
-    cells = [number(per_sample_us(match) if match else None), run_cell] + (
-        ik_cells(match) if ik else []
-    )
+
+    reference_us = per_sample_us(match) if match else None
+    cells = [number(reference_us), run_cell] + (ik_cells(match) if ik else [])
+
     not_comparable = NOT_COMPARABLE.get((library, row["function"])) if match else None
     if not_comparable:
         return [*cells, "n/c", f"{library}: {not_comparable}"]
@@ -1359,8 +1376,13 @@ def reference_cells(
 
 
 def table(args: argparse.Namespace) -> None:
-    """Print the markdown tables of the runs against ``--before`` and the references (module docstring)."""
+    """Print the markdown tables of the runs (module docstring).
+
+    Each row is compared with its row in `--before` and with the references.
+    """
     runs = [row for path in args.run for row in json.loads(path.read_text())["rows"]]
+
+    # Our rows that the command line selects, in table order.
     ours = [
         row
         for row in runs
@@ -1380,6 +1402,8 @@ def table(args: argparse.Namespace) -> None:
             row["batch"],
         )
     )
+
+    # The timed rows of the older runs, by row key.
     old_rows = [
         row for path in args.before for row in json.loads(path.read_text())["rows"]
     ]
@@ -1388,12 +1412,16 @@ def table(args: argparse.Namespace) -> None:
         for row in old_rows
         if row["library"] == "better_robot" and "seconds_per_call" in row
     }
+
+    # The timed rows of every other library, from the runs and the references.
     references: dict[str, list[dict[str, Any]]] = {}
     for row in runs + [
         row for path in args.reference for row in json.loads(path.read_text())["rows"]
     ]:
         if row["library"] != "better_robot" and "seconds_per_call" in row:
             references.setdefault(row["library"], []).append(row)
+
+    # One table of kinematics and dynamics, then one of IK.
     for ik in (False, True):
         section = [row for row in ours if (row["function"] in KINEMATICS) != ik]
         libraries = [
@@ -1403,6 +1431,7 @@ def table(args: argparse.Namespace) -> None:
         ]
         if not section:
             continue
+
         header = ["function", "robot", "device", "dtype", "batch", "mode"] + (
             [] if ik else ["pass"]
         )
@@ -1429,6 +1458,7 @@ def table(args: argparse.Namespace) -> None:
             header += [f"ours/{library}"]
         print("| " + " | ".join([*header, "note"]) + " |")
         print("|" + "---|" * (len(header) + 1))
+
         for row in section:
             cells = [
                 row["function"],
@@ -1447,10 +1477,12 @@ def table(args: argparse.Namespace) -> None:
             cells += [number(row.get("compile_seconds"))] + (
                 ik_cells(row) if ik else [number(row.get("page_faults"))]
             )
+
             notes = [str(row.get("error") or row.get("skipped") or "")[:60]]
             notes.append("GPU shared" if row.get("gpu_other_pids") else "")
             large = row["device"] == "cpu" and row["batch"] > CPU_HEADLINE_BATCH
             notes.append("above the CPU headline batch: page faults" if large else "")
+
             if args.before:
                 old = before.get(row_key(row))
                 cells += [number(per_sample_us(old) if old else None)]
@@ -1463,16 +1495,17 @@ def table(args: argparse.Namespace) -> None:
                 *reference, note = reference_cells(library, match, row, ik=ik)
                 cells += reference
                 notes.append(note)
-            print(
-                "| "
-                + " | ".join([*cells, "; ".join(note for note in notes if note)])
-                + " |"
-            )
+
+            notes_cell = "; ".join(note for note in notes if note)
+            print("| " + " | ".join([*cells, notes_cell]) + " |")
         print()
 
 
 def ik_cells(row: dict[str, Any] | None) -> list[str]:
-    """``[iterations, us per iteration, success]`` of an IK row, or dashes."""
+    """Format the iterations, us per iteration and success of an IK row.
+
+    A missing row gives three dashes.
+    """
     if row is None:
         return ["-", "-", "-"]
     iterations = row.get("iterations")
@@ -1482,19 +1515,21 @@ def ik_cells(row: dict[str, Any] | None) -> list[str]:
 
 
 def number(value: float | None, suffix: str = "") -> str:
-    """Three significant digits, or ``-``."""
+    """Format a number to three significant digits, or `-` for None."""
     return "-" if value is None else f"{value:.3g}{suffix}"
 
 
 def percent(value: float | None) -> str:
-    """A fraction as a whole percentage, or ``-``."""
+    """Format a fraction as a whole percentage, or `-` for None."""
     return "-" if value is None else f"{100 * value:.0f}%"
 
 
 def parse_args() -> argparse.Namespace:
-    """The command line, with the comma lists split."""
+    """Parse the command line and split its comma lists."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
+
+    # The options of both commands.
     for name in ("run", "table"):
         command = commands.add_parser(name)
         command.add_argument("--functions", default=",".join(FUNCTIONS))
@@ -1505,6 +1540,7 @@ def parse_args() -> argparse.Namespace:
             default=None,
             help="default: eager,compile on cpu, and reduce-overhead on cuda",
         )
+
     run_parser, table_parser = commands.choices["run"], commands.choices["table"]
     run_parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     run_parser.add_argument(
@@ -1532,9 +1568,12 @@ def parse_args() -> argparse.Namespace:
         help="skip larger batches past this compile",
     )
     run_parser.add_argument("--out", type=Path, default=None)
+
     table_parser.add_argument("run", type=Path, nargs="+")
     table_parser.add_argument("--before", type=Path, nargs="*", default=[])
     table_parser.add_argument("--reference", type=Path, nargs="*", default=[])
+
+    # Split the comma lists and check their names.
     args = parser.parse_args()
     args.functions = args.functions.split(",")
     args.robots = args.robots.split(",")
@@ -1542,8 +1581,11 @@ def parse_args() -> argparse.Namespace:
     unknown = (set(args.functions) - set(FUNCTIONS)) | (set(args.robots) - set(ROBOTS))
     if unknown:
         parser.error(
-            f"unknown functions or robots {sorted(unknown)}: use {','.join(FUNCTIONS)} and {','.join(ROBOTS)}"
+            f"unknown functions or robots {sorted(unknown)}: "
+            f"use {','.join(FUNCTIONS)} and {','.join(ROBOTS)}"
         )
+
+    # The default modes: those of the run's device, or every mode for a table.
     if args.command == "run":
         args.dtype = getattr(torch, args.dtype)
         default_modes = (
@@ -1556,13 +1598,14 @@ def parse_args() -> argparse.Namespace:
         args.modes = (args.modes or ",".join(MODES)).split(",")
     if set(args.modes) - set(MODES):
         parser.error(
-            f"unknown modes {sorted(set(args.modes) - set(MODES))}: use {','.join(MODES)}"
+            f"unknown modes {sorted(set(args.modes) - set(MODES))}: "
+            f"use {','.join(MODES)}"
         )
     return args
 
 
 def main() -> None:
-    """Dispatch ``run`` or ``table``."""
+    """Dispatch `run` or `table`."""
     args = parse_args()
     if args.command == "run":
         run(args)
