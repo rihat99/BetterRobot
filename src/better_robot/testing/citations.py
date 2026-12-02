@@ -54,7 +54,8 @@ def dead_citations(repo_root: Path) -> list[str]:
         text=True,
         check=True,
     )
-    tracked = set(filter(None, listing.stdout.split("\0")))
+    entries = listing.stdout.split("\0")
+    tracked = set(filter(None, entries))
 
     dead: set[str] = set()
     for page in tracked:
@@ -110,8 +111,11 @@ def _names(body: list[ast.stmt]) -> dict[str, list[ast.stmt]]:
     """
     names: dict[str, list[ast.stmt]] = {}
     for node in body:
+        # A definition holds a block of its own names.
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
             names[node.name] = node.body
+
+        # An assignment binds names that hold no block.
         elif isinstance(node, ast.Assign):
             names |= {
                 target.id: [] for target in node.targets if isinstance(target, ast.Name)
@@ -120,6 +124,8 @@ def _names(body: list[ast.stmt]) -> dict[str, list[ast.stmt]]:
             names[node.target.id] = []
         elif isinstance(node, ast.TypeAlias):
             names[node.name.id] = []
+
+        # The blocks of if, try and with add their names to this block.
         elif isinstance(node, ast.If):
             names |= _names(node.body) | _names(node.orelse)
         elif isinstance(node, ast.Try):
