@@ -571,6 +571,8 @@ class Problem:
             The new, sealed problem.
 
         Raises:
+            ArgumentError: A new data name already in use, or a negative number as
+                the weight of a term with rows.
             UnknownNameError: A weight of an unknown term, or a mask of an unknown
                 variable.
             ShapeError: A mask that covers neither the variable nor one knot of it.

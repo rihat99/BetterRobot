@@ -581,8 +581,8 @@ def _analytic_pieces(
         grouped = scale.flatten(2) if windowed else scale.flatten(1)[:, None]
         scale = grouped.unsqueeze(-1)  # (B, G, m, 1)
 
-    # A time variable of a time-local term gives one piece per knot of the window, a
-    # variable without a time axis one piece read by every row.
+    # A time variable of a time-local term gives one piece per knot of the window, and
+    # any other variable one piece.
     slices = problem.slices()
     pieces = []
     for name, raw in blocks.items():
