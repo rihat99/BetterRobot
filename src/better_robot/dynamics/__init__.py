@@ -1,9 +1,10 @@
-"""``better_robot.dynamics``: inverse and forward dynamics, the mass matrix and centroidal quantities of a ``KinematicState``.
+"""Inverse and forward dynamics, the mass matrix and centroidal quantities.
 
-``inverse_dynamics``, ``mass_matrix`` and ``forward_dynamics`` (``joint_space.py``), and ``center_of_mass``,
-``centroidal_map`` and ``centroidal_momentum`` (``centroidal.py``) share the world-frame core in ``_world``.
-``contact_wrenches`` (``joint_space.py``) turns world forces at frames into the ``external_forces`` of the first and
-the third.
+`better_robot.dynamics` computes them for a `KinematicState`. `inverse_dynamics`,
+`mass_matrix` and `forward_dynamics` (`joint_space.py`), and `center_of_mass`,
+`centroidal_map` and `centroidal_momentum` (`centroidal.py`) share the world-frame core
+in `_world`. `contact_wrenches` (`joint_space.py`) turns world forces at frames into the
+`external_forces` of the first and the third.
 """
 
 from __future__ import annotations

@@ -1,8 +1,9 @@
-"""One error tree under ``BetterRobotError``.
+"""One error tree under `BetterRobotError`.
 
-Every error the library raises derives from ``BetterRobotError`` and from the builtin a caller already knows:
-``ValueError`` for a wrong structure or argument, ``KeyError`` for an unknown name, ``ImportError`` for a missing
-optional package. This module imports nothing, so every package, ``optim`` included, may import it.
+Every error the library raises derives from `BetterRobotError` and from the builtin a
+caller already knows: `ValueError` for a wrong structure or argument, `KeyError` for an
+unknown name, `ImportError` for a missing optional package. This module imports
+nothing, so every package, `optim` included, may import it.
 """
 
 from __future__ import annotations
@@ -12,39 +13,51 @@ from typing import override
 
 
 class BetterRobotError(Exception):
-    """Root of every error raised by ``better_robot``."""
+    """Root of every error raised by `better_robot`."""
 
 
 class ShapeError(BetterRobotError, ValueError):
-    """A tensor has the wrong trailing shape, or batch shapes do not broadcast."""
+    """A wrong trailing shape, or batch shapes that do not broadcast."""
 
 
 class DtypeMismatchError(BetterRobotError, ValueError):
-    """A tensor's dtype differs from the model's."""
+    """A tensor whose dtype differs from the model's."""
 
 
 class DeviceMismatchError(BetterRobotError, ValueError):
-    """A tensor's device differs from the model's."""
+    """A tensor whose device differs from the model's."""
 
 
 class ArgumentError(BetterRobotError, ValueError):
-    """An argument is out of its accepted set: an id out of range, an unsupported reference frame, a tensor whose
-    values an operation cannot use (a point set with non-finite entries, a mesh that is not closed)."""
+    """An argument out of its accepted set.
+
+    Examples are an id out of range, an unsupported reference frame, or a tensor whose
+    values an operation cannot use (a point set with non-finite entries, a mesh that is
+    not closed).
+    """
 
 
 class ModelError(BetterRobotError, ValueError):
-    """A robot description cannot become a model, or a model lacks what an operation needs."""
+    """A robot description or a model that an operation cannot use.
+
+    The description cannot become a model, or the model lacks what an operation needs.
+    """
 
 
 class QuaternionNormError(BetterRobotError, ValueError):
-    """A quaternion in ``q`` has a norm outside ``[0.9, 1.1]`` (checked only on request)."""
+    """A quaternion in `q` with a norm outside `[0.9, 1.1]`.
+
+    The norm is checked only on request.
+    """
 
 
 class UnknownNameError(BetterRobotError, KeyError):
-    """A name is not among the valid ones: a model's joints, frames or bodies, a problem's terms, a viewer's groups.
+    """A name that is not among the valid ones.
 
-    Every lookup writes one sentence shape, ``unknown <kind> '<name>' (valid names: [...])``; past 20 valid names it
-    gives their count instead, ``unknown <kind> '<name>' (<n> valid names)``.
+    The valid names are a model's joints, frames or bodies, a problem's terms or a
+    viewer's groups. Every lookup writes one sentence shape,
+    `unknown <kind> '<name>' (valid names: [...])`. Past 20 valid names it gives their
+    count instead, `unknown <kind> '<name>' (<n> valid names)`.
     """
 
     def __init__(self, kind: str, name: str, *, valid: Sequence[str]) -> None:
@@ -62,7 +75,10 @@ class UnknownNameError(BetterRobotError, KeyError):
 
 
 class OptionalDependencyError(BetterRobotError, ImportError):
-    """An optional package is not installed; the message carries the install line."""
+    """An optional package that is not installed.
+
+    The message carries the install line.
+    """
 
     def __init__(self, package: str, *, install: str) -> None:
         super().__init__(f"{package} is not installed; run: {install}")

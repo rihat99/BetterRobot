@@ -15,15 +15,22 @@ from ._world import centroidal_map_full, world_kinematics
 
 
 def center_of_mass(model: Model, state: KinematicState) -> torch.Tensor:
-    """Whole-body centre of mass in the world frame, ``(B..., 3)``."""
+    """Compute the whole-body centre of mass in the world frame.
+
+    Returns:
+        (B..., 3) centre of mass.
+    """
     check_state(model, state)
     return _center_of_mass(model, state)
 
 
 def _center_of_mass(model: Model, state: KinematicState) -> torch.Tensor:
-    """`center_of_mass` of a checked state, ``(B..., 3)``."""
-    inertias = model.body_inertias  # (..., njoints, 10): mass, com, rotational inertia
+    """Compute `center_of_mass` of a checked state, `(B..., 3)`."""
+    # Packed inertias (..., njoints, 10): mass, com and rotational inertia.
+    inertias = model.body_inertias
     masses, com_local = inertias[..., 0], inertias[..., 1:4]
+
+    # One statement, so the rotated centres die inside it.
     com_world = (state.joint_rotations @ com_local.unsqueeze(-1)).squeeze(
         -1
     ) + state.joint_translations
@@ -31,31 +38,47 @@ def _center_of_mass(model: Model, state: KinematicState) -> torch.Tensor:
 
 
 def centroidal_map(model: Model, state: KinematicState) -> torch.Tensor:
-    """Centroidal momentum matrix ``A_g(q)``, ``(B..., 6, nv)``: ``h_g = A_g v`` in world axes at the centre of mass.
+    """Compute the centroidal momentum matrix `A_g(q)`.
 
-    Rows are ``[linear momentum, angular momentum]``; the motor armature does not enter, as in Pinocchio.
+    It gives `h_g = A_g v` in world axes at the centre of mass. The rows are
+    `[linear momentum, angular momentum]`. The motor armature does not enter, as in
+    Pinocchio.
+
+    Returns:
+        (B..., 6, nv) centroidal momentum matrix.
     """
     check_state(model, state)
     return _centroidal_map(model, state)
 
 
 def _centroidal_map(model: Model, state: KinematicState) -> torch.Tensor:
-    """`centroidal_map` of a checked state, ``(B..., 6, nv)``."""
+    """Compute `centroidal_map` of a checked state, `(B..., 6, nv)`."""
     kin = world_kinematics(model, state)
     com = _center_of_mass(model, state).reshape(math.prod(kin.batch), 3)
-    return reduced_columns(model, centroidal_map_full(kin, com)).view(
-        *kin.batch, 6, model.nv
-    )
+    full_map = centroidal_map_full(kin, com)
+    return reduced_columns(model, full_map).view(*kin.batch, 6, model.nv)
 
 
 def centroidal_momentum(
     model: Model, state: KinematicState, *, v: torch.Tensor
 ) -> torch.Tensor:
-    """Centroidal momentum ``h_g = A_g(q) v``, ``(B..., 6)``, for ``v: (V..., nv)``; rows as `centroidal_map`.
+    """Compute the centroidal momentum `h_g = A_g(q) v`.
 
-    ``B...`` is the broadcast of ``V...`` and the state's batch, so a ``v`` with more batch axes than the state (several
-    velocities per configuration) is allowed. Raises `ShapeError` when the two batches do not broadcast, and as
-    `inverse_dynamics` for a ``v`` that is not a tensor of the model's dtype and device ending in ``nv``.
+    The rows are as in `centroidal_map`. `B...` is the broadcast of `V...` and the
+    state's batch, so a `v` with more batch axes than the state (several velocities per
+    configuration) is allowed.
+
+    Args:
+        v: (V..., nv) joint velocities.
+
+    Returns:
+        (B..., 6) centroidal momentum.
+
+    Raises:
+        ShapeError: The two batches do not broadcast, or `v` does not end in `nv`.
+        TypeError: A `v` that is not a tensor.
+        DtypeMismatchError: A `v` not in the model's dtype.
+        DeviceMismatchError: A `v` not on the model's device.
     """
     check_state(model, state)
     check_tensor("v", v, shape=(model.nv,), dtype=model.dtype, device=model.device)
