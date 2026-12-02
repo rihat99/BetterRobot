@@ -22,7 +22,7 @@ git show v0.1.0:tests/contract/public_api.json > /tmp/public_api_0.1.0.json
 uv run python -m better_robot.testing.api_snapshot better_robot /tmp/public_api_0.1.0.json --diff
 ```
 
-Every `+` path has a docstring (`tests/contract/test_docstrings.py`), and every `-` or `~` path came with a commit
+Every `+` path has a docstring that names its tensor shapes (rule C-DOC-1 in `docs/contracts/10-docs-tests.md`), and every `-` or `~` path came with a commit
 message that names its replacement (rule C-EXT-4 in `docs/contracts/08-extension-points.md`); a reviewer checks the
 messages. A minor release may change or remove public names; a patch release changes no public signature (rule
 C-EXT-6 in `docs/contracts/public-surface.md`).

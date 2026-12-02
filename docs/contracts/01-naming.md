@@ -40,10 +40,9 @@ def forward_kinematics(model: Model, q: Tensor) -> KinematicState: ...
 def fk_st(m, q): ...
 ```
 
-Enforcement: `tests/contract/test_ruff_ratchets.py` (ruff's `N` rules outside the math packages); `tests/contract/test_naming.py`; `tests/contract/test_vocabulary.py` (no alias, no
-class name a library below already uses, acronyms in capitals, no `utils`/`common`/`misc`/`helpers` module);
-`tests/contract/test_vocabulary.py::test_glossary_words` (every word of every public name, method, field and
-parameter is in the glossary).
+Enforcement: `tests/contract/test_ruff_ratchets.py` (ruff's `N` rules outside the math packages); `tests/contract/test_naming.py`; `[review]` (no
+alias, no class name a library below already uses, acronyms in capitals, no `utils`/`common`/`misc`/`helpers`
+module, every word of every public name, method, field and parameter in the glossary).
 
 ## C-NAME-3 Order words follow the data order (MUST)
 

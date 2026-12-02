@@ -1,0 +1,5 @@
+{
+ "ik/panda/B64": {"success_fraction": {"min": 0.921875}},
+ "ik_constrained/panda/B64": {"success_fraction": {"min": 0.46875}, "worst_violation_m": {"max": 0.00019}},
+ "track/panda/B64": {"mean_loss": {"max": 2.312}, "worst_violation_m": {"max": 0.0166}}
+}

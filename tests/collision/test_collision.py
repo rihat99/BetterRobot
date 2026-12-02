@@ -521,6 +521,50 @@ def test_g1_capsules_pose_pair_and_overlap_where_the_meshes_do():
     }
 
 
+def _capsule_distances(model, capsules):
+    """Distances ``(3, P)`` of ``capsules`` on ``model``, a copy of the float64 CPU G1, at three seeded configurations
+    drawn on the CPU in float64."""
+    g1 = br.load(g1_urdf(), root_joint=br.model.JointFreeFlyer(), dtype=DT)
+    q = torch.stack([g1.random_configuration(generator=torch.Generator().manual_seed(seed)) for seed in range(3)])
+    state = forward_kinematics(model, q.to(device=model.device, dtype=model.dtype))
+    pairs = collision.self_collision_pairs(model, capsules).to(model.device)
+    return collision.self_capsule_distances(capsules, state, pairs=pairs)
+
+
+def test_capsules_to_holds_the_tables_from_frames_builds_in_that_dtype():
+    """Float64 capsules moved to float32 equal the capsules ``from_frames`` builds on the float32 model, bit for bit,
+    and so do their distances; those stay within float32's tolerance of the float64 ones, and the ids stay long."""
+    g1 = br.load(g1_urdf(), root_joint=br.model.JointFreeFlyer(), dtype=DT)
+    g1_32 = g1.to(dtype=torch.float32)
+    moved = collision.RobotCapsules.from_frames(g1, G1_CAPSULES).to(dtype=torch.float32)
+    native = collision.RobotCapsules.from_frames(g1_32, G1_CAPSULES)
+    assert moved.frame_ids.dtype == torch.long and torch.equal(moved.frame_ids, native.frame_ids)
+    assert all(torch.equal(getattr(moved, name), getattr(native, name)) for name in ("starts", "ends", "radii"))
+    assert torch.equal(_capsule_distances(g1_32, moved), _capsule_distances(g1_32, native))
+    reference = _capsule_distances(g1, collision.RobotCapsules.from_frames(g1, G1_CAPSULES))
+    torch.testing.assert_close(_capsule_distances(g1_32, moved), reference.float())
+
+
+@pytest.mark.cuda
+def test_capsules_built_on_the_cpu_serve_a_cuda_model():
+    """CPU capsules moved to CUDA equal the capsules ``from_frames`` builds on the CUDA model, come back to the CPU
+    unchanged, and give the CUDA model's distances; left on the CPU, they raise ``DeviceMismatchError``."""
+    g1 = br.load(g1_urdf(), root_joint=br.model.JointFreeFlyer(), dtype=DT)
+    g1_cuda = g1.to(device="cuda")
+    capsules = collision.RobotCapsules.from_frames(g1, G1_CAPSULES)
+    moved = capsules.to(device="cuda")
+    native = collision.RobotCapsules.from_frames(g1_cuda, G1_CAPSULES)
+    tables = ("frame_ids", "starts", "ends", "radii")
+    assert all(getattr(moved, name).device.type == "cuda" for name in tables)
+    assert all(torch.equal(getattr(moved, name), getattr(native, name)) for name in tables)
+    assert all(torch.equal(getattr(moved.to(device="cpu"), name), getattr(capsules, name)) for name in tables)
+    distances = _capsule_distances(g1_cuda, moved)
+    assert torch.equal(distances, _capsule_distances(g1_cuda, native))
+    torch.testing.assert_close(distances.cpu(), _capsule_distances(g1, capsules))
+    with pytest.raises(br.exceptions.DeviceMismatchError, match=r"pass capsules\.to\(device=cuda:0\)"):
+        capsules.segments(forward_kinematics(g1_cuda, g1_cuda.q_neutral))
+
+
 @pytest.mark.cuda
 def test_cuda_backward_is_bitwise_reproducible():
     """Posing many points per frame and RNEA's per-column gathers repeat an index: advanced indexing keeps their CUDA

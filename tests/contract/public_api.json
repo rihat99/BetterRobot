@@ -70,6 +70,7 @@
   "better_robot.collision.RobotCapsules": "class(object)(*, frame_ids: 'torch.Tensor', starts: 'torch.Tensor', ends: 'torch.Tensor', radii: 'torch.Tensor') -> None",
   "better_robot.collision.RobotCapsules.from_frames": "classmethod(cls, model: 'Model', capsules: 'Mapping[str | int, Sequence[tuple[Sequence[float], Sequence[float], float]]]') -> 'RobotCapsules'",
   "better_robot.collision.RobotCapsules.segments": "function(self, state: 'KinematicState') -> 'tuple[torch.Tensor, torch.Tensor]'",
+  "better_robot.collision.RobotCapsules.to": "function(self, *, device: 'torch.device | str | None' = None, dtype: 'torch.dtype | None' = None) -> 'RobotCapsules'",
   "better_robot.collision.RobotSpheres": "class(object)(*, frame_ids: 'torch.Tensor', offsets: 'torch.Tensor', radii: 'torch.Tensor') -> None",
   "better_robot.collision.RobotSpheres.centers": "function(self, state: 'KinematicState') -> 'torch.Tensor'",
   "better_robot.collision.RobotSpheres.from_frames": "classmethod(cls, model: 'Model', spheres: 'Mapping[str | int, Sequence[tuple[Sequence[float], float]]]') -> 'RobotSpheres'",

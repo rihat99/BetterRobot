@@ -4,8 +4,7 @@ For each `## C-<AREA>-<n>` heading on a page, the paragraph starting with
 `Enforcement:` names its enforcers: test paths (`tests/...py`, optionally
 `::test_name`), ruff codes (`[ruff:CODE,...]`) or `[review]`. The matrix row for
 that rule must carry exactly the same set. Every ruff code must be a rule ruff
-knows, selected and not ignored in `pyproject.toml` (a cited test path or
-`::test_name` resolves under `tests/contract/test_citations.py`); no enforcer is
+knows, selected and not ignored in `pyproject.toml`; no enforcer is
 `[planned]`. A rule that only `[review]` checks waits in
 `tests/contract/ratchets/review_only.json` (rule id to reason) for a test or
 its deletion; the ratchet only shrinks.

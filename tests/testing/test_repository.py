@@ -1,8 +1,5 @@
 """``testing.repository`` on small git repositories written to ``tmp_path``: a clean one has no problem, and each
 planted break of a layout or agent-file rule is a line that names its path and its principle.
-
-A toy repository's paths start with ``./``, its root, so that ``tests/contract/test_citations.py`` does not take them
-for citations of this repository.
 """
 
 from __future__ import annotations

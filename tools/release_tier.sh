@@ -29,6 +29,7 @@ step uv run ruff format --check .
 step uv run python -m better_robot.testing.api_snapshot better_robot tests/contract/public_api.json --check
 step uv run mkdocs build --strict -d "$(mktemp -d)"
 step on_gpu uv run pytest tests -q -m cuda
+# the counter gate and the solver rows' accuracy gate (benchmarks/thresholds/accuracy.json), on the GPU
 step on_gpu uv run python benchmarks/run.py --device cuda --counters-only
 step uv run pytest tests -q -m "not cuda"
 # tests/conftest.py turns the internal checks on unless the environment sets the switch, so the full tier above ran

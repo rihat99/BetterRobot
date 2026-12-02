@@ -130,8 +130,8 @@ def test_robot_spheres_check_their_tables_at_construction() -> None:
 
 
 def test_robot_capsules_check_their_frames_and_tables_as_spheres_do(panda: br.model.Model) -> None:
-    """``RobotCapsules.from_frames`` took an unknown frame that held no capsule, a bad table built without a word, and
-    a dtype mismatch told the caller to call ``capsules.to``, which ``RobotCapsules`` lacks."""
+    """``RobotCapsules.from_frames`` took an unknown frame that held no capsule and a bad table built without a word;
+    a dtype or device mismatch names ``capsules.to``."""
     with pytest.raises(UnknownNameError, match="unknown frame 'does_not_exist'"):
         collision.RobotCapsules.from_frames(panda, {"does_not_exist": []})
     ids, points, radii = torch.tensor([1, 2]), torch.zeros(2, 3), torch.ones(2)
@@ -148,8 +148,11 @@ def test_robot_capsules_check_their_frames_and_tables_as_spheres_do(panda: br.mo
             collision.RobotCapsules(**{"frame_ids": ids, "starts": points, "ends": points, "radii": radii, **change})
     _, capsules = _robots(panda)
     state32 = kinematics.forward_kinematics(panda.to(dtype=torch.float32), panda.q_neutral.float())
-    with pytest.raises(DtypeMismatchError, match=r"build them with RobotCapsules\.from_frames\(state\.model, \.\.\.\)"):
+    with pytest.raises(DtypeMismatchError, match=r"capsules\.dtype=torch\.float64 != .*; pass capsules\.to\(dtype="):
         capsules.segments(state32)
+    state = kinematics.forward_kinematics(panda, panda.q_neutral)
+    with pytest.raises(DeviceMismatchError, match=r"capsules\.device=meta != state\.device=cpu; pass capsules\.to\("):
+        capsules.to(device="meta").segments(state)
 
 
 def test_self_distances_name_indices_outside_their_tables(panda: br.model.Model) -> None:

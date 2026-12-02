@@ -44,7 +44,7 @@
 <rect x="200" y="200" width="152" height="72" rx="6" fill="#f3f5f8" stroke="#1f2328" stroke-width="1.5"/>
 <text x="276.0" y="225.0" font-size="15" fill="#1f2328" text-anchor="middle" font-weight="bold">C-DOC</text>
 <text x="276.0" y="242.0" font-size="12" fill="#424a53" text-anchor="middle" font-weight="normal">docs</text>
-<text x="276.0" y="258.0" font-size="12" fill="#424a53" text-anchor="middle" font-weight="normal">ruff · test</text>
+<text x="276.0" y="258.0" font-size="12" fill="#424a53" text-anchor="middle" font-weight="normal">ruff · test · review</text>
 <rect x="368" y="200" width="152" height="72" rx="6" fill="#f3f5f8" stroke="#1f2328" stroke-width="1.5"/>
 <text x="444.0" y="225.0" font-size="15" fill="#1f2328" text-anchor="middle" font-weight="bold">C-TEST</text>
 <text x="444.0" y="242.0" font-size="12" fill="#424a53" text-anchor="middle" font-weight="normal">tests</text>

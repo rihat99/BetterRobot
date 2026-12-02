@@ -1,4 +1,5 @@
-"""The counter gate: counters of BetterRobot's hot entry points, with their wall time and the context to read them.
+"""The counter gate: counters of BetterRobot's hot entry points and the accuracy of its solver rows, with their wall
+time and the context to read them.
 
 Usage (from the repository root)::
 
@@ -11,12 +12,15 @@ Wall time across functions, robots, compile modes and batch sizes, with Pinocchi
 
 Counter rows (principle 5.8) are fixed functions on the tracked Panda and G1 (``tests/fixtures/robots``):
 ``fk_joints/{panda,g1}/B{1,1024}`` (``forward_kinematics(model, q).joint_transforms``), ``ik/panda/B64``
-(``solve_ik`` to 64 ``panda_hand`` poses, 5 seeds, fixed generators; it also records ``success_fraction`` and
-``worst_position_error_m``), ``ik_constrained/panda/B64`` (20 steps of ``SequentialQP`` to the same poses with an
-obstacle sphere and the arm's own sphere pairs as clearance rows; it also records ``success_fraction`` and
-``worst_violation_m``, over every pair), ``track/panda/B64`` (20 calls of ``optim.track`` with the same rows and
-steps of at most 5 mrad, each warm started from the last; its ``worst_violation_m`` is what is left of the start:
-``q_neutral`` is up to 2 cm inside the margin between the fingers and link 5, which 20 such steps do not clear), ``{jacobian,rnea,crba,aba}/{panda,g1}/B1`` and ``qp/n7m30/B1``, ``qp/n35m150/B1024``
+(``solve_ik`` to 64 ``panda_hand`` poses, 5 seeds, fixed generators; it also records ``success_fraction``, the
+share of targets reached within 1 mm, and ``worst_position_error_m``), ``ik_constrained/panda/B64`` (20 steps of
+``SequentialQP`` to the same poses with an obstacle sphere and the arm's own sphere pairs as clearance rows; it also
+records ``success_fraction`` and ``worst_violation_m``, over every pair), ``track/panda/B64`` (20 calls of
+``optim.track`` with the same rows and steps of at most 5 mrad, each warm started from the last; 20 such steps move a
+joint 0.1 rad at most and each target lies at least 0.78 rad from ``q_neutral`` in some joint, so it records
+``mean_loss``, the pose terms' loss after the calls averaged over the targets, in place of a success; its
+``worst_violation_m`` is what is left of the start: ``q_neutral`` is up to 2 cm inside the margin between the fingers
+and link 5, which 20 such steps do not clear), ``{jacobian,rnea,crba,aba}/{panda,g1}/B1`` and ``qp/n7m30/B1``, ``qp/n35m150/B1024``
 (one cold ``optim.solve_qp`` of seeded random programs with that many variables and rows). Each has four counters, deterministic for
 one torch version and device: ``graph_breaks`` (``torch._dynamo.explain``), ``recompiles`` (frames compiled when
 ``torch.compile(fn, backend="eager")``, first called at the row's batch, is called at each batch of ``SWEEP``),
@@ -25,7 +29,9 @@ wait for a CUDA queue), both from ``better_robot.testing.bench.profile_counts``,
 the first two need the compiler, which contract C-PERF-5 keeps out of the library, so ``compile_counts`` stays here.
 The run exits 1 when a counter row exceeds its threshold in
 ``benchmarks/thresholds/torch-<version>.json``, has none, or no such file exists for the installed torch; a thresholds
-file is this runner's ``--counters-only`` output from a clean commit, changed only in a commit of its own.
+file is this runner's ``--counters-only`` output from a clean commit, changed only in a commit of its own. It also
+exits 1 when a solver row's accuracy passes its bound in ``benchmarks/thresholds/accuracy.json`` (``min`` a floor,
+``max`` a ceiling, on every device), a file changed only in a commit of its own that says how each bound was measured.
 
 Wall time is the median of up to ``--repeats`` calls (at least 3; fewer once a row has run 2 s) after one
 warm-up call, with the minor page faults per call; the counters are taken after it. It is recorded, never gated: the
@@ -62,6 +68,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 ROBOTS = REPO_ROOT / "tests" / "fixtures" / "robots"  # the tracked test robots: offline, one file each
 URDFS = {"panda": ROBOTS / "panda" / "panda.urdf", "g1": ROBOTS / "g1" / "g1_29dof.urdf"}
 THRESHOLDS = REPO_ROOT / "benchmarks" / "thresholds" / f"torch-{torch.__version__.split('+')[0]}.json"
+ACCURACY = REPO_ROOT / "benchmarks" / "thresholds" / "accuracy.json"
 DTYPE = torch.float32
 SWEEP = (1, 2, 3, 64)
 LARGE_BATCH = 1024
@@ -230,13 +237,14 @@ def constrained_ik_case(device: torch.device, *, track: bool = False) -> Case:
 
     def accuracy(q: torch.Tensor) -> dict[str, float]:
         state = br.forward_kinematics(model, q)
-        error = (state.frame_poses[:, frame, :3] - targets[:, :3]).norm(dim=-1)
         distances = [to_obstacle(spheres.centers(state), spheres.radii)]
         distances.append(br.collision.self_distances(spheres, state, pairs=pairs))
-        return {
-            "success_fraction": (error < IK_SUCCESS_M).double().mean().item(),
-            "worst_violation_m": (0.02 - torch.cat(distances, dim=-1)).amax().clamp_min(0.0).item(),
-        }
+        violation = (0.02 - torch.cat(distances, dim=-1)).amax().clamp_min(0.0).item()
+        if track:  # 20 steps of 5 mrad reach no target, so the row records the loss the steps lower
+            loss = br.terms.ik_problem(model, {IK_FRAME: targets}, q0=q).loss()
+            return {"mean_loss": loss.mean().item(), "worst_violation_m": violation}
+        error = (state.frame_poses[:, frame, :3] - targets[:, :3]).norm(dim=-1)
+        return {"success_fraction": (error < IK_SUCCESS_M).double().mean().item(), "worst_violation_m": violation}
 
     sweep = tuple((q0[:size], targets[:size]) for size in SWEEP)
     row = "track/panda/B64" if track else "ik_constrained/panda/B64"
@@ -264,6 +272,24 @@ def compile_counts(fn: Callable[..., Any], args: tuple, sweep: tuple[tuple, ...]
         gc.enable()
     torch._dynamo.reset()
     return graph_breaks, recompiles
+
+
+def accuracy_problems(rows: list[dict[str, Any]]) -> list[str]:
+    """Each accuracy field of the measured ``rows`` below its ``min`` or above its ``max`` in ``ACCURACY``."""
+    measured = {row["row"]: row for row in rows}
+    problems = []
+    for key, bounds in json.loads(ACCURACY.read_text()).items():
+        if key not in measured:
+            continue  # not selected with --rows; check_thresholds names a selected row that was not measured
+        for field, bound in bounds.items():
+            value = measured[key][field]
+            if bound.keys() - {"min", "max"}:
+                problems.append(f"{key}: {field} has bounds {sorted(bound)}; a bound is min or max")
+            if "min" in bound and value < bound["min"]:
+                problems.append(f"{key}: {field} {value} < floor {bound['min']}")
+            if "max" in bound and value > bound["max"]:
+                problems.append(f"{key}: {field} {value} > ceiling {bound['max']}")
+    return problems
 
 
 def measure(case: Case, args: argparse.Namespace, sync: Callable[[], None]) -> dict[str, Any]:
@@ -299,7 +325,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
-    """Measure the rows, write the JSON, check the counters; exit 1 on a counter problem."""
+    """Measure the rows, write the JSON, check the counters and the accuracy; exit 1 on a problem."""
     args = parse_args()
     if os.environ.get("BETTER_ROBOT_INTERNAL_CHECKS") == "1":
         sys.exit("BETTER_ROBOT_INTERNAL_CHECKS=1 adds host syncs and operators: unset it to benchmark")
@@ -323,8 +349,11 @@ def main() -> None:
     print(f"wrote {out} ({meta['total_s']} s)")
     if args.timing_only:
         return
-    problems = bench.check_thresholds(rows, THRESHOLDS, selected=args.rows)
-    print(f"counters against {THRESHOLDS.relative_to(REPO_ROOT)}: {len(problems)} problems")
+    problems = bench.check_thresholds(rows, THRESHOLDS, selected=args.rows) + accuracy_problems(rows)
+    print(
+        f"counters against {THRESHOLDS.relative_to(REPO_ROOT)}, accuracy against {ACCURACY.relative_to(REPO_ROOT)}: "
+        f"{len(problems)} problems"
+    )
     for problem in problems:
         print(f"  {problem}")
     sys.exit(1 if problems else 0)

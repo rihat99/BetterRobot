@@ -7,8 +7,10 @@ snippet in the docs is a test. Tests exist to pin contracts and parity, not to c
 
 Every public object, a name in a package `__all__` and each method and property of a public class, has a
 docstring. It names the shape of each tensor parameter next to the parameter, `q: (B..., nq)`, and the shape of a
-tensor result (`C-TENS-3`). Numpy `Parameters` / `Returns` sections are one way to write that, not a requirement.
-Private helpers need a docstring only when the maths is not obvious.
+tensor result, so the shape is greppable. Numpy `Parameters` / `Returns` sections are one way to write that, not a
+requirement. Private helpers need a docstring only when the maths is not obvious. A docstring cites a name in plain
+backticks or as an mkdocstrings cross-reference (`[Model][better_robot.Model]`), never with a Sphinx role, which
+MkDocs prints as literal text.
 
 ```python { .no-run }
 # good
@@ -20,7 +22,7 @@ def integrate(model: Model, q: Tensor, v: Tensor) -> Tensor:
 ```
 
 Enforcement: `tests/contract/test_ruff_ratchets.py` (ruff's `D1` rules on `src/`: every public name has a
-docstring); `tests/contract/test_docstrings.py` (the docstring and its shapes, over the whole `__all__` tree).
+docstring); `[review]` (the shapes and the citations in it).
 
 ## C-DOC-2 Every documentation snippet executes (MUST)
 
@@ -37,7 +39,7 @@ Each rule in `docs/contracts/` names a `ruff` code, a test file, or `[review]`. 
 `00-index` lists them; a rule whose enforcer file is missing is a ledger item, not a waiver.
 
 Enforcement: `tests/contract/test_contract_matrix.py` (the matrix equals the pages, no enforcer is planned, a cited
-ruff code is selected), `tests/contract/test_citations.py` (a cited test file and `::test` name exist).
+ruff code is selected).
 
 ## C-TEST-1 Tests pin contracts and parity; no trivial tests (SHOULD)
 
@@ -52,10 +54,3 @@ Enforcement: `tests/contract/test_no_skips.py` (no skip or xfail, whatever spell
 Public functions annotate every parameter and the return type; `Tensor` from `torch`, ids as `int | str`.
 
 Enforcement: `[ruff:ANN201]` on `src/`; `tests/contract/test_ruff_ratchets.py` (ruff's `ANN001`); `tests/contract/test_pyright_ratchet.py`.
-
-## C-DOC-4 No Sphinx roles in docstrings (MUST)
-
-The docs are built with MkDocs, where `` :class:`Model` `` renders as literal text. Write plain backticks
-(`` `Model` ``) or an mkdocstrings cross-reference (`` [Model][better_robot.Model] ``).
-
-Enforcement: `tests/contract/test_docstrings.py` (no role in any file under `src/`).

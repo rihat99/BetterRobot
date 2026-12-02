@@ -13,6 +13,7 @@ The names you will use:
 | `collision.SPHERE_SETS` | the folder of shipped sphere files (`panda.json`, `g1.json`) |
 | `collision.RobotSpheres` | spheres fixed to frames; `spheres.centers(state)` puts them in the world |
 | `collision.self_collision_pairs`, `self_distances` | which sphere pairs to check, and their distances |
+| `collision.RobotCapsules`, `self_capsule_distances` | capsules fixed to frames, from a table, and their distances; `capsules.to(device=..., dtype=...)` moves them, as `spheres.to` does |
 | `collision.sphere_halfspace`, `sphere_sphere`, `sphere_box`, ... | distances to simple obstacles |
 | `terms.sphere_clearance(spheres, distance_fn, margin=)` | a residual that pushes spheres out to `margin` |
 

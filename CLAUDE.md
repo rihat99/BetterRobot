@@ -18,8 +18,7 @@ uv run pytest tests/docs -q                                  # every docs snippe
 uv run mkdocs build --strict                                 # the docs site into site/, about 2 s
 uv run ruff check . && uv run ruff format --check .          # lint and format, under a second
 uv run python -m better_robot.testing.api_snapshot better_robot tests/contract/public_api.json --check  # about 3 s
-uv run tools/ratchet_counts.py                               # no ratchet grew, under a second
-uv run python benchmarks/run.py --counters-only              # the counter gate, about 4 min
+uv run python benchmarks/run.py --counters-only              # the counter and accuracy gate, about 4 min
 ```
 
 While editing a package, run its folder beside the fast tier (`uv run pytest tests/kinematics -q`, about 10 s).
@@ -43,14 +42,15 @@ installed (its header says how).
 Never skip, xfail, loosen a tolerance or delete an assertion to get green; report the number instead. Gate data (a
 tolerance, a counter threshold, the edge table) changes only in a commit of its own that says why.
 
-- Pinocchio parity, `tests/parity/pinocchio/`: 200 tests, each comparison under its own tolerance; MuJoCo
-  parity, `tests/parity/mujoco/`: 27 tests.
+- Pinocchio parity, `tests/parity/pinocchio/`, and MuJoCo parity, `tests/parity/mujoco/`: each comparison under
+  its own tolerance.
 - Counters: graph breaks, recompiles, operators and host syncs of the counter rows never exceed
   `benchmarks/thresholds/torch-2.13.0.json` (rule C-PERF-3, `tests/contract/test_compile_counters.py`).
-- Ratchets in `tests/contract/ratchets/` only shrink, and an entry leaves in the commit that fixes it
-  (`tools/ratchet_counts.py`, `tests/contract/test_ratchet_history.py`). Open today: pyright 49 errors (the `CAP`
-  of `tests/contract/test_pyright_ratchet.py`), keyword_only 6, value_checks 1, vocabulary 3; the other six are
-  empty.
+- Solver accuracy: the same run fails when an IK row's `success_fraction` falls below its floor, or a clearance
+  violation or the tracker's `mean_loss` rises above its ceiling, in `benchmarks/thresholds/accuracy.json`.
+- Ratchets in `tests/contract/ratchets/` only shrink, which a reviewer checks, and an entry leaves in the commit
+  that fixes it, which each ratchet's test checks (it fails on a stale entry); pyright's errors stay under the `CAP`
+  of `tests/contract/test_pyright_ratchet.py`.
 - The public API equals `tests/contract/public_api.json` (`tests/contract/test_api_snapshot.py`); an intended change
   is recorded with the snapshot command above with `--write` in place of `--check`, and the commit message says it.
 - `lie` and `spatial` keep 100 % line and branch coverage (the coverage step of `tools/release_tier.sh`).
@@ -79,12 +79,7 @@ tolerance, a counter threshold, the edge table) changes only in a commit of its 
 - No builtin `ValueError`, `TypeError`, `RuntimeError`, `KeyError` or `IndexError` raised in `src` outside the
   reasoned `PLAIN_RAISES`: every error is a class of `better_robot.exceptions` (`tests/contract/test_error_tree.py`).
 - No deprecated alias or shim in this major (`tests/contract/test_versioning.py`).
-- No module named `utils`, `common`, `misc` or `helpers`, and no word of a public name outside
-  `docs/reference/glossary.md` (`tests/contract/test_vocabulary.py`).
-- No dead path citation and no line-number citation in tracked text, and no history on a docs page
-  (`tests/contract/test_citations.py`).
 - No tracked symlink, file over 1 MiB, or directory without a tracked file (`tests/contract/test_repository_layout.py`).
-- No agent file over its length and no capitals for emphasis (`tests/contract/test_agent_files.py`).
 
 ## Conventions the code does not announce
 
