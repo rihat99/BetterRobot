@@ -28,7 +28,7 @@ class RobotCapsules:
 
     Capsule ``c`` is every point within ``radii[c]`` of the segment from ``starts[c]`` to ``ends[c]``, both in the
     coordinates of frame ``frame_ids[c]``. Shapes: ``frame_ids (C,)`` long, ``starts, ends (C, 3)``, ``radii (C,)``;
-    build it with ``from_frames`` so dtype and device match the model.
+    build it with ``from_frames`` so dtype and device match the model, and move it with ``to``.
 
     ```python
     capsules = RobotCapsules.from_frames(model, {"left_knee_link": [((0.01, 0, 0), (0.01, 0, -0.15), 0.045)]})
@@ -79,14 +79,21 @@ class RobotCapsules:
             radii=torch.tensor(radii, dtype=model.dtype, device=model.device),
         )
 
+    def to(self, *, device: torch.device | str | None = None, dtype: torch.dtype | None = None) -> RobotCapsules:
+        """Copy on ``device`` with floating ``starts``/``ends``/``radii`` in ``dtype``; ``frame_ids`` stay ``long``."""
+        return RobotCapsules(
+            frame_ids=self.frame_ids.to(device=device),
+            starts=self.starts.to(device=device, dtype=dtype),
+            ends=self.ends.to(device=device, dtype=dtype),
+            radii=self.radii.to(device=device, dtype=dtype),
+        )
+
     def segments(self, state: KinematicState) -> tuple[torch.Tensor, torch.Tensor]:
         """End points ``(starts, ends)``, each ``(B..., C, 3)`` in ``WORLD``, from the frame poses in ``state``.
 
         Raises as `RobotSpheres.centers`.
         """
-        _check_attached(
-            "capsules", self.starts, state, remedy="build them with RobotCapsules.from_frames(state.model, ...)"
-        )
+        _check_attached("capsules", self.starts, state)
         # Advanced indexing, as in RobotSpheres.centers: index_select's CUDA backward is not bitwise reproducible.
         rotation = state.frame_rotations[..., self.frame_ids, :, :]
         translation = state.frame_translations[..., self.frame_ids, :]

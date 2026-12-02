@@ -42,7 +42,7 @@ so a brick may change a public signature; its commit message says it.
   the `to_euler` gimbal-lock fix; a benchmark smoke test.
 - Geometry is a value beside the model: `model.Geometry`, read by
   `io.load_geometry`;
-  `self_collision_pairs(..., ignore=)`, `RobotSpheres.to()`, batched sphere
+  `self_collision_pairs(..., ignore=)`, `RobotSpheres.to()`, `RobotCapsules.to()`, batched sphere
   offsets and the SDF outside-grid rule ([collision](../collision.md)).
 - Viewer: optional per-layer sample `times` on one integer-step timeline
   ([C-NAME-4](../contracts/01-naming.md)), `Viewer.on_pointer` /

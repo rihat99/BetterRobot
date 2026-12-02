@@ -228,17 +228,15 @@ def self_distances(spheres: RobotSpheres, state: KinematicState, *, pairs: torch
     return sphere_sphere_raw(centers[..., first, :], radius_a, center_b=centers[..., second, :], radius_b=radius_b)
 
 
-def _check_attached(name: str, values: torch.Tensor, state: KinematicState, *, remedy: str | None = None) -> None:
+def _check_attached(name: str, values: torch.Tensor, state: KinematicState) -> None:
     """Raise unless ``values`` (a sphere or capsule table) is in ``state``'s dtype and on its device; the message
-    ends with ``remedy``, by default a call of ``to`` on ``name``."""
+    names the call of ``to`` on ``name`` that moves it."""
     if not isinstance(state, KinematicState):
         raise TypeError(f"state must be a KinematicState, got {type(state).__name__}")
     dtype, device = state.frame_transforms.dtype, state.frame_transforms.device
     if values.dtype != dtype:
-        raise DtypeMismatchError(
-            f"{name}.dtype={values.dtype} != state.dtype={dtype}; {remedy or f'pass {name}.to(dtype={dtype})'}"
-        )
+        raise DtypeMismatchError(f"{name}.dtype={values.dtype} != state.dtype={dtype}; pass {name}.to(dtype={dtype})")
     if values.device != device:
         raise DeviceMismatchError(
-            f"{name}.device={values.device} != state.device={device}; {remedy or f'pass {name}.to(device={device})'}"
+            f"{name}.device={values.device} != state.device={device}; pass {name}.to(device={device})"
         )
