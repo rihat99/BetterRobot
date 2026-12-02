@@ -1,7 +1,7 @@
 """A repository's layout and agent files against the standard of the principles repository, chapters 9 and 10.
 
-Both libraries run these checks from ``tests/contract/test_repository_layout.py`` and
-``tests/contract/test_agent_files.py`` with their own package and folders, so a rule changes in one place. Each
+A library runs these checks from its contract tests with its own package and folders, so a rule changes in one
+place. Each
 function returns one line per problem, naming the path, the rule and the fix, and an empty list for a repository
 that follows the standard. They read the working tree and ``git``, so ``root`` is a git checkout.
 

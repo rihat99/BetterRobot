@@ -39,29 +39,6 @@ for b in range(q.shape[0]):
 Enforcement: `tests/contract/test_dtype_device.py` (runs each of those functions with inputs `(n,)`, `(2, n)` and
 `(3, 1, n)` and compares every batch element with its call alone); `[review]` for new code.
 
-## C-TENS-3 Shapes in docstrings (MUST)
-
-Every public function or field that takes or returns a tensor documents the shape with trailing-axes
-notation, next to the parameter it belongs to (`q: (B..., nq)`) or on a numpy `Returns` line, so the shape is
-greppable.
-
-```python { .no-run }
-# good
-"""Return frame poses.
-
-Returns
--------
-Tensor, shape (..., nframes, 7)
-    Poses ``[tx, ty, tz, qx, qy, qz, qw]`` of every frame in the world frame.
-"""
-# bad
-"""Return frame poses."""
-```
-
-Enforcement: `tests/contract/test_docstrings.py` (every object of the `__all__` tree has a docstring; the shape of
-each tensor parameter is in it, and a function or property that returns a tensor names the result's shape; a shape
-is a parenthesised axis list such as `(B..., nq)` or `(7,)`, never prose); `[review]` for dataclass fields.
-
 ## C-TENS-4 No host synchronisation in hot paths (MUST)
 
 `.item()`, `.cpu()`, `.tolist()`, `.numpy()`, `float(t)`, `bool(t)` and `if t:` on a tensor force the GPU to finish

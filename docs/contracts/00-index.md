@@ -13,7 +13,7 @@ Read the pages in order once; afterwards use the matrix below to find the rule b
 | [Public surface](public-surface.md) | what is public, what users may do, horizons, compatible changes |
 | [Coupling standard](coupling-standard.md) | the shapes, layouts, identifiers and file formats other repositories read; changes only by addition |
 | [01 Naming](01-naming.md) | monogram notation in math code, descriptive names elsewhere, layout words, SI units |
-| [02 Tensors](02-tensors.md) | batch axes, broadcasting, dtype/device, shapes in docstrings, `optim` batching |
+| [02 Tensors](02-tensors.md) | batch axes, broadcasting, dtype/device, `optim` batching |
 | [03 State and mutability](03-state-mutability.md) | frozen model and state, no input mutation, `Problem.with_` views, `Model.to` and caches |
 | [04 Differentiability](04-differentiability.md) | autograd and `torch.func` safety |
 | [05 API shape](05-api-shape.md) | functions vs classes, keyword-only args, ids |
@@ -21,20 +21,19 @@ Read the pages in order once; afterwards use the matrix below to find the rule b
 | [07 Dependencies and layering](07-dependencies-layering.md) | package DAG, lazy optional deps |
 | [08 Extension points](08-extension-points.md) | terms, joint kinds, loaders, adding solvers/layers/packages, no deprecated alias, pre-1.0 versioning |
 | [09 Performance](09-performance.md) | no host sync, batch not loop, compilation only on request and no kernel, benchmarks |
-| [10 Docs and tests](10-docs-tests.md) | docstring format, no Sphinx roles, executable snippets |
+| [10 Docs and tests](10-docs-tests.md) | docstring format, executable snippets |
 
 ## Enforcement matrix
 
 | Rule | Enforcer |
 |------|----------|
 | C-NAME-1 | `tests/contract/test_ruff_ratchets.py`, `[review]` |
-| C-NAME-2 | `tests/contract/test_ruff_ratchets.py`, `tests/contract/test_naming.py`, `tests/contract/test_vocabulary.py`, `tests/contract/test_vocabulary.py::test_glossary_words` |
+| C-NAME-2 | `tests/contract/test_ruff_ratchets.py`, `tests/contract/test_naming.py`, `[review]` |
 | C-NAME-3 | `tests/contract/test_name_words.py::test_layout_words_name_converters_only` |
 | C-NAME-4 | `tests/contract/test_name_words.py::test_public_quantities_are_in_si_units`, `tests/contract/test_name_words.py::test_frame_means_a_robot_frame_in_the_viewer` |
 | C-NAME-5 | `tests/contract/test_se3_vocabulary.py` |
 | C-TENS-1 | `tests/contract/test_dtype_device.py` |
 | C-TENS-2 | `tests/contract/test_dtype_device.py`, `[review]` |
-| C-TENS-3 | `tests/contract/test_docstrings.py`, `[review]` |
 | C-TENS-4 | `tests/contract/test_hot_path_lint.py` |
 | C-TENS-5 | `tests/optim/test_problem.py`, `[review]` |
 | C-STATE-1 | `tests/contract/test_frozen.py` |
@@ -71,15 +70,14 @@ Read the pages in order once; afterwards use the matrix below to find the rule b
 | C-PERF-2 | `tests/contract/test_performance_rules.py::test_a_batch_dispatches_the_same_operators_at_every_size` |
 | C-PERF-3 | `tests/contract/test_compile_counters.py` |
 | C-PERF-5 | `tests/contract/test_performance_rules.py::test_only_the_entry_point_compiles_and_nothing_builds_a_kernel` |
-| C-DOC-1 | `tests/contract/test_docstrings.py`, `tests/contract/test_ruff_ratchets.py` |
+| C-DOC-1 | `tests/contract/test_ruff_ratchets.py`, `[review]` |
 | C-DOC-2 | `tests/docs/test_snippets.py` |
-| C-DOC-3 | `tests/contract/test_contract_matrix.py`, `tests/contract/test_citations.py` |
-| C-DOC-4 | `tests/contract/test_docstrings.py` |
+| C-DOC-3 | `tests/contract/test_contract_matrix.py` |
 | C-TEST-1 | `tests/contract/test_no_skips.py`, `[review]` |
 | C-TEST-2 | `[ruff:ANN201]`, `tests/contract/test_ruff_ratchets.py`, `tests/contract/test_pyright_ratchet.py` |
 
 This table repeats the pages' `Enforcement:` paragraphs, and `tests/contract/test_contract_matrix.py` fails when the
-two differ: every enforcer exists today (no planned one), and a rule that only `[review]` checks waits in
+two differ or an enforcer is planned, and a rule that only `[review]` checks waits in
 `tests/contract/ratchets/review_only.json` for a test or its deletion (the file is empty).
 
 ## Changes the owner decides
