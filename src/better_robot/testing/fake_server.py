@@ -1,12 +1,16 @@
-"""``FakeServer``: the shipped stand-in for ``viser.ViserServer``.
+"""`FakeServer`: the shipped stand-in for `viser.ViserServer`.
 
-No sockets and no viser import. Each viser call the viewer makes, and each GUI call of an app built on it
-(BetterHuman's studio: dropdowns, text and number fields, markdown), is declared here by name with viser's
-parameter names and defaults (the parameters those callers pass; the full test tier binds every method against
-viser's), and returns a ``FakeHandle`` that records the call's arguments and later attribute writes; a control reads
-back the value it was given. So ``Viewer(server=FakeServer())`` builds, pushes and tears down a scene in a test or an
-example's ``--check`` run, and the test reads what the browser would have received. Any other call raises
-``AttributeError``.
+It opens no sockets and imports no viser. Each viser call the viewer makes, and each
+GUI call of an app built on it (BetterHuman's studio: dropdowns, text and number
+fields, markdown), is declared here by name with viser's parameter names and defaults.
+Those are the parameters those callers pass, and the full test tier binds every method
+against viser's.
+
+Each call returns a `FakeHandle` that records the call's arguments and later attribute
+writes, and a control reads back the value it was given. So
+`Viewer(server=FakeServer())` builds, pushes and tears down a scene in a test or an
+example's `--check` run, and the test reads what the browser would have received. Any
+other call raises `AttributeError`.
 """
 
 from __future__ import annotations
@@ -22,33 +26,51 @@ _ORIGIN = (0.0, 0.0, 0.0)
 
 
 def _sent(value: Any) -> Any:
-    """What viser holds of ``value`` once it is sent: a copy of a numpy array (told by its type's name, as the stand-in
-    imports no numpy), anything else as given."""
+    """Return what viser holds of `value` once it is sent.
+
+    That is a copy of a numpy array, told by its type's name as the stand-in imports no
+    numpy, and anything else as given.
+    """
     return value.copy() if type(value).__name__ == "ndarray" else value
 
 
 def _differs(old: Any, new: Any) -> bool:
-    """Whether writing ``new`` over ``old`` is a change, as viser decides before it runs a control's callbacks."""
+    """Tell whether writing `new` over `old` is a change.
+
+    viser decides it so before it runs a control's callbacks.
+    """
     try:
         return bool(old != new)
-    except (
-        TypeError,
-        ValueError,
-    ):  # as on viser, a comparison that fails counts as a change
+    except (TypeError, ValueError):
+        # As on viser, a comparison that fails counts as a change.
         return True
 
 
 @final
 class FakeHandle:
-    """One viser handle: ``kind`` names the viser class it stands for and ``props`` holds the call's arguments.
+    """One viser handle.
 
-    Attribute writes are kept (``writes``, and ``(name, attribute)`` in the scene's ``log``) and so are the names of
-    the methods called on it (``calls``). An array is copied when it is sent, at the call or a write, as viser
-    serialises it then: a later edit of the sender's array reaches the handle only through another write. A write after ``remove()`` raises ``AttributeError``, as viser refuses it
-    (with a ``RuntimeError``) and a frozen dataclass refuses any write.
-    ``fire(event)`` plays the browser: it calls every callback that ``on_update`` or ``on_click`` registered. A write
-    of ``value`` that changes it calls them at once too, as viser does for a value set from code (the event's
-    ``client`` is ``None``).
+    Attribute writes are kept (`writes`, and `(name, attribute)` in the scene's `log`),
+    and so are the names of the methods called on it (`calls`). An array is copied when
+    it is sent, at the call or a write, as viser serialises it then. A later edit of the
+    sender's array reaches the handle only through another write. A write after
+    `remove()` raises `AttributeError`, as viser refuses it (with a `RuntimeError`) and
+    a frozen dataclass refuses any write.
+
+    `fire(event)` plays the browser: it calls every callback that `on_update` or
+    `on_click` registered. A write of `value` that changes it calls them at once too, as
+    viser does for a value set from code (the event's `client` is `None`).
+
+    Attributes:
+        scene: The scene whose `log` records the writes, or `None` for a handle
+            outside the scene, such as a control or a camera.
+        kind: The name of the viser class the handle stands for.
+        name: The node name or control label.
+        props: The call's arguments.
+        writes: The attribute names written, in order.
+        calls: The names of the methods called on the handle, in order.
+        callbacks: The callbacks that `on_update` or `on_click` registered.
+        removed: Whether `remove()` was called.
     """
 
     scene: FakeScene | None
@@ -68,7 +90,8 @@ class FakeHandle:
         props: dict[str, Any],
         **state: Any,
     ) -> None:
-        # Written through ``__dict__`` so that construction is not logged as attribute writes.
+        # Written through `__dict__` so that construction is not logged as attribute
+        # writes.
         self.__dict__.update(
             scene=scene,
             kind=kind,
@@ -79,12 +102,16 @@ class FakeHandle:
             callbacks=[],
             removed=False,
         )
+
+        # What reads back as on viser, such as a node's `position` or a control's
+        # `value`.
         self.__dict__.update(state)
 
     @override
     def __setattr__(self, key: str, value: Any) -> None:
         if self.removed:
             raise AttributeError(f"cannot assign {key!r}: this {self.kind} was removed")
+
         changed = key == "value" and _differs(self.__dict__.get("value"), value)
         self.__dict__[key] = _sent(value)
         self.writes.append(key)
@@ -95,7 +122,10 @@ class FakeHandle:
 
     def __repr__(self) -> str:
         """One line: kind, name and whether it was removed."""
-        return f"FakeHandle({self.kind}, {self.name!r}{', removed' if self.removed else ''})"
+        return (
+            f"FakeHandle({self.kind}, {self.name!r}"
+            f"{', removed' if self.removed else ''})"
+        )
 
     def remove(self) -> None:
         """Remove the node or control; later writes raise."""
@@ -105,24 +135,30 @@ class FakeHandle:
             self.scene.log.append((self.name, "remove"))
 
     def on_update(self, func: Callable[[Any], None]) -> Callable[[Any], None]:
-        """viser's change callback of a control or a transform gizmo."""
+        """Register viser's change callback of a control or a transform gizmo."""
         self.calls.append("on_update")
         self.callbacks.append(func)
         return func
 
     def on_click(self, func: Callable[[Any], None]) -> Callable[[Any], None]:
-        """viser's button callback."""
+        """Register viser's button callback."""
         self.calls.append("on_click")
         self.callbacks.append(func)
         return func
 
     def fire(self, event: Any = None) -> None:
-        """Call every registered callback with ``event``, as the browser does on a click, a drag or an edit."""
+        """Call every registered callback with `event`.
+
+        The browser does so on a click, a drag or an edit.
+        """
         for callback in self.callbacks:
             callback(event)
 
     def dock_right(self) -> None:
-        """viser's placement of a panel (the main one: ``gui.main_panel``) docked at the right edge."""
+        """Dock a panel at the right edge, as viser places it.
+
+        The main panel is `gui.main_panel`.
+        """
         self.calls.append("dock_right")
 
     def __enter__(self) -> FakeHandle:
@@ -137,19 +173,25 @@ class FakeHandle:
 
 @final
 class FakeScene:
-    """viser's ``server.scene``: every ``add_*`` returns a ``FakeHandle`` kept in ``nodes``; ``log`` lists
-    ``(node, event)`` in order; ``pointers`` lists ``(event type, callback)`` registered by ``on_click`` /
-    ``on_rect_select``."""
+    """viser's `server.scene`.
+
+    Every `add_*` returns a `FakeHandle` kept in `nodes`. `log` lists `(node, event)` in
+    order. `pointers` lists `(event type, callback)` registered by `on_click` or
+    `on_rect_select`.
+    """
 
     def __init__(self) -> None:
         self.nodes: dict[str, FakeHandle] = {}
         self.log: list[tuple[str, str]] = []
         self.pointers: list[tuple[str, Callable[[Any], None]]] = []
         self.up_direction: Any = None
-        self.background: Any = None  # the last ``set_background_image`` image
+        self.background: Any = None  # the last background image
 
     def _node(self, kind: str, arguments: dict[str, Any]) -> FakeHandle:
-        """A scene node from a method's ``locals()``: position, orientation and visibility readable as on viser."""
+        """Add a scene node from a method's `locals()`.
+
+        Its position, orientation and visibility read back as on viser.
+        """
         props = {key: _sent(value) for key, value in arguments.items() if key != "self"}
         state = {key: props[key] for key in ("position", "wxyz", "visible")}
         handle = FakeHandle(self, kind, props.pop("name"), props, **state)
@@ -166,7 +208,7 @@ class FakeScene:
         position: Any = _ORIGIN,
         visible: bool = True,
     ) -> FakeHandle:
-        """viser's coordinate frame: a ``FrameHandle``."""
+        """Add viser's coordinate frame, a `FrameHandle`."""
         return self._node("FrameHandle", locals())
 
     def add_batched_axes(
@@ -182,7 +224,7 @@ class FakeScene:
         position: Any = _ORIGIN,
         visible: bool = True,
     ) -> FakeHandle:
-        """viser's batch of axes, one per pose: a ``BatchedAxesHandle``."""
+        """Add viser's batch of axes, one per pose, a `BatchedAxesHandle`."""
         return self._node("BatchedAxesHandle", locals())
 
     def add_arrows(
@@ -198,7 +240,11 @@ class FakeScene:
         position: Any = _ORIGIN,
         visible: bool = True,
     ) -> FakeHandle:
-        """viser's solid arrows ``points: (N, 2, 3)`` (tail, tip): an ``ArrowsHandle``."""
+        """Add viser's solid arrows, an `ArrowsHandle`.
+
+        Args:
+            points: (N, 2, 3) tail and tip of each arrow.
+        """
         return self._node("ArrowsHandle", locals())
 
     def add_batched_meshes_simple(
@@ -221,7 +267,7 @@ class FakeScene:
         position: Any = _ORIGIN,
         visible: bool = True,
     ) -> FakeHandle:
-        """viser's instanced mesh, one copy per pose: a ``BatchedMeshHandle``."""
+        """Add viser's instanced mesh, one copy per pose, a `BatchedMeshHandle`."""
         return self._node("BatchedMeshHandle", locals())
 
     def add_grid(
@@ -245,7 +291,7 @@ class FakeScene:
         position: Any = _ORIGIN,
         visible: bool = True,
     ) -> FakeHandle:
-        """viser's ground grid: a ``GridHandle``."""
+        """Add viser's ground grid, a `GridHandle`."""
         return self._node("GridHandle", locals())
 
     def add_image(
@@ -262,7 +308,10 @@ class FakeScene:
         position: Any = _ORIGIN,
         visible: bool = True,
     ) -> FakeHandle:
-        """viser's image placed in the scene, ``render_width`` by ``render_height`` metres: an ``ImageHandle``."""
+        """Add viser's image placed in the scene, an `ImageHandle`.
+
+        The image is `render_width` by `render_height` metres.
+        """
         return self._node("ImageHandle", locals())
 
     def add_line_segments(
@@ -277,7 +326,11 @@ class FakeScene:
         position: Any = _ORIGIN,
         visible: bool = True,
     ) -> FakeHandle:
-        """viser's line segments ``points: (N, 2, 3)``: a ``LineSegmentsHandle``."""
+        """Add viser's line segments, a `LineSegmentsHandle`.
+
+        Args:
+            points: (N, 2, 3) ends of each segment.
+        """
         return self._node("LineSegmentsHandle", locals())
 
     def add_mesh_simple(
@@ -295,7 +348,7 @@ class FakeScene:
         position: Any = _ORIGIN,
         visible: bool = True,
     ) -> FakeHandle:
-        """viser's mesh of vertices and faces: a ``MeshHandle``."""
+        """Add viser's mesh of vertices and faces, a `MeshHandle`."""
         return self._node("MeshHandle", locals())
 
     def add_mesh_skinned(
@@ -315,8 +368,12 @@ class FakeScene:
         position: Any = _ORIGIN,
         visible: bool = True,
     ) -> FakeHandle:
-        """viser's skinned mesh: a ``MeshSkinnedHandle`` whose ``bones`` hold one handle per bone."""
+        """Add viser's skinned mesh, a `MeshSkinnedHandle`.
+
+        Its `bones` hold one handle per bone.
+        """
         handle = self._node("MeshSkinnedHandle", locals())
+
         bones = tuple(
             FakeHandle(
                 self,
@@ -330,6 +387,7 @@ class FakeScene:
                 zip(bone_wxyzs, bone_positions, strict=True)
             )
         )
+
         handle.__dict__["bones"] = bones  # read-only on viser
         return handle
 
@@ -344,7 +402,7 @@ class FakeScene:
         position: Any = _ORIGIN,
         visible: bool = True,
     ) -> FakeHandle:
-        """viser's binary glTF asset: a ``GlbHandle``."""
+        """Add viser's binary glTF asset, a `GlbHandle`."""
         return self._node("GlbHandle", locals())
 
     def add_point_cloud(
@@ -360,7 +418,11 @@ class FakeScene:
         position: Any = _ORIGIN,
         visible: bool = True,
     ) -> FakeHandle:
-        """viser's point cloud ``points: (N, 3)``: a ``PointCloudHandle``."""
+        """Add viser's point cloud, a `PointCloudHandle`.
+
+        Args:
+            points: (N, 3) points.
+        """
         return self._node("PointCloudHandle", locals())
 
     def add_transform_controls(
@@ -375,44 +437,64 @@ class FakeScene:
         position: Any = _ORIGIN,
         visible: bool = True,
     ) -> FakeHandle:
-        """viser's transform gizmo: a ``TransformControlsHandle``."""
+        """Add viser's transform gizmo, a `TransformControlsHandle`."""
         return self._node("TransformControlsHandle", locals())
 
-    def set_background_image(self, image: Any, format: str = "auto") -> None:  # noqa: A002 - viser's parameter name
-        """Keep ``image`` in ``background``."""
+    def set_background_image(
+        self,
+        image: Any,
+        format: str = "auto",  # noqa: A002 - viser's parameter name
+    ) -> None:
+        """Keep `image` in `background`."""
         self.background = image
 
     def set_up_direction(self, direction: Any) -> None:
-        """Keep ``direction`` in ``up_direction``."""
+        """Keep `direction` in `up_direction`."""
         self.up_direction = direction
 
     def on_click(
         self, modifier: Any = None
     ) -> Callable[[Callable[[Any], None]], Callable[[Any], None]]:
-        """viser's scene click registration: a decorator that adds ``("click", callback)`` to ``pointers``."""
+        """Register a scene click callback, as viser does.
+
+        Returns:
+            A decorator that adds `("click", callback)` to `pointers`.
+        """
         return self._register("click")
 
     def on_rect_select(
         self, modifier: Any = None
     ) -> Callable[[Callable[[Any], None]], Callable[[Any], None]]:
-        """viser's box-select registration: a decorator that adds ``("rect-select", callback)`` to ``pointers``."""
+        """Register a box-select callback, as viser does.
+
+        Returns:
+            A decorator that adds `("rect-select", callback)` to `pointers`.
+        """
         return self._register("rect-select")
 
     def remove_click_callback(
         self, callback: Literal["all"] | Callable[[Any], None] = "all"
     ) -> None:
-        """Remove that click callback, or every one; nothing happens when none matches, as on viser."""
+        """Remove that click callback, or every one.
+
+        Nothing happens when none matches, as on viser.
+        """
         self._unregister("click", callback)
 
     def remove_rect_select_callback(
         self, callback: Literal["all"] | Callable[[Any], None] = "all"
     ) -> None:
-        """Remove that box-select callback, or every one; nothing happens when none matches, as on viser."""
+        """Remove that box-select callback, or every one.
+
+        Nothing happens when none matches, as on viser.
+        """
         self._unregister("rect-select", callback)
 
     def _register(
         self, event_type: str
     ) -> Callable[[Callable[[Any], None]], Callable[[Any], None]]:
+        """Return a decorator that adds `(event_type, callback)` to `pointers`."""
+
         def register(callback: Callable[[Any], None]) -> Callable[[Any], None]:
             self.pointers.append((event_type, callback))
             return callback
@@ -422,6 +504,7 @@ class FakeScene:
     def _unregister(
         self, event_type: str, callback: Literal["all"] | Callable[[Any], None]
     ) -> None:
+        """Drop the matching callbacks of `event_type`, or all of them for "all"."""
         self.pointers = [
             (kind, held)
             for kind, held in self.pointers
@@ -433,26 +516,33 @@ class FakeScene:
 
 @final
 class FakeGui:
-    """viser's ``server.gui``: every ``add_*`` returns a ``FakeHandle`` kept in ``controls``; ``control(label)``
-    finds one."""
+    """viser's `server.gui`.
+
+    Every `add_*` returns a `FakeHandle` kept in `controls`, and `control(label)` finds
+    one.
+    """
 
     def __init__(self) -> None:
         self.controls: list[FakeHandle] = []
         self.theme: dict[str, Any] = {}
-        self.main_panel = FakeHandle(
-            None, "MainPanelHandle", "main_panel", {}
-        )  # its placement calls in ``calls``
+        # Its placement calls go to its `calls`.
+        self.main_panel = FakeHandle(None, "MainPanelHandle", "main_panel", {})
 
     def control(self, label: str) -> FakeHandle:
-        """The first control named ``label``."""
+        """Return the first control named `label`."""
         return next(control for control in self.controls if control.name == label)
 
     def _control(
         self, kind: str, label: str, arguments: dict[str, Any], **state: Any
     ) -> FakeHandle:
-        """A control from a method's ``locals()``: value, order, label and visibility readable as on viser; ``state``
-        adds or replaces what reads back (a dropdown's first option as its value, a markdown's ``content``)."""
+        """Add a control from a method's `locals()`.
+
+        Its value, order, label and visibility read back as on viser. `state` adds or
+        replaces what reads back: a dropdown's first option as its value, a markdown's
+        `content`.
+        """
         props = {key: _sent(value) for key, value in arguments.items() if key != "self"}
+
         state = {
             "value": props.get("initial_value"),
             "order": props["order"],
@@ -471,13 +561,16 @@ class FakeGui:
         expand_by_default: bool = True,
         visible: bool = True,
     ) -> FakeHandle:
-        """viser's folder, a context manager for the controls inside it: a ``GuiFolderHandle``."""
+        """Add viser's folder, a `GuiFolderHandle`.
+
+        It is a context manager for the controls inside it.
+        """
         return self._control("GuiFolderHandle", label, locals())
 
     def add_button(
         self, label: str, *, order: float | None = None, visible: bool = True
     ) -> FakeHandle:
-        """viser's button: a ``GuiButtonHandle``."""
+        """Add viser's button, a `GuiButtonHandle`."""
         return self._control("GuiButtonHandle", label, locals())
 
     def add_checkbox(
@@ -488,7 +581,10 @@ class FakeGui:
         order: float | None = None,
         visible: bool = True,
     ) -> FakeHandle:
-        """viser's checkbox: a ``GuiCheckboxHandle`` whose value starts at ``initial_value``."""
+        """Add viser's checkbox, a `GuiCheckboxHandle`.
+
+        Its value starts at `initial_value`.
+        """
         return self._control("GuiCheckboxHandle", label, locals())
 
     def add_slider(
@@ -503,7 +599,10 @@ class FakeGui:
         order: float | None = None,
         visible: bool = True,
     ) -> FakeHandle:
-        """viser's slider: a ``GuiSliderHandle`` whose value starts at ``initial_value``."""
+        """Add viser's slider, a `GuiSliderHandle`.
+
+        Its value starts at `initial_value`.
+        """
         return self._control("GuiSliderHandle", label, locals())
 
     def add_image(
@@ -515,7 +614,7 @@ class FakeGui:
         order: float | None = None,
         visible: bool = True,
     ) -> FakeHandle:
-        """viser's image panel: a ``GuiImageHandle``."""
+        """Add viser's image panel, a `GuiImageHandle`."""
         return self._control("GuiImageHandle", label or "image", locals())
 
     def add_uplot(
@@ -529,7 +628,7 @@ class FakeGui:
         order: float | None = None,
         visible: bool = True,
     ) -> FakeHandle:
-        """viser's uPlot chart: a ``GuiUplotHandle``."""
+        """Add viser's uPlot chart, a `GuiUplotHandle`."""
         return self._control("GuiUplotHandle", "uplot", locals())
 
     def add_dropdown(
@@ -542,7 +641,10 @@ class FakeGui:
         visible: bool = True,
         order: float | None = None,
     ) -> FakeHandle:
-        """viser's dropdown: a ``GuiDropdownHandle`` whose value starts at ``initial_value``, else the first option."""
+        """Add viser's dropdown, a `GuiDropdownHandle`.
+
+        Its value starts at `initial_value`, else at the first option.
+        """
         return self._control(
             "GuiDropdownHandle",
             label,
@@ -559,7 +661,10 @@ class FakeGui:
         visible: bool = True,
         order: float | None = None,
     ) -> FakeHandle:
-        """viser's text field: a ``GuiTextHandle`` whose value starts at ``initial_value``."""
+        """Add viser's text field, a `GuiTextHandle`.
+
+        Its value starts at `initial_value`.
+        """
         return self._control("GuiTextHandle", label, locals())
 
     def add_number(
@@ -570,13 +675,19 @@ class FakeGui:
         visible: bool = True,
         order: float | None = None,
     ) -> FakeHandle:
-        """viser's number field: a ``GuiNumberHandle`` whose value starts at ``initial_value``."""
+        """Add viser's number field, a `GuiNumberHandle`.
+
+        Its value starts at `initial_value`.
+        """
         return self._control("GuiNumberHandle", label, locals())
 
     def add_markdown(
         self, content: str, *, order: float | None = None, visible: bool = True
     ) -> FakeHandle:
-        """viser's markdown panel: a ``GuiMarkdownHandle`` whose ``content`` reads back."""
+        """Add viser's markdown panel, a `GuiMarkdownHandle`.
+
+        Its `content` reads back.
+        """
         return self._control("GuiMarkdownHandle", "markdown", locals(), content=content)
 
     def configure_theme(
@@ -588,13 +699,16 @@ class FakeGui:
         show_share_button: bool = True,
         brand_color: Any = None,
     ) -> None:
-        """Keep the theme's settings in ``theme``."""
+        """Keep the theme's settings in `theme`."""
         self.theme = {key: value for key, value in locals().items() if key != "self"}
 
 
 @final
 class FakeClient:
-    """viser's ``ClientHandle`` of one connected browser: its ``camera`` and the ``notifications`` shown to it."""
+    """viser's `ClientHandle` of one connected browser.
+
+    It holds its `camera` and the `notifications` shown to it.
+    """
 
     def __init__(self) -> None:
         self.camera = FakeHandle(None, "CameraHandle", "camera", {})
@@ -613,29 +727,43 @@ class FakeClient:
         auto_close_seconds: float | None = None,
         color: Any = None,
     ) -> FakeHandle:
-        """Keep the notification in ``notifications``; returns a ``NotificationHandle``."""
+        """Keep the notification in `notifications`.
+
+        Returns:
+            A `NotificationHandle`.
+        """
         self.notifications.append({"title": title, "body": body, "color": color})
         return FakeHandle(None, "NotificationHandle", title, {"body": body})
 
 
 @final
 class _FakeSerializer:
-    """viser's scene serializer: ``insert_sleep`` per recorded frame, ``serialize`` the bytes of a ``.viser`` file."""
+    """viser's scene serializer.
+
+    `insert_sleep` runs per recorded frame, and `serialize` returns the bytes of a
+    `.viser` file.
+    """
 
     def __init__(self) -> None:
         self.sleeps: list[float] = []
 
     def insert_sleep(self, duration: float) -> None:
+        """Record a pause of `duration` seconds between frames."""
         self.sleeps.append(duration)
 
     def serialize(self) -> bytes:
+        """Return placeholder bytes that count the frames."""
         return f"fake viser scene, {len(self.sleeps)} frames".encode()
 
 
 @final
 class FakeServer:
-    """A ``viser.ViserServer`` without sockets: ``scene``, ``gui``, ``atomic()``, ``port`` (``get_host`` is loopback),
-    the camera of new clients, ``get_scene_serializer``, and ``sleep_forever`` / ``stop``, which return at once."""
+    """A `viser.ViserServer` without sockets.
+
+    It has `scene`, `gui`, `atomic()`, `port` (`get_host` is loopback), the camera of
+    new clients, `get_scene_serializer`, and `sleep_forever` and `stop`, which return at
+    once.
+    """
 
     def __init__(self, port: int = 8080) -> None:
         self.scene = FakeScene()
@@ -645,34 +773,43 @@ class FakeServer:
         self.initial_camera = FakeHandle(
             None, "InitialCameraConfig", "initial_camera", {}
         )
-        self.clients: dict[
-            int, Any
-        ] = {}  # connected browsers by id, such as ``FakeClient``s
+
+        # The connected browsers by id, such as `FakeClient`s.
+        self.clients: dict[int, Any] = {}
         self.stopped = False
 
     def __repr__(self) -> str:
         """One line: port and how many scene nodes and controls it holds."""
-        return f"FakeServer(port={self.port}, nodes={len(self.scene.nodes)}, controls={len(self.gui.controls)})"
+        return (
+            f"FakeServer(port={self.port}, nodes={len(self.scene.nodes)}, "
+            f"controls={len(self.gui.controls)})"
+        )
 
     def get_host(self) -> str:
-        """Loopback, ``127.0.0.1``; nothing listens on it."""
+        """Return loopback, `127.0.0.1`. Nothing listens on it."""
         return "127.0.0.1"
 
     def get_port(self) -> int:
-        """The port given at construction; nothing listens on it."""
+        """Return the port given at construction. Nothing listens on it."""
         return self.port
 
     def get_clients(self) -> dict[int, Any]:
-        """A copy of ``clients``, the connected browsers by id."""
+        """Return a copy of `clients`, the connected browsers by id."""
         return dict(self.clients)
 
     def get_scene_serializer(self) -> _FakeSerializer:
-        """A new serializer that records each ``insert_sleep`` and serializes to placeholder bytes."""
+        """Return a new serializer.
+
+        It records each `insert_sleep` and serializes to placeholder bytes.
+        """
         return _FakeSerializer()
 
     @contextlib.contextmanager
     def atomic(self) -> Iterator[None]:
-        """Count the block in ``atomic_blocks``; the updates inside it apply at once, as without it."""
+        """Count the block in `atomic_blocks`.
+
+        The updates inside it apply at once, as without it.
+        """
         self.atomic_blocks += 1
         yield
 
@@ -680,5 +817,5 @@ class FakeServer:
         """Return at once: there is nothing to serve."""
 
     def stop(self) -> None:
-        """Set ``stopped``."""
+        """Set `stopped`."""
         self.stopped = True

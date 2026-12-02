@@ -1,12 +1,21 @@
-"""Write, check or diff the public-API snapshot of a package: the command line over ``testing.snapshot_differences``.
+"""Write, check or diff the public-API snapshot of a package.
 
-The snapshot maps every path of the package's ``__all__`` tree to one line describing it
-(``better_robot.testing.public_api``). ``--write`` rewrites it after an intended API change; ``--check`` prints the
-paths added (``+``), removed (``-``) and changed (``~``) and exits 1 when there are any; ``--diff`` prints the same
-against an older snapshot, such as the last release's, and exits 0. Run it from the repository root::
+This is the command line over `testing.snapshot_differences`. The snapshot maps every
+path of the package's `__all__` tree to one line describing it
+(`better_robot.testing.public_api`).
 
-    uv run python -m better_robot.testing.api_snapshot better_robot tests/contract/public_api.json --check
-    uv run python -m better_robot.testing.api_snapshot better_robot old_public_api.json --diff
+- `--write` rewrites it after an intended API change.
+- `--check` prints the paths added (`+`), removed (`-`) and changed (`~`), and exits 1
+  when there are any.
+- `--diff` prints the same against an older snapshot, such as the last release's, and
+  exits 0.
+
+Run it from the repository root:
+
+    uv run python -m better_robot.testing.api_snapshot better_robot \
+        tests/contract/public_api.json --check
+    uv run python -m better_robot.testing.api_snapshot better_robot \
+        old_public_api.json --diff
 """
 
 from __future__ import annotations
@@ -20,7 +29,11 @@ from .api import public_api, snapshot_differences
 
 
 def main() -> int:
-    """Run the command line; the exit code is 1 only for ``--check`` with differences."""
+    """Run the command line.
+
+    Returns:
+        The exit code: 1 only for `--check` with differences, else 0.
+    """
     parser = argparse.ArgumentParser(
         prog="python -m better_robot.testing.api_snapshot",
         description="Write, check or diff the public-API snapshot of a package.",
@@ -31,6 +44,8 @@ def main() -> int:
         type=Path,
         help="its snapshot, such as tests/contract/public_api.json",
     )
+
+    # Exactly one of the three actions.
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument(
         "--write",
@@ -48,11 +63,12 @@ def main() -> int:
         help="print the differences from an older snapshot",
     )
     arguments = parser.parse_args()
+
     if arguments.write:
-        arguments.snapshot.write_text(
-            json.dumps(public_api(arguments.package), indent=2, sort_keys=True) + "\n"
-        )
+        api = public_api(arguments.package)
+        arguments.snapshot.write_text(json.dumps(api, indent=2, sort_keys=True) + "\n")
         return 0
+
     lines = snapshot_differences(arguments.package, arguments.snapshot)
     sys.stdout.write("".join(f"{line}\n" for line in lines))
     return 1 if arguments.check and lines else 0

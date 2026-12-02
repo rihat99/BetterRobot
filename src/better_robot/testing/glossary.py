@@ -1,15 +1,24 @@
-"""A glossary page as data, and the words of a name spelled with its entries (principle 3.9).
+"""A glossary page as data, and names spelled with its entries.
 
-BetterRobot's page ``docs/reference/glossary.md`` is the one copy: a wheel ships it beside this module as
-``glossary.md`` (the build includes it, ``pyproject.toml``), and a source checkout reads it from ``docs/``. So a
-library built on BetterRobot checks its names against the shared words of an installed BetterRobot: ``read()``
-parses that page, ``read(page)`` another page of the same form. A page's terms are the bold first cells of its
-table rows (aliases split at commas, compared in lower case without punctuation, so ``SE(3)`` is ``se3`` and
-``free flyer`` spells ``free_flyer``); its everyday words are the comma-separated lines under its
-``## Everyday words`` heading. ``words`` splits a name, ``entry`` finds the entry a word is or is the plural of, and
-``spelling`` spells a name's words with entries, where an entry may span several words. Over a package's
-``__all__`` tree, ``unknown_words`` lists the public names (methods, fields and parameters included) whose words a
-vocabulary cannot spell, and ``used_entries`` the entries that do spell them, so a page lists no word for nothing.
+This module serves principle 3.9. BetterRobot's page `docs/reference/glossary.md` is
+the one copy. A wheel ships it beside this module as `glossary.md` (the build includes
+it, `pyproject.toml`), and a source checkout reads it from `docs/`. So a library built
+on BetterRobot checks its names against the shared words of an installed BetterRobot.
+`read()` parses that page, and `read(page)` another page of the same form.
+
+A page's terms are the bold first cells of its table rows. Aliases are split at commas
+and compared in lower case without punctuation, so `SE(3)` is `se3` and `free flyer`
+spells `free_flyer`. Its everyday words are the comma-separated lines under its
+`## Everyday words` heading.
+
+- `words` splits a name.
+- `entry` finds the entry that a word is, or is the plural of.
+- `spelling` spells a name's words with entries, where an entry may span several
+  words.
+- Over a package's `__all__` tree, `unknown_words` lists the public names (methods,
+  fields and parameters included) whose words a vocabulary cannot spell.
+  `used_entries` lists the entries that do spell them, so a page lists no word for
+  nothing.
 """
 
 from __future__ import annotations
@@ -26,33 +35,49 @@ __all__ = ["entry", "read", "spelling", "unknown_words", "used_entries", "words"
 
 _EVERYDAY_SECTION = "## Everyday words"
 _EVERYDAY_LINE = re.compile(r"[a-z\d]+(?:, [a-z\d]+)*,?")
-# A word of an identifier: an acronym before a CapWord (the IR of IRModel), an acronym, a CapWord, a lower-case run.
+# A word of an identifier: an acronym before a CapWord (the IR of IRModel), an acronym,
+# a CapWord, or a lower-case run.
 _WORD = re.compile(r"[A-Z]+\d*(?=[A-Z][a-z])|[A-Z]+\d*(?![a-z])|[A-Z][a-z\d]*|[a-z\d]+")
 
 
 def read(page: Path | None = None) -> tuple[set[str], list[str]]:
-    """``(terms, everyday)`` of a glossary ``page`` in Markdown, BetterRobot's own page when ``None``: the terms, lower
-    case and without punctuation, and the everyday words, lower case, in the order the page lists them."""
+    """Read the terms and the everyday words of a glossary page in Markdown.
+
+    Args:
+        page: The page, or `None` for BetterRobot's own page.
+
+    Returns:
+        `(terms, everyday)`: the terms, lower case and without punctuation, and the
+        everyday words, lower case, in the order the page lists them.
+    """
     source = _page() if page is None else page
+
     terms: set[str] = set()
     everyday: list[str] = []
     section = ""
+
+    # Track the section, the terms of table rows and the everyday words.
     for line in source.read_text(encoding="utf-8").splitlines():
         if line.startswith("#"):
             section = line
         elif line.startswith("| **"):
-            cell = line.split("|")[1].strip().removeprefix("**").removesuffix("**")
+            first_cell = line.split("|")[1].strip()
+            cell = first_cell.removeprefix("**").removesuffix("**")
             terms |= {
                 re.sub(r"[^a-z\d]", "", alias.lower()) for alias in cell.split(",")
             }
         elif section == _EVERYDAY_SECTION and _EVERYDAY_LINE.fullmatch(line):
             everyday += line.removesuffix(",").split(", ")
+
     return terms, everyday
 
 
 def _page() -> Traversable:
-    """BetterRobot's glossary page: the copy a wheel ships beside this module, else the page of the source checkout
-    this module is imported from (an editable install or ``src`` on the path)."""
+    """Return BetterRobot's glossary page.
+
+    It is the copy a wheel ships beside this module, else the page of the source
+    checkout this module is imported from (an editable install or `src` on the path).
+    """
     packaged = resources.files(__package__).joinpath("glossary.md")
     return (
         packaged
@@ -62,12 +87,25 @@ def _page() -> Traversable:
 
 
 def words(name: str) -> list[str]:
-    """An identifier's words, lower case: ``free_flyer_root`` is free flyer root, ``IRModel`` is ir model."""
+    """Split an identifier into its words, lower case.
+
+    `free_flyer_root` is free flyer root, and `IRModel` is ir model.
+    """
     return [word.lower() for word in _WORD.findall(name)]
 
 
 def entry(word: str, vocabulary: set[str]) -> str | None:
-    """The entry of ``vocabulary`` that ``word`` is, or is the plural of (``joints``, ``bodies``, ``poses``)."""
+    """Return the entry of `vocabulary` that `word` is, or is the plural of.
+
+    The plurals are those like `joints`, `bodies` and `poses`.
+
+    Args:
+        word: A word, or several words joined, lower case.
+        vocabulary: The entries, lower case and without punctuation.
+
+    Returns:
+        The entry, or `None` when there is none.
+    """
     forms = [word]
     for plural, singular in (("ies", "y"), ("es", ""), ("s", "")):
         if word.endswith(plural):
@@ -76,8 +114,17 @@ def entry(word: str, vocabulary: set[str]) -> str | None:
 
 
 def spelling(name_words: list[str], vocabulary: set[str]) -> list[str] | None:
-    """The entries of ``vocabulary`` that spell ``name_words`` left to right, longest entry first, or ``None`` when
-    none do."""
+    """Spell `name_words` with entries of `vocabulary`, left to right.
+
+    The longest entry is tried first.
+
+    Args:
+        name_words: The words of one name, from `words`.
+        vocabulary: The entries, lower case and without punctuation.
+
+    Returns:
+        The entries, or `None` when none do.
+    """
     if not name_words:
         return []
     for end in range(len(name_words), 0, -1):
@@ -89,9 +136,19 @@ def spelling(name_words: list[str], vocabulary: set[str]) -> list[str] | None:
 
 
 def unknown_words(package: str, vocabulary: set[str]) -> list[str]:
-    """``"name (path): word, ..."`` for each public name of ``package`` whose words ``vocabulary`` cannot spell, with
-    the words no entry covers, sorted by name; a name is every listed name, method, field and parameter, shown with
-    the first public path that has it."""
+    """List the public names whose words `vocabulary` cannot spell.
+
+    A name is every listed name, method, field and parameter of the package, shown with
+    the first public path that has it.
+
+    Args:
+        package: An importable package.
+        vocabulary: The entries, lower case and without punctuation.
+
+    Returns:
+        `"name (path): word, ..."` for each such name, with the words no entry covers,
+        sorted by name.
+    """
     missing = []
     for name, path in sorted(_public_names(package).items()):
         name_words = words(name)
@@ -101,6 +158,8 @@ def unknown_words(package: str, vocabulary: set[str]) -> list[str]:
                 for start in range(len(name_words))
                 for end in range(start + 1, len(name_words) + 1)
             ]
+
+            # The positions of the words that some entry covers.
             known = {
                 i
                 for span in spans
@@ -115,8 +174,14 @@ def unknown_words(package: str, vocabulary: set[str]) -> list[str]:
 
 
 def used_entries(package: str, vocabulary: set[str]) -> set[str]:
-    """The entries of ``vocabulary`` that spell the public names of ``package``; an everyday word outside them is
-    listed for nothing."""
+    """Return the entries of `vocabulary` that spell a package's public names.
+
+    An everyday word outside them is listed for nothing.
+
+    Args:
+        package: An importable package.
+        vocabulary: The entries, lower case and without punctuation.
+    """
     return {
         found
         for name in _public_names(package)
@@ -125,14 +190,19 @@ def used_entries(package: str, vocabulary: set[str]) -> set[str]:
 
 
 def _public_names(package: str) -> dict[str, str]:
-    """Every public name, method, field and parameter of ``package``, mapped to the first public path that shows it."""
+    """Map each public name to the first public path that shows it.
+
+    The names are every public name, method, field and parameter of `package`.
+    """
     names: dict[str, str] = {}
     for path, value in public_objects(package).items():
         names.setdefault(path.rsplit(".", 1)[-1], path)
         function = (
             value.__func__ if isinstance(value, staticmethod | classmethod) else value
         )
-        # A class whose constructor is a builtin's (an exception, a Protocol) has no parameters of its own.
+
+        # A class whose constructor is a builtin's (an exception, a Protocol) has no
+        # parameters of its own.
         if inspect.isfunction(function) or (
             inspect.isclass(function) and inspect.isfunction(function.__init__)
         ):
