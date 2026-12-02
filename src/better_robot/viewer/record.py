@@ -254,6 +254,7 @@ def _record(
         "+faststart",
         str(path),
     ]
+
     run = subprocess.run(command, input=data, capture_output=True, check=False)
     if run.returncode != 0:
         # The encoded video is the costly part: keep it.
@@ -283,6 +284,7 @@ def _chrome() -> str:
     path = os.environ.get("BETTER_ROBOT_CHROME") or next(
         filter(None, map(shutil.which, _CHROME_NAMES)), None
     )
+
     if path is None:
         raise OptionalDependencyError(
             "Chromium (Viewer.record)",
@@ -296,7 +298,7 @@ def _chrome() -> str:
 
 
 def _ffmpeg(*, required: bool) -> str | None:
-    """Return the path of `ffmpeg`: `$BETTER_ROBOT_FFMPEG`, else the one on `PATH`.
+    """Return the path of `ffmpeg`, from `$BETTER_ROBOT_FFMPEG` or `PATH`.
 
     A missing ffmpeg returns None, or raises when `required`.
 
@@ -304,6 +306,7 @@ def _ffmpeg(*, required: bool) -> str | None:
         OptionalDependencyError: A missing ffmpeg that is `required`.
     """
     path = os.environ.get("BETTER_ROBOT_FFMPEG") or shutil.which("ffmpeg")
+
     if path is None and required:
         raise OptionalDependencyError(
             "ffmpeg (Viewer.record to .mp4)",
@@ -494,8 +497,8 @@ class _Page:
         )
         self._session = attached["sessionId"]
 
-        # A full Chrome's window also holds its toolbar, so the page gets the output size
-        # itself, not the window's rest.
+        # A full Chrome's window also holds its toolbar, so the page gets the output
+        # size itself, not the window's rest.
         width, height = self.size
         self._send(
             "Emulation.setDeviceMetricsOverride",
@@ -691,6 +694,7 @@ class _Page:
         while data:
             data = data[os.write(self._pipes[0], data) :]
 
+        # Read until the reply to this command, skipping events.
         while True:
             while b"\0" not in self._buffer:
                 data = os.read(self._pipes[1], 1 << 20)
@@ -705,6 +709,7 @@ class _Page:
                         ),
                     )
                 self._buffer += data
+
             raw, _, self._buffer = self._buffer.partition(b"\0")
             reply = json.loads(raw)
             if reply.get("id") == self._id:
@@ -714,7 +719,7 @@ class _Page:
 
 
 def _dri_prime(gpu: int) -> str:
-    """Return the `DRI_PRIME` value that puts a GPU first in Vulkan's device list.
+    """Return the `DRI_PRIME` that puts a GPU first in Vulkan's device list.
 
     Args:
         gpu: The GPU's `nvidia-smi` index.
@@ -744,6 +749,7 @@ def _dri_prime(gpu: int) -> str:
         "-i",
         str(gpu),
     ]
+
     run = subprocess.run(query, capture_output=True, text=True, check=False)
     if run.returncode != 0:
         raise ArgumentError(
@@ -791,6 +797,7 @@ def _gpus_of(browser: int) -> set[str]:
                     pid = int(stat.rsplit(")", 1)[1].split()[1])
                 except OSError:
                     break
+
             if pid == browser:
                 found.add(_prime(bus))
     return found
@@ -840,6 +847,7 @@ def _webm(
         + uint(0x4287, 4)
         + uint(0x4285, 2),
     )
+
     # Times in milliseconds, muxing and writing application, duration.
     info = element(
         0x1549A966,
@@ -848,6 +856,7 @@ def _webm(
         + element(0x5741, b"better_robot")
         + element(0x4489, struct.pack(">d", chunks[-1][0] / 1000.0 + 1000.0 / fps)),
     )
+
     # The track: number 1, uid 1, type video, codec, frame duration in ns, and size.
     track = (
         uint(0xD7, 1) + uint(0x73C5, 1) + uint(0x83, 1) + element(0x86, codec.encode())
