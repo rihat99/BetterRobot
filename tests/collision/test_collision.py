@@ -15,22 +15,29 @@ DT = torch.float64
 
 @pytest.fixture(scope="module")
 def panda():
+    """The Panda in float64, loaded once per module."""
     return br.load(panda_urdf(), dtype=DT)
 
 
 def _randn(*shape, seed=0):
-    return torch.randn(*shape, generator=torch.Generator().manual_seed(seed), dtype=DT)
+    """Draw a seeded standard normal float64 tensor of the given shape."""
+    generator = torch.Generator().manual_seed(seed)
+    return torch.randn(*shape, generator=generator, dtype=DT)
 
 
 def test_closed_form_cases():
-    zero, one = torch.zeros(3, dtype=DT), torch.tensor([1.0, 0.0, 0.0], dtype=DT)
+    """Each distance function gives its closed-form value on a simple case."""
+    zero = torch.zeros(3, dtype=DT)
+    one = torch.tensor([1.0, 0.0, 0.0], dtype=DT)
     r = torch.tensor(0.3, dtype=DT)
+
     assert float(
         collision.sphere_sphere(zero, r, center_b=2 * one, radius_b=r)
     ) == pytest.approx(1.4)
     assert float(
         collision.sphere_sphere(zero, r, center_b=0.5 * one, radius_b=r)
     ) == pytest.approx(-0.1)  # penetration
+
     up = torch.tensor([0.0, 0.0, 1.0], dtype=DT)
     assert float(
         collision.sphere_halfspace(up, r, normal=up, offset=0.2)
@@ -41,6 +48,7 @@ def test_closed_form_cases():
     assert float(
         collision.sphere_capsule(up, r, start=one, end=one, capsule_radius=r)
     ) == pytest.approx(2**0.5 - 0.6)  # zero length
+
     box = collision.sphere_box(
         2 * up,
         r,
@@ -52,16 +60,15 @@ def test_closed_form_cases():
 
 
 def test_capsule_matches_brute_force():
-    center, start, end = (
-        _randn(64, 3, seed=1),
-        _randn(64, 3, seed=2),
-        _randn(64, 3, seed=3),
-    )
+    """Sphere-capsule distances match a dense sampling of each segment."""
+    center = _randn(64, 3, seed=1)
+    start = _randn(64, 3, seed=2)
+    end = _randn(64, 3, seed=3)
     end[:8] = start[:8]  # degenerate capsules
-    radius, capsule_radius = (
-        0.5 * _randn(64, seed=4).abs(),
-        0.5 * _randn(64, seed=5).abs(),
-    )
+    radius = 0.5 * _randn(64, seed=4).abs()
+    capsule_radius = 0.5 * _randn(64, seed=5).abs()
+
+    # The nearest of 20001 points along each segment.
     t = torch.linspace(0, 1, 20001, dtype=DT)[:, None, None]
     brute = (
         (center - (start + t * (end - start))).norm(dim=-1).amin(0)
@@ -69,6 +76,7 @@ def test_capsule_matches_brute_force():
         - capsule_radius
     )
     assert (brute < 0).any()
+
     assert torch.allclose(
         collision.sphere_capsule(
             center, radius, start=start, end=end, capsule_radius=capsule_radius
@@ -79,14 +87,19 @@ def test_capsule_matches_brute_force():
 
 
 def test_box_matches_closest_point():
+    """Sphere-box distances match the closest point of each rotated box."""
     rotation = torch.linalg.qr(_randn(32, 3, 3, seed=6))[0]
-    box_center, half = _randn(32, 3, seed=7), 0.2 + _randn(32, 3, seed=8).abs()
+    box_center = _randn(32, 3, seed=7)
+    half = 0.2 + _randn(32, 3, seed=8).abs()
     center = box_center + 1.5 * _randn(32, 3, seed=9)
+
+    # The distance in the box frame, outside or inside the box.
     local = ((center - box_center)[:, None, :] @ rotation)[:, 0]
     outside = (local - torch.maximum(torch.minimum(local, half), -half)).norm(dim=-1)
     inside = -(half - local.abs()).amin(-1)
     expected = torch.where((local.abs() <= half).all(-1), inside, outside) - 0.1
     assert (expected < -0.1).any() and (expected > 0).any()
+
     radius = torch.full((32,), 0.1, dtype=DT)
     assert torch.allclose(
         collision.sphere_box(
@@ -102,6 +115,7 @@ def test_box_matches_closest_point():
 
 
 def test_gradients_finite_at_contact():
+    """Each distance has a finite gradient where its shapes touch."""
     r = torch.tensor(0.5, dtype=DT)
     center = torch.tensor([1.0, 0.0, 0.0], dtype=DT, requires_grad=True)
     origin = torch.zeros(3, dtype=DT)
@@ -118,27 +132,26 @@ def test_gradients_finite_at_contact():
             half_extents=torch.full((3,), 0.5, dtype=DT),
         ),
     ]
+
     for distance in distances:
         (grad,) = torch.autograd.grad(distance, center)
         assert torch.isfinite(grad).all()
 
 
 def test_sdf_lookup_matches_analytic_sphere():
-    voxel, origin, ball = (
-        0.02,
-        torch.full((3,), -1.0, dtype=DT),
-        torch.tensor([0.1, -0.2, 0.05], dtype=DT),
-    )
+    """The SDF lookup matches the analytic sphere and clamps outside the grid."""
+    # A grid of the signed distance to a ball of radius 0.3.
+    voxel = 0.02
+    origin = torch.full((3,), -1.0, dtype=DT)
+    ball = torch.tensor([0.1, -0.2, 0.05], dtype=DT)
     axis = origin[0] + voxel * torch.arange(101, dtype=DT)
     points = torch.stack(torch.meshgrid(axis, axis, axis, indexing="ij"), dim=-1)
     grid = (points - ball).norm(dim=-1) - 0.3
-    center, radius = (
-        0.8 * torch.tanh(_randn(400, 3, seed=11)),
-        torch.full((400,), 0.05, dtype=DT),
-    )
-    center = center[
-        (center - ball).norm(dim=-1) > 0.1
-    ]  # the field has a cone tip at the ball centre
+
+    center = 0.8 * torch.tanh(_randn(400, 3, seed=11))
+    radius = torch.full((400,), 0.05, dtype=DT)
+    # The field has a cone tip at the ball centre.
+    center = center[(center - ball).norm(dim=-1) > 0.1]
     expected = collision.sphere_sphere(
         center, radius, center_b=ball, radius_b=torch.tensor(0.3, dtype=DT)
     )
@@ -149,6 +162,7 @@ def test_sdf_lookup_matches_analytic_sphere():
         expected,
         atol=2e-3,
     )
+
     far = torch.tensor([5.0, 0.0, 0.0], dtype=DT)  # clamped to the face x = 1
     clamped = collision.sphere_sdf(
         far, torch.tensor(0.0, dtype=DT), grid=grid, origin=origin, voxel_size=voxel
@@ -159,6 +173,7 @@ def test_sdf_lookup_matches_analytic_sphere():
 
 
 def _spheres(model):
+    """Build one sphere on each of four Panda frames."""
     return collision.RobotSpheres.from_frames(
         model,
         {
@@ -171,9 +186,11 @@ def _spheres(model):
 
 
 def test_centers_match_manual_fk_and_pairs(panda):
+    """Sphere centres match a manual FK, and pairs skip parent and child frames."""
     spheres = _spheres(panda)
+    generator = torch.Generator().manual_seed(0)
     q = panda.lower_position_limit + torch.rand(
-        5, panda.nq, dtype=DT, generator=torch.Generator().manual_seed(0)
+        5, panda.nq, dtype=DT, generator=generator
     ) * (panda.upper_position_limit - panda.lower_position_limit)
     state = forward_kinematics(panda, q)
     centers = spheres.centers(state)
@@ -181,8 +198,10 @@ def test_centers_match_manual_fk_and_pairs(panda):
         transform = state.frame_transforms[:, frame]
         manual = transform[..., :3] @ spheres.offsets[s] + transform[..., 3]
         assert torch.allclose(centers[:, s], manual)
+
+    # Spheres: 0 link3, 1 link5, 2 hand, 3 link4. link3-link4 and link4-link5 are parent
+    # and child.
     pairs = collision.self_collision_pairs(panda, spheres)
-    # spheres: 0 link3, 1 link5, 2 hand, 3 link4; link3-link4 and link4-link5 are parent-child
     assert pairs.tolist() == [[0, 1], [0, 2], [1, 2], [2, 3]]
     expected = collision.sphere_sphere(
         centers[:, 0],
@@ -196,10 +215,16 @@ def test_centers_match_manual_fk_and_pairs(panda):
 
 
 def test_from_frames_agree(panda):
-    """Spheres and capsules resolve a frame name and its id to one frame and reject the same bad frames."""
+    """Spheres and capsules take a frame by name or id and reject the same bad frames.
+
+    Spheres and capsules resolve a frame name and its id to one frame and reject the
+    same bad frames.
+    """
     name = "panda_hand"
     frame = panda.frame_id(name)
-    sphere, capsule = ((0.0, 0.0, 0.0), 0.05), ((0.0, 0.0, 0.0), (0.0, 0.0, 0.1), 0.05)
+    sphere = ((0.0, 0.0, 0.0), 0.05)
+    capsule = ((0.0, 0.0, 0.0), (0.0, 0.0, 0.1), 0.05)
+
     for build, entry in (
         (collision.RobotSpheres.from_frames, sphere),
         (collision.RobotCapsules.from_frames, capsule),
@@ -218,7 +243,9 @@ def test_from_frames_agree(panda):
 
 
 def test_pairs_ignore_fixed_joints(panda):
-    # link7 -> link8 -> hand are joined by fixed joints (one rigid body); hand -> finger is one moving joint.
+    """Frames joined by fixed joints count as one body when pairs are formed."""
+    # link7 -> link8 -> hand are joined by fixed joints (one rigid body). hand -> finger
+    # is one moving joint.
     spheres = collision.RobotSpheres.from_frames(
         panda,
         {
@@ -236,13 +263,13 @@ def test_pairs_ignore_fixed_joints(panda):
 
 
 def test_terms_pass_check_jacobian(panda):
+    """The world and self clearance terms pass `check_jacobian`."""
     spheres = _spheres(panda)
-    obstacle, size = (
-        torch.tensor([0.3, 0.0, 0.5], dtype=DT),
-        torch.tensor(0.1, dtype=DT),
-    )
+    obstacle = torch.tensor([0.3, 0.0, 0.5], dtype=DT)
+    size = torch.tensor(0.1, dtype=DT)
 
     def to_obstacle(centers, radii):
+        """Return the distance of each sphere to the obstacle sphere."""
         return collision.sphere_sphere(centers, radii, center_b=obstacle, radius_b=size)
 
     q = 0.3 * _randn(1, 6, panda.nq, seed=10)
@@ -250,9 +277,11 @@ def test_terms_pass_check_jacobian(panda):
         {"q": q}, manifolds={"q": terms.RobotManifold(panda)}, time=("q",)
     )
     problem.cached(terms.kinematic_state(panda), name="state")
+
     world = terms.sphere_clearance(spheres, to_obstacle, margin=2.0)
     assert world.fn(forward_kinematics(panda, q)).shape == (1, 6, 4)
     problem.residual("world", world, window=1)
+
     pairs = collision.self_collision_pairs(panda, spheres)
     problem.residual(
         "self", terms.self_clearance(spheres, pairs=pairs, margin=2.0), window=1
