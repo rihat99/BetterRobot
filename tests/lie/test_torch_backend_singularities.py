@@ -17,6 +17,7 @@ import torch
 
 from better_robot.lie import se3, so3
 from better_robot.lie.so3 import _LOG_SERIES_FP32, _taylor_theta2
+from better_robot.lie.tangents import _series_theta2
 
 
 @pytest.mark.parametrize("theta", [0.0, math.pi / 2, math.pi - 1e-6])
@@ -129,14 +130,17 @@ def _round_trip_derivatives(group: str, theta: float, dtype: torch.dtype) -> tup
 @pytest.mark.parametrize("group", ["so3", "se3"])
 def test_log_exp_round_trip_derivatives_around_the_series_cutoffs(group, dtype) -> None:
     """``log(exp(x)) = x`` below pi, so its Jacobian is I and its Hessian 0 (the oracle), at angles on both sides of
-    each switch to a series (``sqrt(_taylor_theta2)`` in ``so3`` and 0.2 in ``tangents``). The closed forms lose
-    ``eps / theta`` of the second derivative to cancellation above the ``so3`` switch, hence the Hessian bound.
+    each switch to a series: ``sqrt(_taylor_theta2)`` in ``so3`` and ``sqrt(_series_theta2)`` in ``tangents`` (0.2 in
+    float64, 0.71 in float32). The closed forms lose ``eps / theta`` of the second derivative to cancellation above
+    the ``so3`` switch, hence the Hessian bound.
 
     The so3 series had the wrong coefficient (float64 Jacobian off by 1.1e-9 at theta = 1e-4) and the tangents
     coefficients cancelled above the switch (float32 SE3 Jacobian off by 1.6e-3 and Hessian by 0.47 at 6e-3)."""
     eps = torch.finfo(dtype).eps
     switch = math.sqrt(_taylor_theta2(dtype))
-    for theta in [0.0, 1e-9, 0.5 * switch, 0.999 * switch, 1.001 * switch, 2.0 * switch, 0.05, 0.199, 0.201, 1.0, 3.0]:
+    tangents_switch = math.sqrt(_series_theta2(dtype))
+    angles = [0.0, 1e-9, 0.5 * switch, 0.999 * switch, 1.001 * switch, 2.0 * switch, 0.05, 0.199, 0.201, 1.0, 3.0]
+    for theta in angles + [0.999 * tangents_switch, 1.001 * tangents_switch]:
         jacobian, hessian = _round_trip_derivatives(group, theta, dtype)
         eye = torch.eye(jacobian.shape[-1], dtype=dtype).expand_as(jacobian)
         torch.testing.assert_close(jacobian, eye, atol=32 * eps, rtol=0.0, msg=lambda text: f"theta={theta}: {text}")

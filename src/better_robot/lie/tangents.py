@@ -15,10 +15,23 @@ import torch
 
 from .checks import check_tensor
 
-# The closed forms of the Jacobian coefficients cancel below theta = 0.2, and their derivatives more so: in float32 at
+# The closed forms of the Jacobian coefficients cancel at small theta, and their derivatives more so: in float32 at
 # theta = 3e-3, (1 - cos(theta)) / theta^2 gives 0.4982 for 0.5 and its derivative 1.1 for -2.6e-4. Taylor series
-# replace them below this cutoff on theta squared.
-_SERIES_THETA2 = 0.04
+# replace them below these cutoffs on theta squared: theta = 0.2 in float64, and theta = 0.71 in float32, where at
+# 0.2 to 0.3 the closed forms still lose 1.3e-6 in value and 1.9e-5 in the first derivative. At theta² = 0.5 each
+# series' remainder stays below 1e-8 of its coefficient, under float32 rounding; at 1.0 the four-term series of the
+# SE3 coupling would leave 1.6e-7.
+_SERIES_THETA2_FP32 = 0.5
+_SERIES_THETA2_FP64 = 0.04
+
+
+def _series_theta2(dtype: torch.dtype) -> float:
+    """Return the ``theta²`` below which the Jacobian coefficients take their series, for ``dtype``.
+
+    The dtype branch is static under ``torch.compile``; lower-precision floating dtypes take the float32 cutoff.
+    """
+    return _SERIES_THETA2_FP64 if dtype == torch.float64 else _SERIES_THETA2_FP32
+
 
 # ────────────────────────── hat / vee ──────────────────────────────────────
 
@@ -97,10 +110,10 @@ def _so3_jac_coefficients(theta2: torch.Tensor) -> tuple[torch.Tensor, torch.Ten
     A = (1 - cos(theta)) / theta^2
     B = (theta - sin(theta)) / theta^3
 
-    Taylor series below ``theta² = _SERIES_THETA2``, six terms for A and five for B; the first term each drops is
-    below 2e-17.
+    Taylor series below ``theta² = _series_theta2(dtype)``, six terms for A and five for B; the first term each drops
+    is below 2e-17 at ``theta² = 0.04`` and 5e-12 at 0.5.
     """
-    use_taylor = theta2 < _SERIES_THETA2
+    use_taylor = theta2 < _series_theta2(theta2.dtype)
     theta2_safe = torch.where(use_taylor, torch.ones_like(theta2), theta2)
     theta = theta2_safe.sqrt()
 
@@ -127,10 +140,10 @@ def _so3_jac_coefficients(theta2: torch.Tensor) -> tuple[torch.Tensor, torch.Ten
 def _so3_jac_inverse_coefficient(theta2: torch.Tensor) -> torch.Tensor:
     """C of the inverse right Jacobian ``Jr^{-1}(phi) = I + hat(phi) / 2 + C * hat(phi)^2``. ``(...) → (...)``.
 
-    C = 1 / theta^2 - cot(theta / 2) / (2 theta); a five-term Taylor series below ``theta² = _SERIES_THETA2``, whose
-    first dropped term is below 6e-17.
+    C = 1 / theta^2 - cot(theta / 2) / (2 theta); a five-term Taylor series below ``theta² = _series_theta2(dtype)``,
+    whose first dropped term is below 6e-17 at ``theta² = 0.04`` and 2e-11 at 0.5.
     """
-    use_taylor = theta2 < _SERIES_THETA2
+    use_taylor = theta2 < _series_theta2(theta2.dtype)
     theta2_safe = torch.where(use_taylor, torch.ones_like(theta2), theta2)
     half = 0.5 * theta2_safe.sqrt()
     # theta^2 C = 1 - (theta / 2) cot(theta / 2): finite and sign-correct for every theta below 2 pi.
@@ -210,10 +223,10 @@ def _se3_coupling_block(v: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
 
     Closed form (Barfoot, *State Estimation for Robotics*, eq. 7.86), exact for
     every rotation angle; a four-term Taylor series replaces the coefficients
-    below ``θ = 0.2`` where the closed forms cancel.
+    below ``theta² = _series_theta2(dtype)`` where the closed forms cancel.
     """
     theta2 = (w * w).sum(dim=-1, keepdim=True)  # keepdim: see right_jacobian_so3_raw
-    use_taylor = theta2 < _SERIES_THETA2
+    use_taylor = theta2 < _series_theta2(theta2.dtype)
     theta2_safe = torch.where(use_taylor, torch.ones_like(theta2), theta2)
     theta = theta2_safe.sqrt()
     sin_t = torch.sin(theta)

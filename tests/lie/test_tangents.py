@@ -195,6 +195,22 @@ def test_right_jacobian_se3_float32(theta):
     torch.testing.assert_close(inverse.double(), torch.linalg.inv(reference), atol=2e-5, rtol=0.0)
 
 
+def test_right_jacobians_se3_keep_float32_digits_from_0_2_to_0_7_rad():
+    """Float32 ``Jr_SE3`` and ``Jr_SE3^-1`` and their derivatives in ``xi`` stay within 1e-6 of the float64 power
+    series and its inverse. The closed forms of their coefficients cancel there in float32: at 0.2 rad the value was
+    off by 5.2e-6 and the derivative by 5.3e-5."""
+    for theta in (0.2, 0.3, 0.4, 0.5, 0.6, 0.7):
+        xi = _xi_with_angle(theta)
+        for fn, reference in (
+            (tangents.right_jacobian_se3, _series_right_jacobian_se3),
+            (tangents.right_jacobian_inverse_se3, lambda x: torch.linalg.inv(_series_right_jacobian_se3(x))),
+        ):
+            torch.testing.assert_close(fn(xi.float()).double(), reference(xi), atol=1e-6, rtol=0.0)
+            derivative = torch.func.vmap(torch.func.jacrev(fn))(xi.float()).double()
+            expected = torch.func.vmap(torch.func.jacrev(reference))(xi)
+            torch.testing.assert_close(derivative, expected, atol=1e-6, rtol=0.0)
+
+
 @pytest.mark.parametrize("theta", [3.5, 5.0])
 def test_right_jacobian_inverse_so3_beyond_pi(theta):
     omega = _xi_with_angle(theta)[:, 3:]
