@@ -31,8 +31,8 @@ The run exits 1 when a counter row exceeds its threshold in
 ``benchmarks/thresholds/torch-<version>.json``, has none, or no such file exists for the installed torch; a thresholds
 file is this runner's ``--counters-only`` output from a clean commit, changed only in a commit of its own. It also
 exits 1 when a solver row's accuracy passes its bound in ``benchmarks/thresholds/accuracy.json`` (``min`` a floor,
-``max`` a ceiling, on every device) or is not finite, a file changed only in a commit of its own that says how
-each bound was measured.
+``max`` a ceiling, on every device) or is not finite, or when a row with bounds there was not measured (a row
+``--rows`` leaves out excepted), a file changed only in a commit of its own that says how each bound was measured.
 
 Wall time is the median of up to ``--repeats`` calls (at least 3; fewer once a row has run 2 s) after one
 warm-up call, with the minor page faults per call; the counters are taken after it. It is recorded, never gated: the
@@ -53,7 +53,7 @@ import math
 import os
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -276,14 +276,16 @@ def compile_counts(fn: Callable[..., Any], args: tuple, sweep: tuple[tuple, ...]
     return graph_breaks, recompiles
 
 
-def accuracy_problems(rows: list[dict[str, Any]]) -> list[str]:
+def accuracy_problems(rows: list[dict[str, Any]], *, selected: Collection[str] | None) -> list[str]:
     """Each accuracy field of the measured ``rows`` that is not finite, below its ``min`` or above its ``max`` in
-    ``ACCURACY``."""
+    ``ACCURACY``, and each row with bounds there that was not measured (among ``selected``, every row when ``None``)."""
     measured = {row["row"]: row for row in rows}
     problems = []
     for key, bounds in json.loads(ACCURACY.read_text()).items():
         if key not in measured:
-            continue  # not selected with --rows; check_thresholds names a selected row that was not measured
+            if selected is None or key in selected:
+                problems.append(f"{key}: has accuracy bounds but was not measured")
+            continue
         for field, bound in bounds.items():
             value = measured[key][field]
             if bound.keys() - {"min", "max"}:
@@ -355,7 +357,8 @@ def main() -> None:
     print(f"wrote {out} ({meta['total_s']} s)")
     if args.timing_only:
         return
-    problems = bench.check_thresholds(rows, THRESHOLDS, selected=args.rows) + accuracy_problems(rows)
+    problems = bench.check_thresholds(rows, THRESHOLDS, selected=args.rows)
+    problems += accuracy_problems(rows, selected=args.rows)
     print(
         f"counters against {THRESHOLDS.relative_to(REPO_ROOT)}, accuracy against {ACCURACY.relative_to(REPO_ROOT)}: "
         f"{len(problems)} problems"

@@ -1,5 +1,5 @@
 """``benchmarks/run.py``'s accuracy gate: a measured value outside its bound fails the run, and so does one that is not
-a finite number, which compares false with every bound."""
+a finite number, which compares false with every bound, and a row with bounds that the run did not measure."""
 
 from __future__ import annotations
 
@@ -16,6 +16,16 @@ def test_a_measured_value_that_is_not_finite_is_a_problem() -> None:
     bounds = json.loads(RUN["ACCURACY"].read_text())
     for value in (math.nan, math.inf):
         rows = [{"row": key, **dict.fromkeys(fields, value)} for key, fields in bounds.items()]
-        problems = RUN["accuracy_problems"](rows)
+        problems = RUN["accuracy_problems"](rows, selected=None)
         assert len(problems) == sum(len(fields) for fields in bounds.values()), problems
         assert all(problem.endswith(f"{value} is not finite") for problem in problems), problems
+
+
+def test_a_row_with_bounds_that_a_full_run_did_not_measure_is_a_problem() -> None:
+    """As ``check_thresholds`` does for counters: a full run (``selected=None``) names every bounded row it did not
+    measure, a run of ``--rows`` only the selected ones; such a row was skipped in every run."""
+    keys = list(json.loads(RUN["ACCURACY"].read_text()))
+    accuracy_problems = RUN["accuracy_problems"]
+    assert accuracy_problems([], selected=None) == [f"{key}: has accuracy bounds but was not measured" for key in keys]
+    assert accuracy_problems([], selected={keys[0], "fk_joints/panda/B1"}) == accuracy_problems([], selected=None)[:1]
+    assert accuracy_problems([], selected=set()) == []
