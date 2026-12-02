@@ -1,4 +1,4 @@
-"""Edge-table data: which first-level units of a package import which others.
+"""Edge-table data: which units of a package import which others.
 
 The data also holds what each unit imports from outside the package. A unit is a
 first-level subpackage or module of the package. The package's own `__init__.py` is the
@@ -56,6 +56,7 @@ def imported_packages(src_root: Path, package: str) -> dict[str, set[str]]:
         importer = _unit_of(parts, package)
         own_package = (package, *parts[:-1])
         tree = ast.parse(path.read_text(), filename=str(path))
+
         for node in ast.walk(tree):
             for module, name in _imports(node, own_package):
                 # The standard library is no target, and another package is one whole.
@@ -88,7 +89,7 @@ def imported_packages(src_root: Path, package: str) -> dict[str, set[str]]:
 
 
 def _unit_of(parts: tuple[str, ...], package: str) -> str:
-    """Return the unit of a file, given its path parts below the package directory."""
+    """Return a file's unit, given its path parts below the package directory."""
     if parts == ("__init__.py",):
         return package
     return parts[0].removesuffix(".py")
