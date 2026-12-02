@@ -1,9 +1,10 @@
-"""``ModelBuilder``: a robot written in Python, body by body and joint by joint, as the ``IRModel`` that
-``build_model`` turns into a ``Model``.
+"""`ModelBuilder`: a robot written in Python, body by body, joint by joint.
 
-``add_joint`` takes any ``JointModel`` instance, built in or written outside the package, so a kind enters without
-a registry, and a bad axis fails where the caller builds the kind, not at the build. A description that cannot be a
-robot raises ``ModelError``; a body name not added before raises ``UnknownNameError``.
+The builder emits the `IRModel` that `build_model` turns into a `Model`. `add_joint`
+takes any `JointModel` instance, built in or written outside the package, so a kind
+enters without a registry, and a bad axis fails where the caller builds the kind, not
+at the build. A description that cannot be a robot raises `ModelError`, and a body
+name not added before raises `UnknownNameError`.
 """
 
 from __future__ import annotations
@@ -22,32 +23,41 @@ from .ir import IRBody, IRFrame, IRJoint, IRModel, IRShape
 
 @final
 class ModelBuilder:
-    """Collects bodies, joints, frames and shapes by name and emits one ``IRModel`` from ``finalize``.
+    """Builder of one `IRModel` from bodies, joints, frames and shapes by name.
 
-    A joint connects ``parent`` to ``child``, two bodies added before; ``parent="world"`` makes it the root joint of
-    the model. ``origin (7,)`` is the joint's placement in the parent body's frame, identity when omitted; its
-    quaternion, like a frame's, has unit norm (``build_model`` refuses another). The scalar limits of a joint apply to
-    every one of its coordinates.
+    `finalize` emits the `IRModel`. A joint connects `parent` to `child`, two bodies
+    added before, and `parent="world"` makes it the root joint of the model. The
+    joint's `origin` (7,) is its placement in the parent body's frame, identity when
+    omitted. Its quaternion, like a frame's, has unit norm (`build_model` refuses
+    another). The scalar limits of a joint apply to every one of its coordinates.
 
-    Example::
-
-        builder = ModelBuilder("arm")
-        base = builder.add_body("base")
-        link = builder.add_body("link", mass=1.2)
-        builder.add_joint("shoulder", kind=JointRevolute(axis=(0.0, 0.0, 1.0)), parent=base, child=link, lower=-3.0)
-        model = build_model(builder.finalize())
+    ```python
+    builder = ModelBuilder("arm")
+    base = builder.add_body("base")
+    link = builder.add_body("link", mass=1.2)
+    kind = JointRevolute(axis=(0.0, 0.0, 1.0))
+    builder.add_joint("shoulder", kind=kind, parent=base, child=link, lower=-3.0)
+    model = build_model(builder.finalize())
+    ```
     """
 
     def __init__(
         self, name: str, *, gravity: Sequence[float] | torch.Tensor | None = None
     ) -> None:
-        """``gravity (3,)`` is the world's linear acceleration, ``(0, 0, -9.81)`` when omitted."""
+        """Start an empty builder.
+
+        Args:
+            name: Robot name.
+            gravity: (3,) linear acceleration of the world, (0, 0, -9.81) when
+                omitted.
+        """
         self._name = name
         self._gravity = (
             None
             if gravity is None
             else torch.as_tensor(gravity, dtype=torch.float64).reshape(3)
         )
+
         self._bodies: list[IRBody] = []
         self._body_names: set[str] = set()
         self._joints: list[IRJoint] = []
@@ -57,7 +67,10 @@ class ModelBuilder:
 
     @override
     def __repr__(self) -> str:
-        sizes = f"{len(self._bodies)} bodies, {len(self._joints)} joints, {len(self._frames)} frames"
+        sizes = (
+            f"{len(self._bodies)} bodies, {len(self._joints)} joints, "
+            f"{len(self._frames)} frames"
+        )
         return f"ModelBuilder({self._name!r}, {sizes}, {len(self._shapes)} shapes)"
 
     def add_body(
@@ -70,11 +83,19 @@ class ModelBuilder:
     ) -> str:
         """Add a body and return its name.
 
-        ``mass`` is in kg; ``com (3,)`` and ``inertia (3, 3)`` (about the centre of mass) are in the body frame and
-        zero when omitted.
+        Args:
+            name: Body name.
+            mass: Mass in kg.
+            com: (3,) centre of mass in the body frame, zero when omitted.
+            inertia: (3, 3) rotational inertia about the centre of mass, in the body
+                frame, zero when omitted.
+
+        Raises:
+            ModelError: A body of that name exists.
         """
         if name in self._body_names:
             raise ModelError(f"body {name!r} already exists")
+
         self._body_names.add(name)
         self._bodies.append(
             IRBody(
@@ -87,14 +108,33 @@ class ModelBuilder:
         return name
 
     def add_frame(self, name: str, *, parent: str, placement: torch.Tensor) -> str:
-        """Add a frame placed by ``placement (7,)`` on the body ``parent`` and return its name."""
+        """Add a frame placed on the body `parent` and return its name.
+
+        Args:
+            name: Frame name.
+            parent: Name of the body that carries the frame.
+            placement: (7,) placement on `parent`.
+
+        Raises:
+            UnknownNameError: A `parent` not added before.
+        """
         if parent not in self._body_names:
             raise UnknownNameError("body", parent, valid=sorted(self._body_names))
         self._frames.append(IRFrame(name=name, parent_body=parent, placement=placement))
         return name
 
     def add_shape(self, body: str, shape: Shape, *, collision: bool = True) -> None:
-        """Attach ``shape`` to ``body`` as collision geometry or, with ``collision=False``, for display only."""
+        """Attach `shape` to `body` as collision geometry or for display only.
+
+        Args:
+            body: Name of the body.
+            shape: The shape.
+            collision: Whether the shape is collision geometry. With False it is for
+                display only.
+
+        Raises:
+            UnknownNameError: A `body` not added before.
+        """
         if body not in self._body_names:
             raise UnknownNameError("body", body, valid=sorted(self._body_names))
         self._shapes.append(IRShape(body=body, shape=shape, collision=collision))
@@ -115,10 +155,29 @@ class ModelBuilder:
         mimic_multiplier: float = 1.0,
         mimic_offset: float = 0.0,
     ) -> str:
-        """Add a joint of any kind, ``kind`` a ``JointModel`` instance the model keeps as is, and return its name.
+        """Add a joint of any kind and return its name.
 
-        A joint with ``mimic_source`` follows that joint as ``mimic_multiplier * q_source + mimic_offset`` and has
-        no coordinates of its own.
+        A joint with `mimic_source` follows that joint as
+        `mimic_multiplier * q_source + mimic_offset` and has no coordinates of its own.
+
+        Args:
+            name: Joint name.
+            kind: A `JointModel` instance, which the model keeps as is.
+            parent: Name of the parent body, or "world" for the root joint.
+            child: Name of the child body.
+            origin: (7,) placement in the parent body's frame, identity when omitted.
+            lower: Lower limit of every coordinate.
+            upper: Upper limit of every coordinate.
+            velocity_limit: Velocity limit of every coordinate.
+            effort_limit: Effort limit of every coordinate.
+            mimic_source: Name of the joint that this one follows.
+            mimic_multiplier: Multiplier of the source's coordinate.
+            mimic_offset: Offset added to the mimic coordinate.
+
+        Raises:
+            ArgumentError: A `kind` that is not a `JointModel` instance.
+            ModelError: A joint of that name exists.
+            UnknownNameError: A body not added before.
         """
         if not isinstance(kind, JointModel):
             raise ArgumentError(
@@ -129,6 +188,7 @@ class ModelBuilder:
         for body in (child,) if parent == "world" else (parent, child):
             if body not in self._body_names:
                 raise UnknownNameError("body", body, valid=sorted(self._body_names))
+
         self._joint_names.add(name)
         self._joints.append(
             IRJoint(
@@ -149,7 +209,10 @@ class ModelBuilder:
         return name
 
     def finalize(self) -> IRModel:
-        """The ``IRModel`` of everything added; ``build_model`` checks that it is one tree."""
+        """Return the `IRModel` of everything added.
+
+        `build_model` checks that it is one tree.
+        """
         ir = IRModel(
             name=self._name,
             bodies=list(self._bodies),
@@ -157,6 +220,8 @@ class ModelBuilder:
             frames=list(self._frames),
             shapes=list(self._shapes),
         )
+
+        # The IR holds gravity as a spatial acceleration, (6,).
         if self._gravity is not None:
             ir.gravity = torch.cat((self._gravity, torch.zeros(3, dtype=torch.float64)))
         return ir
