@@ -185,7 +185,7 @@ def _ghosts(root: Path, paths: list[str]) -> list[str]:
     ).stdout
     skipped = {path.rstrip("/") for path in named.splitlines()} | {".git"}
 
-    # Walk the disk, skipping into no skipped directory.
+    # Walk the disk without descending into a skipped directory.
     ghosts = []
     for folder, subfolders, _ in os.walk(root):
         folder_path = Path(folder).relative_to(root)

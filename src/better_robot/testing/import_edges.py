@@ -59,7 +59,7 @@ def imported_packages(src_root: Path, package: str) -> dict[str, set[str]]:
 
         for node in ast.walk(tree):
             for module, name in _imports(node, own_package):
-                # The standard library is no target, and another package is one whole.
+                # The standard library is no target, and another package is one target.
                 top = module[0]
                 if top in sys.stdlib_module_names or top == "__future__":
                     continue

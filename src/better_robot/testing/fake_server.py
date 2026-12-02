@@ -62,7 +62,8 @@ class FakeHandle:
     viser does for a value set from code (the event's `client` is `None`).
 
     Attributes:
-        scene: The scene whose `log` records the writes, or `None` for a control.
+        scene: The scene whose `log` records the writes, or `None` for a handle
+            outside the scene, such as a control or a camera.
         kind: The name of the viser class the handle stands for.
         name: The node name or control label.
         props: The call's arguments.
