@@ -6,8 +6,9 @@ snippet in the docs is a test. Tests exist to pin contracts and parity, not to c
 ## C-DOC-1 Every public object has a docstring that names its tensor shapes (MUST)
 
 Every public object, a name in a package `__all__` and each method and property of a public class, has a
-docstring. It names the shape of each tensor parameter next to the parameter, `q: (B..., nq)`, and the shape of a
-tensor result, so the shape is greppable. Numpy `Parameters` / `Returns` sections are one way to write that, not a
+docstring. It names the shape of each tensor parameter next to the parameter, `q: (B..., nq)`, the shape of a
+tensor result and that of each tensor field of a public dataclass, so the shape is greppable. Numpy `Parameters` /
+`Returns` sections are one way to write that, not a
 requirement. Private helpers need a docstring only when the maths is not obvious. A docstring cites a name in plain
 backticks or as an mkdocstrings cross-reference (`[Model][better_robot.Model]`), never with a Sphinx role, which
 MkDocs prints as literal text.
