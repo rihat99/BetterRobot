@@ -148,7 +148,7 @@
    "loadavg": "13.34 40.73 46.59 7/17142 3313110",
    "success_fraction": 0.46875,
    "worst_violation_m": 8.168444037437439e-05,
-   "ops": 29799,
+   "ops": 29759,
    "host_syncs": 0,
    "graph_breaks": 3,
    "recompiles": 11
