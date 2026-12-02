@@ -151,8 +151,7 @@ class _Blocks(Layer):
         }
         colors = self._shade()
 
-        # One batched node per unit mesh in use. viser's batched nodes do not take
-        # zero instances.
+        # A batched node per unit mesh in use: viser's take no zero instances.
         for mesh, (world, scale) in self.skeleton.place(self.poses[0]).items():
             if len(world):
                 vertices, faces = meshes[mesh]
@@ -170,23 +169,17 @@ class _Blocks(Layer):
         if len(self.skeleton.line_body):
             points = self.skeleton.lines(self.poses[0])
             color = linear_uint8(self.theme.shade(self.hue, "face"))
-            self._lines = self._track(
-                scene.add_line_segments(
-                    f"{root}/limits",
-                    points,
-                    color,
-                    thickness=2.5,
-                    thickness_units="screen",
-                )
+            lines = scene.add_line_segments(
+                f"{root}/limits", points, color, thickness=2.5, thickness_units="screen"
             )
+            self._lines = self._track(lines)
 
     @override
     def set_step(self, step: int) -> None:
         self._step = step
         values = None if self.values is None else self.values[step]
 
-        # Place the blocks, and scale the glyphs or the sticks that change with the
-        # step. A moving cylinder (a stick) takes its anchors' distance as its length.
+        # Place the blocks, and resize the sized glyphs and the sticks that stretch.
         for mesh, (world, scale) in self.skeleton.place(self.poses[step]).items():
             if mesh in self._nodes:
                 self._nodes[mesh].batched_positions = world[:, :3]
@@ -303,7 +296,7 @@ class _Blocks(Layer):
 
 @final
 class RobotVisual(Layer):
-    """One robot: its `model` at the configurations `q`, shown in one of three styles.
+    """A robot `model` at the configurations `q`, shown in one of three styles.
 
     "meshes" draws the visual shapes of `geometry` or the `skin`. Mesh files are found
     under `root`, the description file or its folder, and under each folder above it.
@@ -378,6 +371,7 @@ class RobotVisual(Layer):
         self.q, self._poses = self._solve(q)
         super().__init__(name or model.name, self._poses.shape[0], tags=tags)
         self._store_opacity(opacity)
+
         self._root_folder = None if root is None else Path(root)
         self._recipes = {"minimal": minimal, "medium": medium}
         self._skeletons: dict[str, Skeleton] = {}
@@ -512,9 +506,10 @@ class RobotVisual(Layer):
         """Colour the joint glyphs of the skeleton styles by a value per joint.
 
         There is one value per model joint and step, such as each joint's load
-        `|tau| / effort limit`. The joints run in model order with joint 0, the universe, as `Skin` weights do.
-        `value_range` maps a value onto the theme's `ramp`, from its first colour at
-        `low` to its second at `high`, and clamped beyond.
+        `|tau| / effort limit`. The joints run in model order with joint 0, the
+        universe, as `Skin` weights do. `value_range` maps a value onto the theme's
+        `ramp`, from its first colour at `low` to its second at `high`, and clamped
+        beyond.
 
         A drum takes the colour and its faces a darker shade of it. A ball of the
         minimal stick figure takes the value of the largest magnitude among the joints
@@ -581,6 +576,7 @@ class RobotVisual(Layer):
                 if row
                 else np.ascontiguousarray(values)
             )
+
             if values.shape != (self.nsteps, self.model.njoints):
                 raise ShapeError(
                     f"joint_values must be (njoints,) = ({self.model.njoints},) "
@@ -635,7 +631,7 @@ class RobotVisual(Layer):
         )
 
     def _blocks(self, part: str) -> _Blocks:
-        """The layer of the built skeleton style ``part``."""
+        """Return the layer of the built skeleton style `part`."""
         return cast("_Blocks", self._parts[part][1][0])
 
     def _skeleton(self, part: str) -> Skeleton:
@@ -750,6 +746,7 @@ class RobotVisual(Layer):
         # same file, or a hull that meets it) would show stripes of each in turn, so it
         # stands a little off along its normals.
         margin = _GLASS * self._skeleton("medium").scale if collision else 0.0
+
         specs = [
             _shape_spec(
                 attached.body,
@@ -784,6 +781,7 @@ class RobotVisual(Layer):
     def _derive(self, part: str, layer: Any) -> Any:
         """Fill the `frames` or sphere `collision` layer from the joint poses."""
         model, poses = self.model, torch.from_numpy(self._poses)
+
         if part == "frames":
             # The set the node was built for, also while it is hidden.
             if self._triads is True:
@@ -797,6 +795,7 @@ class RobotVisual(Layer):
                 layer.poses[...] = world.numpy()
         elif self.spheres is not None:
             layer.centers[...] = _centers(model, self.spheres, poses)
+
         return layer
 
     def _drop(self, part: str) -> None:
@@ -979,6 +978,7 @@ class RobotVisual(Layer):
             "Robot", "Style", options=self.styles, value=self.style, on_change=style
         )
         sidebar.set_value("Robot", "Style", value=self.style)
+
         if self._has_collision:
             sidebar.checkbox(
                 "Robot",
@@ -987,6 +987,7 @@ class RobotVisual(Layer):
                 on_change=self.set_collision,
             )
             sidebar.set_value("Robot", "Collision", value=self._collision)
+
         sidebar.checkbox(
             "Robot",
             "Frames",
@@ -1049,6 +1050,7 @@ class RobotVisual(Layer):
         joints = self._poses[step, min(1, model.njoints - 1) :, :3]
         lows, highs = [joints], [joints]
 
+        # Each collision sphere, exact.
         if self.spheres is not None:
             centers = _centers(model, self.spheres, poses)
             lows.append(centers - fit.radii)
@@ -1063,6 +1065,7 @@ class RobotVisual(Layer):
             axes = _axes(world)
             axis = axes[:, 2]  # each shape's own z
             sizes = fit.sizes.astype(world.dtype)
+
             reach = np.einsum("nk,nkc->nc", sizes[:, :3], axes) + sizes[:, 3:4] * axis
             reach += (
                 sizes[:, 4:5] * np.sqrt(np.clip(1.0 - axis**2, 0.0, None))
@@ -1120,6 +1123,8 @@ class RobotVisual(Layer):
                 anchor[model.frame_parent_joint_ids[f]]
                 for f in self.spheres.frame_ids.tolist()
             }
+
+        # The collision shapes.
         shapes = (
             [shape for shape in self.geometry.shapes if shape.collision]
             if self.geometry is not None
@@ -1274,7 +1279,8 @@ def _read_mesh(body: int, uri: str, root: Path | None) -> Any:
     path = _mesh_file(body, uri, root)
     try:
         loaded = trimesh.load(path, force="mesh")
-    except Exception as exc:  # noqa: BLE001 - trimesh raises many loader-specific errors
+    # trimesh raises many loader-specific errors.
+    except Exception as exc:  # noqa: BLE001
         raise ModelError(f"body {body}: mesh {uri!r} does not load: {exc}") from exc
     if not isinstance(loaded, trimesh.Trimesh) or loaded.faces.shape[0] == 0:
         raise ModelError(f"body {body}: mesh {uri!r} has no faces")
@@ -1304,6 +1310,8 @@ def _mesh_file(body: int, uri: str, root: Path | None) -> Path:
             else []
         ),
     ]
+
+    # Search the start folder and each folder above it.
     start = (
         Path.cwd()
         if root is None
@@ -1333,7 +1341,8 @@ def _centers(model: Model, spheres: RobotSpheres, poses: torch.Tensor) -> np.nda
     ids = spheres.frame_ids.tolist()
     parents = [model.frame_parent_joint_ids[f] for f in ids]
     frames = se3.compose(poses[..., parents, :], model.frame_placements[ids].to(poses))
-    return se3.act(frames, spheres.offsets.to(poses)).numpy()
+    centers = se3.act(frames, spheres.offsets.to(poses))
+    return centers.numpy()
 
 
 def _axes(world: np.ndarray) -> np.ndarray:
