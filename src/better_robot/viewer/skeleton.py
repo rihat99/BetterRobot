@@ -838,20 +838,28 @@ def _sizes(
 
 
 def _given(tree: _Tree, recipe: SkeletonRecipe) -> _Tree:
-    """``tree`` with the radii of ``recipe.joint_radius`` in place of the layout's."""
-    given, names = recipe.joint_radius, tree.model.joint_names
+    """Return `tree` with the radii of `recipe.joint_radius`.
+
+    They take the place of the layout's radii.
+    """
+    given = recipe.joint_radius
+    names = tree.model.joint_names
     if given is None:
         return tree
     sized = given if isinstance(given, Mapping) else dict.fromkeys(names, given)
-    return replace(
-        tree, radius={j: float(sized.get(names[j], r)) for j, r in tree.radius.items()}
-    )
+    radius = {j: float(sized.get(names[j], r)) for j, r in tree.radius.items()}
+    return replace(tree, radius=radius)
 
 
 def _leaf_caps(tree: _Tree, clouds: Mapping[int, list[_Cloud]], *, kind: bool) -> _Tree:
-    """``tree`` with each leaf glyph no thicker than the body it moves: at most 1.25 times the median radius of the
-    spheres it carries or, for a glyph of its ``kind``, of the middle half extent of its collision points in its
-    own frame, but never under 0.2 reference radii (Tiago's actuated finger joints carry 2 mm placeholder boxes)."""
+    """Return `tree` with each leaf glyph no thicker than the body it moves.
+
+    A leaf glyph is at most 1.25 times the median radius of the spheres it carries.
+    Without spheres, a glyph of its kind (`kind=True`) is at most 1.25 times the
+    middle half extent of its collision points in its own frame. It is never under
+    0.2 reference radii (Tiago's actuated finger joints carry 2 mm placeholder
+    boxes).
+    """
     radius = dict(tree.radius)
     for j in tree.glyphs:
         if tree.children[j] or j not in clouds:
@@ -862,75 +870,93 @@ def _leaf_caps(tree: _Tree, clouds: Mapping[int, list[_Cloud]], *, kind: bool) -
         elif not kind:  # a ball is capped by spheres only
             continue
         else:
+            # The middle half extent of the collision points in the joint's frame.
             points = np.concatenate(
                 [cloud.origin + cloud.points @ cloud.rotation.T for cloud in clouds[j]]
             )
-            size = (
-                float(
-                    np.sort(
-                        np.ptp((points - tree.origin[j]) @ tree.rotation[j], axis=0)
-                    )[1]
-                )
-                / 2
-            )
+            local = (points - tree.origin[j]) @ tree.rotation[j]
+            extents = np.sort(np.ptp(local, axis=0))
+            size = float(extents[1]) / 2
         radius[j] = min(radius[j], max(_LEAF_CAP * size, _LEAF_FLOOR * tree.reference))
     return replace(tree, radius=radius)
 
 
 def _mimic(tree: _Tree, joint: int) -> bool:
-    """Whether ``joint`` is a revolute mimic joint: it moves as its source does and has no motor of its own, so it
-    draws no glyph (a gripper's linkage). A mimic slider keeps its sleeve: two fingers that close on each other
-    read as a pair."""
+    """Return whether `joint` is a revolute mimic joint.
+
+    A mimic joint moves as its source does and has no motor of its own, so it draws
+    no glyph (a gripper's linkage). A mimic slider keeps its sleeve: two fingers that
+    close on each other read as a pair.
+    """
     return (
         tree.kind[joint] == "revolute" and tree.model.mimic_source_ids[joint] != joint
     )
 
 
 def _twists(tree: _Tree, joint: int, after: Sequence[int]) -> bool:
-    """Whether revolute ``joint`` twists its limb: a joint before it, and its axis within 35 degrees of the line from
-    that joint to the mean of the joints ``after`` it (none: no limb, no twist)."""
+    """Return whether revolute `joint` twists its limb.
+
+    It does when a joint comes before it and its axis is within 35 degrees of the
+    line from that joint to the mean of the joints `after` it. With no joint after
+    it there is no limb and no twist.
+    """
     before = tree.group[joint]
     if tree.kind[joint] != "revolute" or not before or not after:
         return False
     limb = tree.origin[list(after)].mean(axis=0) - tree.origin[before]
-    return abs(float(tree.axis[joint] @ limb)) > _TWIST * max(
-        float(np.linalg.norm(limb)), 1e-12
-    )
+    along = abs(float(tree.axis[joint] @ limb))
+    length = max(float(np.linalg.norm(limb)), 1e-12)
+    return along > _TWIST * length
 
 
-# ------------------------------------------------------------------------------------------------ slide, then shrink
+# -------------------------------------------------------------- slide, then shrink
 
 
 def _solve(
     tree: _Tree, hidden: set[int], clouds: Mapping[int, list[_Cloud]]
 ) -> tuple[dict[int, float], dict[int, float]]:
-    """Slide ``s`` along its own axis and shrink ``k`` of every glyph, so that neighbours do not overlap.
+    """Slide and shrink every glyph so that neighbours do not overlap.
 
-    A sleeve of a prismatic leaf starts over the middle of the leaf's geometry along its axis, and on the same side
-    of the joint's zero place when the geometry is: a finger rides on its own carriage, and two fingers that close
-    on each other have their carriages meet there. One deterministic pass. Joints with a child joint are placed in reverse index order, then the leaf joints, so a
-    distal glyph keeps its place and a proximal one gives way; a leaf gives way last because its drum ends its
-    chain. A glyph is tested against every placed glyph closer to it than the sum of their sizes (each
-    with room to slide): the glyphs of its rigid groups (parent, siblings, children), where the clearance holds for
-    every configuration, and any other, where it holds at neutral (a hip's yaw two hops from its pitch, a waist
-    beside a hip, a finger beside its neighbour). The cube of a free base is placed as a glyph that cannot slide:
-    the drums of a waist on it slide clear of it.
+    A glyph slides along its own axis. A sleeve of a prismatic leaf starts over the
+    middle of the leaf's geometry along its axis, and on the same side of the
+    joint's zero place when the geometry is: a finger rides on its own carriage, and
+    two fingers that close on each other have their carriages meet there.
+
+    One deterministic pass places the glyphs. Joints with a child joint come first,
+    those that cannot slide sideways (`across`) before the others, each in index
+    order. The leaf joints come last. So a proximal glyph keeps its place and a
+    distal one gives way, and a leaf gives way last because its drum ends its chain.
+
+    A glyph is tested against every placed glyph closer to it than the sum of their
+    sizes (each with room to slide). These are the glyphs of its rigid groups
+    (parent, siblings, children), where the clearance holds for every configuration,
+    and any other, where it holds at neutral (a hip's yaw two hops from its pitch, a
+    waist beside a hip, a finger beside its neighbour). The cube of a free base is
+    placed as a glyph that cannot slide: the drums of a waist on it slide clear of
+    it.
+
+    Returns:
+        `(slide, shrink)`: per glyph, its slide along its own axis and its shrink
+        factor.
     """
     origin = tree.origin
     solid = [j for j in tree.glyphs if j not in hidden]
+    # Each glyph's frame as placed.
     frame = {
         j: _matrix(from_z(tree.axis[j])) if j in tree.axis else tree.rotation[j]
         for j in solid
-    }  # as placed
+    }
     slide = {j: 0.0 for j in tree.glyphs}
     shrink = {j: 1.0 for j in tree.glyphs}
-    for j in solid:  # a drum on a twist joint starts with its far face on the joint: a collar on the limb
+
+    # The start of each glyph. A drum on a twist joint starts with its far face on
+    # the joint: a collar on the limb.
+    for j in solid:
         limb = origin[j] - (
             origin[tree.group[j]] if tree.group[j] else origin[tree.root[j]]
         )
-        if (
-            np.linalg.norm(limb) <= tree.radius[j] and tree.children[j]
-        ):  # on its parent: away from its children
+        # On its parent: away from its children.
+        if np.linalg.norm(limb) <= tree.radius[j] and tree.children[j]:
             limb = origin[list(tree.children[j])].mean(axis=0) - origin[j]
         length = float(np.linalg.norm(limb))
         along = (
@@ -940,6 +966,8 @@ def _solve(
         )
         if abs(along) > _TWIST:
             slide[j] = -np.sign(along) * _HALF * tree.radius[j]
+
+        # A sleeve of a prismatic leaf starts over the middle of its geometry.
         if tree.kind[j] == "prismatic" and not tree.children[j] and clouds.get(j):
             reach = np.concatenate(
                 [
@@ -948,25 +976,29 @@ def _solve(
                 ]
             )
             slide[j] = float(reach.min() + reach.max()) / 2
-            if (
-                reach.min() * reach.max() >= 0.0
-            ):  # a finger on one side of its zero place: its sleeve stays there too
+            # A finger on one side of its zero place: its sleeve stays there too.
+            if reach.min() * reach.max() >= 0.0:
                 slide[j] = float(np.sign(slide[j])) * max(
                     abs(slide[j]), (_SLEEVE + 0.05) * tree.radius[j]
                 )
 
     def box(j: int) -> _OrientedBox:
+        """Return the oriented box of glyph `j` as it is placed now."""
         center = origin[j] + slide[j] * tree.axis[j] if j in tree.axis else origin[j]
         return center, frame[j], _half(tree, j, shrink[j] * tree.radius[j])
 
+    # The size of each glyph, with room to slide.
     size = {
         j: 2.5 * float(np.linalg.norm(_half(tree, j, tree.radius[j]))) for j in solid
-    }  # with room to slide
+    }
     placed: list[int] = []
 
-    def across(
-        j: int,
-    ) -> bool:  # on the root body's mid (x-z) plane, its axis across it: it cannot slide sideways
+    def across(j: int) -> bool:
+        """Return whether glyph `j` cannot slide sideways.
+
+        It cannot when it lies on the root body's mid (x-z) plane with its axis
+        across that plane.
+        """
         root = tree.rotation[tree.root[j]]
         middle = (
             abs(float((origin[j] - origin[tree.root[j]]) @ root[:, 1]))
@@ -976,6 +1008,7 @@ def _solve(
             j in tree.axis and middle and abs(float(tree.axis[j] @ root[:, 1])) > _TWIST
         )
 
+    # Place each glyph against the placed glyphs near it.
     for j in sorted(solid, key=lambda j: (not tree.children[j], not across(j), j)):
         boxes = {i: box(i) for i in placed}
         hard = [
@@ -990,8 +1023,11 @@ def _solve(
 
 
 def _half(tree: _Tree, joint: int, reach: float) -> np.ndarray:
-    """Half extents of the box around the glyph of ``joint`` drawn with radius ``reach``: a drum with its faces or a
-    sleeve along z, a free base's cube, else a ball."""
+    """Return the half extents of the box around a glyph drawn with radius `reach`.
+
+    The box is that of a drum with its faces or a sleeve along z, of a free base's
+    cube, or else of a ball.
+    """
     along = _SLEEVE if tree.kind[joint] == "prismatic" else 1.1 * _HALF
     if joint not in tree.axis:
         return reach * np.full(3, 0.75 if tree.kind[joint] == "free" else 1.0)
@@ -1005,41 +1041,46 @@ def _fit(
     frame: np.ndarray,
     others: Sequence[_OrientedBox],
 ) -> tuple[float, float]:
-    """The slide and shrink of one glyph against its placed neighbours ``others``.
+    """Return the slide and shrink of one glyph against its placed neighbours.
 
-    Candidates step a quarter of the half length away from ``base``, alternating sides, first the side away from
-    the root body (so left and right come out as mirror images), until just past the half diagonal of the widest
-    neighbour. The first one clear of every box by 0.1 radius and no farther than 1.75 radii from ``base`` wins (the
-    glyph stays by its joint); with none the glyph shrinks by 0.85 and tries again, down to 0.7 of its size. Then
-    the farther candidates count as well, from the full size down to 0.7, and only when none clears there, down to
-    a tenth: a glyph slides rather than shrinks under 0.7. A glyph that clears at no size down to a tenth is not
-    drawn (shrink 0: a hand whose finger joints sit 7 mm apart). A ball or a marker has the one candidate and only
-    shrinks.
+    Candidates step a quarter of the half length away from `base`, alternating
+    sides, first the side away from the root body (so left and right come out as
+    mirror images), until just past the half diagonal of the widest neighbour. The
+    first one clear of every box of `others` by 0.1 radius and no farther than 1.75
+    radii from `base` wins (the glyph stays by its joint). With none, the glyph
+    shrinks by 0.85 and tries again, down to 0.7 of its size.
+
+    Then the farther candidates count as well, from the full size down to 0.7, and
+    only when none clears there, down to a tenth: a glyph slides rather than shrinks
+    under 0.7. A glyph that clears at no size down to a tenth is not drawn (shrink
+    0: a hand whose finger joints sit 7 mm apart). A ball or a marker has the one
+    candidate and only shrinks.
     """
     radius, origin, axis = tree.radius[joint], tree.origin[joint], tree.axis.get(joint)
+
+    # The side away from the root body comes first.
     sign = 1.0
     if axis is not None:
         away = float((origin - tree.origin[tree.root[joint]]) @ axis)
-        if (
-            abs(away) < 1e-6 * tree.scale
-        ):  # level with the root: the axis's largest component in the root frame
+        # Level with the root: the axis's largest component in the root frame.
+        if abs(away) < 1e-6 * tree.scale:
             in_root = np.round(tree.rotation[tree.root[joint]].T @ axis, 6)
             away = float(in_root[np.abs(in_root).argmax()])
         sign = 1.0 if away >= 0.0 else -1.0
+
+    # Three rounds: the near candidates down to _KEEP, every candidate down to _KEEP,
+    # then every candidate down to _LEAST.
     for reach, least in ((_REACH * radius, _KEEP), (np.inf, _KEEP), (np.inf, _LEAST)):
         shrink = 1.0
         while True:
-            half, offsets = _half(tree, joint, shrink * radius), [0.0]
+            half = _half(tree, joint, shrink * radius)
+            offsets = [0.0]
             if axis is not None:
                 step = 0.25 * half[2]
-                steps = int(
-                    1.25
-                    * (
-                        half[2]
-                        + max(float(np.linalg.norm(other[2])) for other in others)
-                    )
-                    / step
+                distance = half[2] + max(
+                    float(np.linalg.norm(other[2])) for other in others
                 )
+                steps = int(1.25 * distance / step)
                 offsets += [
                     side * m * step
                     for m in range(1, steps + 1)
@@ -1050,9 +1091,9 @@ def _fit(
                 axis if axis is not None else np.zeros(3)
             )
             gaps = _gaps(centers, frame, half, others)
-            clear = (gaps >= 0.1 * shrink * radius) & (
-                np.abs(candidates - base * shrink) <= reach
-            )
+            spaced = gaps >= 0.1 * shrink * radius
+            close = np.abs(candidates - base * shrink) <= reach
+            clear = spaced & close
             if clear.any():
                 return float(candidates[np.argmax(clear)]), shrink
             if shrink <= least:
@@ -1061,7 +1102,7 @@ def _fit(
     return base, 0.0  # nothing clears: no glyph
 
 
-# ------------------------------------------------------------------------------------------------ the bodies' geometry
+# ----------------------------------------------------------- the bodies' geometry
 
 
 @final
