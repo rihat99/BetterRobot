@@ -1,4 +1,4 @@
-"""Keep the roadmap's explicit ``NotImplementedError`` inventory honest."""
+"""Keep the roadmap's explicit `NotImplementedError` inventory honest."""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ def _is_explicit_not_implemented(exc: ast.expr | None) -> bool:
 
 
 def _live_inventory() -> list[str]:
+    """List the source files that raise `NotImplementedError` directly."""
     inventory: list[str] = []
     for path in sorted(_SOURCE_ROOT.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
@@ -36,6 +37,7 @@ def _live_inventory() -> list[str]:
 
 
 def _documented_inventory() -> list[str]:
+    """List the file entries between the roadmap's two inventory markers."""
     text = _ROADMAP.read_text(encoding="utf-8")
     assert text.count(_START) == 1, f"expected one {_START!r} marker"
     assert text.count(_END) == 1, f"expected one {_END!r} marker"

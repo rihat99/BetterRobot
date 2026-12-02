@@ -1,11 +1,14 @@
-"""Performance rules a check can read: no Python loop over a batch (C-PERF-2), compilation only on request (C-PERF-5).
+"""Performance rules a check can read.
 
-C-PERF-2 is checked by behaviour: every entry point of ``tests/contract/_public_ops.py`` dispatches the same number
-of torch operators for a batch of two as for a batch of seven, so no Python loop runs per batch element. C-PERF-5 reads
-the source, resolving import aliases: ``torch.compile`` appears once, inside ``kinematics.compiled``, and no module
-names a kernel builder, the compiler's own modules (whose settings are process-wide), ``torch.compiler`` beyond
-``is_compiling`` and ``assume_constant_result``, ``torch.jit`` or ``torch.library``, imported, as an attribute or
-through ``getattr``.
+No Python loop over a batch (C-PERF-2), and compilation only on request (C-PERF-5).
+
+C-PERF-2 is checked by behaviour: every entry point of `tests/contract/_public_ops.py`
+dispatches the same number of torch operators for a batch of two as for a batch of
+seven, so no Python loop runs per batch element. C-PERF-5 reads the source, resolving
+import aliases. `torch.compile` appears once, inside `kinematics.compiled`. No module
+names a kernel builder, the compiler's own modules (whose settings are process-wide),
+`torch.compiler` beyond `is_compiling` and `assume_constant_result`, `torch.jit` or
+`torch.library`, imported, as an attribute or through `getattr`.
 """
 
 from __future__ import annotations
@@ -24,8 +27,9 @@ from ._public_ops import CASE_NAMES, build_case
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "better_robot"
 BATCHES = (2, 7)
-# Kernel builders, the compiler's process-wide state (its configs, decomposition tables, stance), a second compiler
-# and custom operators: no module of src may name them, imported or as an attribute.
+# Kernel builders, the compiler's process-wide state (its configs, decomposition
+# tables, stance), a second compiler and custom operators: no module of src may name
+# them, imported or as an attribute.
 FORBIDDEN = (
     "torch.utils.cpp_extension",
     "triton",
@@ -47,6 +51,8 @@ ENTRY_POINT = ("src/better_robot/kinematics/compilation.py", "compiled")
 
 
 class _OperatorCount(TorchDispatchMode):
+    """A dispatch mode that counts the torch operators it sees."""
+
     def __init__(self) -> None:
         super().__init__()
         self.count = 0
@@ -57,8 +63,11 @@ class _OperatorCount(TorchDispatchMode):
 
 
 def _batched(value: Any, model: Any, batch: int) -> Any:
-    """``value`` with a leading batch axis of ``batch``; a state is recomputed from its batched configuration, and an
-    integer table (a mesh's faces) is shared by the batch."""
+    """Give `value` a leading batch axis of `batch`.
+
+    A state is recomputed from its batched configuration, and an integer table (a
+    mesh's faces) is shared by the batch.
+    """
     if isinstance(value, torch.Tensor) and value.is_floating_point():
         return value.expand(batch, *value.shape)
     if isinstance(value, KinematicState):
@@ -67,37 +76,52 @@ def _batched(value: Any, model: Any, batch: int) -> Any:
 
 
 def _operators(fn: Any, args: tuple[Any, ...], kwargs: dict[str, Any]) -> int:
+    """Count the torch operators that one call dispatches."""
     with torch.no_grad(), _OperatorCount() as counter:
         fn(*args, **kwargs)
     return counter.count
 
 
-@pytest.mark.slow  # 1.5 s for 66 entry points: the full tier, so the fast tier keeps its budget
+# 1.5 s for 66 entry points: the full tier, so the fast tier keeps its budget.
+@pytest.mark.slow
 @pytest.mark.parametrize("name", CASE_NAMES)
 def test_a_batch_dispatches_the_same_operators_at_every_size(name: str) -> None:
-    """C-PERF-2: the operator count does not grow with the batch, so nothing loops over batch elements."""
+    """C-PERF-2: the operator count does not grow with the batch.
+
+    So nothing loops over batch elements.
+    """
     fn, args, kwargs = build_case(name, torch.float64, torch.device("cpu"))
     model = None if isinstance(args[0], torch.Tensor) else args[0]
+
     counts = []
     for batch in BATCHES:
         batched_args = tuple(_batched(arg, model, batch) for arg in args)
         batched_kwargs = {
             key: _batched(value, model, batch) for key, value in kwargs.items()
         }
-        _operators(
-            fn, batched_args, batched_kwargs
-        )  # the first call builds plans and memos
+
+        # The first call builds plans and memos.
+        _operators(fn, batched_args, batched_kwargs)
         counts.append(_operators(fn, batched_args, batched_kwargs))
     assert counts[0] == counts[1], (
-        f"{name}: {counts[0]} operators at batch {BATCHES[0]}, {counts[1]} at {BATCHES[1]}"
+        f"{name}: {counts[0]} operators at batch {BATCHES[0]}, "
+        f"{counts[1]} at {BATCHES[1]}"
     )
 
 
 def _torch_names(tree: ast.Module) -> list[tuple[ast.AST, str]]:
-    """Every dotted name a module refers to through torch or a kernel builder, resolved through its import aliases
-    (``import torch as t``, ``from torch.utils import cpp_extension``): imports, outermost attribute chains, names
-    bound by an import, and ``getattr`` with a constant name."""
-    aliases, names = {}, []
+    """List the torch and kernel-builder names a module refers to.
+
+    Each name is resolved through the module's import aliases (`import torch as t`,
+    `from torch.utils import cpp_extension`). The names come from imports, outermost
+    attribute chains, names bound by an import, and `getattr` with a constant name.
+
+    Returns:
+        `(node, dotted name)` of each reference.
+    """
+    # The import aliases, and each import as a reference.
+    aliases = {}
+    names = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
@@ -109,6 +133,8 @@ def _torch_names(tree: ast.Module) -> list[tuple[ast.AST, str]]:
             for alias in node.names:
                 aliases[alias.asname or alias.name] = f"{node.module}.{alias.name}"
                 names.append((node, f"{node.module}.{alias.name}"))
+
+    # An attribute that is the value of another attribute is not outermost.
     inner = {
         id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Attribute)
     }
@@ -121,6 +147,7 @@ def _torch_names(tree: ast.Module) -> list[tuple[ast.AST, str]]:
             return None if base is None else f"{base}.{node.attr}"
         return None
 
+    # The outermost attribute chains and names, and getattr with a constant name.
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute | ast.Name) and id(node) not in inner:
             name = dotted(node)
@@ -141,17 +168,23 @@ def _torch_names(tree: ast.Module) -> list[tuple[ast.AST, str]]:
 
 
 def _under(name: str, prefixes: tuple[str, ...]) -> bool:
+    """Return whether `name` is one of `prefixes` or lies under one."""
     return any(name == prefix or name.startswith(f"{prefix}.") for prefix in prefixes)
 
 
 def test_only_the_entry_point_compiles_and_nothing_builds_a_kernel() -> None:
-    """C-PERF-5: compilation is the caller's request through ``kinematics.compiled``, which calls ``torch.compile``
-    once; nothing else compiles, changes a compiler setting or builds a kernel, and the only
-    implementation is torch."""
+    """C-PERF-5: only `kinematics.compiled` compiles, and no kernel is built.
+
+    Compilation is the caller's request through `kinematics.compiled`, which calls
+    `torch.compile` once. Nothing else compiles, changes a compiler setting or builds a
+    kernel, and the only implementation is torch.
+    """
     found = []
     for path in sorted(SRC.rglob("*.py")):
         relative = str(path.relative_to(SRC))
         tree = ast.parse(path.read_text())
+
+        # The ids of the nodes inside the entry point, in its own file only.
         entry = [
             id(node)
             for statement in tree.body
@@ -160,6 +193,9 @@ def test_only_the_entry_point_compiles_and_nothing_builds_a_kernel() -> None:
             and statement.name == ENTRY_POINT[1]
             for node in ast.walk(statement)
         ]
+
+        # The entry point may name torch.compile once. Any other reference to it, and
+        # any forbidden name, is found.
         compiles = 0
         for node, name in _torch_names(tree):
             if name == "torch.compile" and id(node) in entry and compiles == 0:

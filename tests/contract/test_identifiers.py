@@ -1,9 +1,11 @@
-"""A public function parameter that names a frame, joint or body takes the id or the name, ``int | str`` (C-API-4).
+"""A frame, joint or body parameter takes the id or the name (C-API-4).
 
-The signatures come from the tracked snapshot ``tests/contract/public_api.json``. ``ModelBuilder`` is the permanent
-exception: it names bodies before any id exists, so its parameters take names only. An annotation
-can say ``int | str`` while the body refuses one, so every ``_public_ops`` case with an identifier also runs with
-the id and with the name.
+A public function parameter that names a frame, joint or body takes `int | str`. The
+signatures come from the tracked snapshot `tests/contract/public_api.json`.
+`ModelBuilder` is the permanent exception: it names bodies before any id exists, so its
+parameters take names only. An annotation can say `int | str` while the body refuses
+one, so every `_public_ops` case with an identifier also runs with the id and with the
+name.
 """
 
 from __future__ import annotations
@@ -32,7 +34,11 @@ KIND = {
 
 
 def test_identifier_parameters_take_an_id_or_a_name() -> None:
-    """Every ``frame``, ``joint`` or ``body`` parameter (and its plural) of a public function accepts ``int | str``."""
+    """Public id parameters outside `ModelBuilder` are typed `int | str`.
+
+    Every `frame`, `joint` or `body` parameter (and its plural) of a public function
+    accepts `int | str`.
+    """
     found = [
         f"{name}({parameter}: {annotation})"
         for name, signature in SNAPSHOT.items()
@@ -45,7 +51,10 @@ def test_identifier_parameters_take_an_id_or_a_name() -> None:
 
 
 def _spelled(model, kind: str, value, *, as_name: bool):
-    """``value`` (an id, a name or a list of them) written as names or as ids of ``kind``."""
+    """Spell `value` as names or as ids of `kind`.
+
+    `value` is an id, a name or a list of them.
+    """
     if isinstance(value, list):
         return [_spelled(model, kind, item, as_name=as_name) for item in value]
     index = getattr(model, f"{kind}_id")(value)
@@ -53,7 +62,11 @@ def _spelled(model, kind: str, value, *, as_name: bool):
 
 
 def test_identifier_arguments_accept_the_id_and_the_name_alike() -> None:
-    """A case whose function refuses the name (or the id) of its frame, joint or body fails, whatever it is annotated."""
+    """Every identifier case gives the same result by id and by name.
+
+    A case whose function refuses the name (or the id) of its frame, joint or body
+    fails, whatever it is annotated.
+    """
     cases = [
         (case, *build_case(case, torch.float64, torch.device("cpu")))
         for case in CASE_NAMES
@@ -64,6 +77,8 @@ def test_identifier_arguments_accept_the_id_and_the_name_alike() -> None:
         if KIND.keys() & kwargs.keys()
     ]
     assert cases
+
+    # Call each case once with ids and once with names.
     for case, fn, (model, *rest), kwargs in cases:
         spellings = [
             {

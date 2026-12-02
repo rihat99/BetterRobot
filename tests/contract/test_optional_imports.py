@@ -1,13 +1,16 @@
-"""Each unit of ``better_robot`` imports only the outside packages ``pyproject.toml`` declares for it.
+"""Each unit of `better_robot` imports only its declared outside packages.
 
-``IMPORTERS`` maps every declared package, the core dependencies and then each extra's packages, to the units that
-may import it; its keys are exactly the declared packages. ``BOUNDARY`` derives each unit's allow-list of import names
-from it (``MODULES`` maps a distribution such as ``pillow`` to its module ``PIL``), except that ``lie``, ``spatial``
-and ``optim`` import torch only (C-DEP-1). An extra's packages belong to one unit, so
-``import better_robot`` and the other units stay independent of the extras (C-DEP-2), and a package the manifest does
-not declare, a test oracle such as ``pinocchio`` or ``scipy`` included, is allowed nowhere. Every import counts,
-wherever it sits; ``better_robot.testing.imported_packages`` walks them, as for the layer test. Outside imports that
-exist today without being allowed sit in ``tests/contract/ratchets/outside_imports.json``; the ratchet only shrinks.
+`pyproject.toml` declares them. `IMPORTERS` maps every declared package, the core
+dependencies and then each extra's packages, to the units that may import it. Its keys
+are exactly the declared packages. `BOUNDARY` derives each unit's allow-list of import
+names from it (`MODULES` maps a distribution such as `pillow` to its module `PIL`),
+except that `lie`, `spatial` and `optim` import torch only (C-DEP-1). An extra's
+packages belong to one unit, so `import better_robot` and the other units stay
+independent of the extras (C-DEP-2). A package the manifest does not declare, a test
+oracle such as `pinocchio` or `scipy` included, is allowed nowhere. Every import
+counts, wherever it sits. `better_robot.testing.imported_packages` walks them, as for
+the layer test. Outside imports that exist today without being allowed sit in
+`tests/contract/ratchets/outside_imports.json`. The ratchet only shrinks.
 """
 
 from __future__ import annotations
@@ -34,19 +37,17 @@ IMPORTERS: dict[str, set[str]] = {
     "numpy": {"io", "viewer"},
     "yourdfpy": {"io"},
     "viser": {"viewer"},  # extra viewer
-    "pillow": {
-        "viewer"
-    },  # extra viewer: tests/viewer/test_record.py reads a recorded still with it
+    # Extra viewer: tests/viewer/test_record.py reads a recorded still with it.
+    "pillow": {"viewer"},
     "mujoco": {"io"},  # extra mjcf
     "trimesh": {"viewer"},  # extra meshes
-    "robot_descriptions": set(),  # extra demos: the examples and docs load robots with it
-    "pytest": {
-        "testing"
-    },  # extra testing: the no-skip plugin, better_robot.testing.no_skips
+    # Extra demos: the examples and docs load robots with it.
+    "robot_descriptions": set(),
+    # Extra testing: the no-skip plugin, better_robot.testing.no_skips.
+    "pytest": {"testing"},
 }
-MODULES = {
-    "pillow": "PIL"
-}  # the import name of a distribution whose name differs from it
+# The import name of a distribution whose name differs from it.
+MODULES = {"pillow": "PIL"}
 BOUNDARY: dict[str, set[str]] = {
     unit: {"torch"}
     if unit in TORCH_ONLY
@@ -60,7 +61,10 @@ BOUNDARY: dict[str, set[str]] = {
 
 
 def _declared() -> set[str]:
-    """Package names of the core dependencies and of every extra in ``pyproject.toml``."""
+    """Return the package names of the core dependencies and of every extra.
+
+    They are read from `pyproject.toml`.
+    """
     requirements = PROJECT["dependencies"] + [
         r for extra in PROJECT["optional-dependencies"].values() for r in extra
     ]
@@ -68,6 +72,7 @@ def _declared() -> set[str]:
 
 
 def _forbidden_imports() -> set[str]:
+    """List each import of an outside package that `BOUNDARY` does not allow."""
     return {
         f"{unit} -> {package}"
         for unit, imports in EDGES.items()
@@ -76,22 +81,32 @@ def _forbidden_imports() -> set[str]:
 
 
 def test_importers_name_exactly_the_declared_packages() -> None:
-    """A dependency added to or dropped from ``pyproject.toml`` gets or loses its ``IMPORTERS`` row."""
+    """The keys of `IMPORTERS` are exactly the declared packages.
+
+    A dependency added to or dropped from `pyproject.toml` gets or loses its
+    `IMPORTERS` row.
+    """
     assert IMPORTERS.keys() == _declared()
 
 
 def test_units_import_only_their_declared_packages() -> None:
-    """An import of an undeclared package, or of a declared one outside its units, fails."""
+    """No unit imports an outside package beyond its boundary or the ratchet.
+
+    An import of an undeclared package, or of a declared one outside its units, fails.
+    """
     new = sorted(_forbidden_imports() - OUTSIDE_RATCHET.keys())
     assert not new, (
-        "imports outside BOUNDARY in tests/contract/test_optional_imports.py: declare the package in pyproject.toml "
-        "with its unit (C-DEP-4) or import it where it is allowed:\n  "
-        + "\n  ".join(new)
+        "imports outside BOUNDARY in tests/contract/test_optional_imports.py: "
+        "declare the package in pyproject.toml with its unit (C-DEP-4) or import it "
+        "where it is allowed:\n  " + "\n  ".join(new)
     )
 
 
 def test_outside_import_ratchet_has_no_stale_entries() -> None:
-    """A removed import leaves the outside-import ratchet in the commit that removes it."""
+    """Every entry of the outside-import ratchet is still a forbidden import.
+
+    A removed import leaves the outside-import ratchet in the commit that removes it.
+    """
     stale = sorted(OUTSIDE_RATCHET.keys() - _forbidden_imports())
     assert not stale, (
         "remove these entries from tests/contract/ratchets/outside_imports.json:\n  "
@@ -100,10 +115,12 @@ def test_outside_import_ratchet_has_no_stale_entries() -> None:
 
 
 def test_the_root_imports_without_the_optional_packages() -> None:
-    """``import better_robot`` and ``better_robot.Viewer`` work with every optional package and yourdfpy blocked.
+    """The root imports with every optional package and yourdfpy blocked.
 
-    A fresh interpreter blocks each one (a ``None`` entry in ``sys.modules`` makes its import raise), so an eager
-    import anywhere under the root fails here, and none of them is loaded afterwards (principle 1.7).
+    `import better_robot` and `better_robot.Viewer` work with them blocked. A fresh
+    interpreter blocks each one (a `None` entry in `sys.modules` makes its import
+    raise), so an eager import anywhere under the root fails here, and none of them is
+    loaded afterwards (principle 1.7).
     """
     blocked = ["viser", "mujoco", "trimesh", "PIL", "yourdfpy"]
     script = (
@@ -113,6 +130,7 @@ def test_the_root_imports_without_the_optional_packages() -> None:
         "assert better_robot.Viewer.__name__ == 'Viewer'\n"
         f"print([name for name in {blocked!r} if sys.modules[name] is not None])\n"
     )
+
     result = subprocess.run(
         [sys.executable, "-c", script], capture_output=True, text=True, check=False
     )

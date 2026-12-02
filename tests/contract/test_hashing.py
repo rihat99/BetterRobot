@@ -1,6 +1,10 @@
-"""Equality and hashing: a ``Model`` compares by identity; ``structure_key`` compares the
-static fields, so two builds of one description share a key and a model with scaled links keeps it. Three
-topologies: the Panda (fixed base), the G1 (free flyer) and the branching tree (free flyer plus spherical joints)."""
+"""Equality and hashing of a `Model` and of its `structure_key`.
+
+A `Model` compares by identity. Its `structure_key` compares the static fields, so two
+builds of one description share a key and a model with scaled links keeps it. Three
+topologies: the Panda (fixed base), the G1 (free flyer) and the branching tree (free
+flyer plus spherical joints).
+"""
 
 from __future__ import annotations
 

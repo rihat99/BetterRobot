@@ -1,10 +1,13 @@
-"""Every public type has a short repr (principle 4.9): one line, under 200 characters, its name,
-and its own (the default ``<module.Class object at 0x...>`` tells a reader nothing).
+"""Every public type has a short repr of its own (principle 4.9).
 
-``BUILDERS`` builds each public class of the ``__all__`` tree (``better_robot.testing.public_objects``, each class
-once, under the first path that lists it) from the test fixtures, with arrays large enough that a repr printing
-them fails. ``NO_INSTANCE`` holds the permanent, reasoned exceptions. ``repr(model)`` also names its sizes, dtype
-and device.
+The repr is one line, under 200 characters, and holds the type's name. It is the
+type's own: the default `<module.Class object at 0x...>` tells a reader nothing.
+
+`BUILDERS` builds each public class of the `__all__` tree
+(`better_robot.testing.public_objects`, each class once, under the first path that
+lists it) from the test fixtures, with arrays large enough that a repr printing them
+fails. `NO_INSTANCE` holds the permanent, reasoned exceptions. `repr(model)` also
+names its sizes, dtype and device.
 """
 
 from __future__ import annotations
@@ -45,33 +48,44 @@ FACES = np.array([[0, 1, 2]])
 
 
 def _panda() -> robot_model.Model:
+    """Load the Panda model from its URDF."""
     return br.load(panda_urdf())
 
 
 def _problems() -> tuple[optim.Problem, optim.Problem, optim.Problem]:
-    """A dense, a banded and an arrowhead problem: one per normal-equation type."""
+    """Build a dense, a banded and an arrowhead problem.
+
+    There is one problem per normal-equation type.
+    """
     generator = torch.Generator().manual_seed(0)
     path = torch.randn(2, 5, 3, generator=generator, dtype=torch.float64)
     scale = torch.randn(2, 4, generator=generator, dtype=torch.float64)
+
     dense = optim.Problem({"x": torch.zeros(2, 3)})
     dense.residual("offset", lambda x: x - 1.0)
+
     banded = optim.Problem({"path": path}, time=("path",))
     banded.residual("velocity", lambda path: path[:, 1:] - path[:, :-1], window=2)
+
     arrow = optim.Problem({"path": path, "scale": scale}, time=("path",))
     arrow.residual("scaled", lambda path, scale: path * scale[:, None, :3], window=1)
+
     return dense, banded, arrow
 
 
 def _state() -> br.KinematicState:
+    """Compute the Panda's kinematic state at its neutral configuration."""
     model = _panda()
     return br.forward_kinematics(model, model.q_neutral)
 
 
 def _result() -> optim.Result:
+    """Solve the dense problem for two iterations."""
     return optim.solve(_problems()[0], optim.LevenbergMarquardt(), iterations=2)
 
 
 def _mesh_spec() -> viewer.MeshSpec:
+    """Build a one-triangle mesh spec on body 0."""
     return viewer.MeshSpec(
         vertices=np.zeros((3, 3)), faces=FACES, body=0, origin=np.array(POSE)
     )
@@ -223,7 +237,7 @@ BUILDERS: dict[str, Callable[[], object]] = {
 
 
 def _public_classes() -> dict[str, type]:
-    """Each public class once, under the first path that lists it."""
+    """Collect each public class once, under the first path that lists it."""
     found: dict[int, tuple[str, type]] = {}
     for path, value in public_objects("better_robot").items():
         if inspect.isclass(value):
@@ -232,7 +246,10 @@ def _public_classes() -> dict[str, type]:
 
 
 def test_every_public_class_is_built_or_has_a_reason() -> None:
-    """A new public class needs a builder here (or a reason in ``NO_INSTANCE``)."""
+    """Each public class has exactly one of a builder and a reason.
+
+    A new public class needs a builder here (or a reason in `NO_INSTANCE`).
+    """
     classes = _public_classes()
     assert not BUILDERS.keys() & NO_INSTANCE.keys()
     assert sorted(classes.keys() - BUILDERS.keys() - NO_INSTANCE.keys()) == []
@@ -240,9 +257,11 @@ def test_every_public_class_is_built_or_has_a_reason() -> None:
 
 
 def _check_repr(path: str) -> None:
+    """Check that the class at `path` has a short one-line repr of its own."""
     value = BUILDERS[path]()
     name = path.rsplit(".", 1)[-1]
     assert type(value).__name__ == name
+
     text = repr(value)
     assert "\n" not in text and len(text) < 200 and name in text, (
         f"{len(text)} characters: {text[:120]!r}"
@@ -253,13 +272,16 @@ def _check_repr(path: str) -> None:
 
 
 def test_repr_is_one_short_line_naming_the_type() -> None:
+    """Every built public class has a short one-line repr naming its type."""
     failed = failures(_check_repr, sorted(BUILDERS))
     assert not failed, "\n".join(failed)
 
 
 def test_panda_repr_names_its_sizes_dtype_and_device() -> None:
+    """The Panda's repr names the model, its sizes, its dtype and its device."""
     model = _panda()
     text = repr(model)
+
     assert text.startswith("Model(") and repr(model.name) in text
     assert (
         f"nq={model.nq}" in text

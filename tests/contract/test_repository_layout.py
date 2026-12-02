@@ -1,9 +1,11 @@
-"""The repository's tree: its top-level entries, a tests folder per src package, no tracked symlink or large file, no
-ghost directory (principles 9.1, 9.2, 9.3, 9.6).
+"""The repository's tree, by principles 9.1, 9.2, 9.3 and 9.6.
 
-Each kind of file has one home, so a second home fails here. ``better_robot.testing.repository.layout_problems``
-holds the rules, shared with BetterHuman; this module holds BetterRobot's data: its top-level entries, the folders of
-``tests/`` that are not a package's, and the files allowed over 1 MiB, each with its reason.
+The tree has its top-level entries, a tests folder per src package, no tracked symlink
+or large file and no ghost directory. Each kind of file has one home, so a second home
+fails here. `better_robot.testing.repository.layout_problems` holds the rules, shared
+with BetterHuman. This module holds BetterRobot's data: its top-level entries, the
+folders of `tests/` that are not a package's, and the files allowed over 1 MiB, each
+with its reason.
 """
 
 from __future__ import annotations
@@ -14,7 +16,8 @@ from better_robot.testing import repository
 
 REPO = Path(__file__).resolve().parents[2]
 LARGE_ON_PURPOSE: dict[str, str] = {}
-# Principle 9.1's set without `.github/`: this major has no CI. `agent_notes/` is ignored whole.
+# Principle 9.1's set without `.github/`: this major has no CI. `agent_notes/` is
+# ignored whole.
 TOP_LEVEL = {
     ".claude",
     ".gitignore",
@@ -47,9 +50,12 @@ SUITES = {
 
 
 def test_the_tree_has_the_standard_layout() -> None:
-    """The top-level entries are ``TOP_LEVEL``; each src package has its tests folder and each tests folder is a
-    package's or a suite's; no tracked symlink, no file over 1 MiB outside ``LARGE_ON_PURPOSE``, no directory without
-    a tracked file."""
+    """The repository tree has no layout problem.
+
+    The top-level entries are `TOP_LEVEL`. Each src package has its tests folder, and
+    each tests folder is a package's or a suite's. There is no tracked symlink, no file
+    over 1 MiB outside `LARGE_ON_PURPOSE` and no directory without a tracked file.
+    """
     problems = repository.layout_problems(
         REPO,
         package="better_robot",

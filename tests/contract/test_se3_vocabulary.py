@@ -1,11 +1,12 @@
-"""C-NAME-5: public names use the SE(3) vocabulary (placement / pose / transform).
+"""C-NAME-5: public names use the SE(3) vocabulary.
 
-A *placement* is a model constant in the parent frame, a *pose* a computed world
-7-vector, a *transform* the same world quantity as a ``(..., 3, 4)`` matrix. The
-regex below rejects the synonyms and mixed forms the contract rules out; it scans
-every name of the ``__all__`` tree (``better_robot.testing.public_objects``), the parameter
-names of exported functions and constructors, and the annotated fields, members (methods,
-properties) and method parameters of exported classes and their ``better_robot`` bases.
+The vocabulary is placement, pose and transform. A *placement* is a model constant in
+the parent frame, a *pose* a computed world 7-vector, a *transform* the same world
+quantity as a `(..., 3, 4)` matrix. The regex below rejects the synonyms and mixed
+forms the contract rules out. It scans every name of the `__all__` tree
+(`better_robot.testing.public_objects`), the parameter names of exported functions and
+constructors, and the annotated fields, members (methods, properties) and method
+parameters of exported classes and their `better_robot` bases.
 """
 
 from __future__ import annotations
@@ -27,8 +28,12 @@ _FORBIDDEN = re.compile(
 
 
 def _parameters(value: object) -> list[str]:
-    """Parameter names of a function, a property's getter, a static or class method, or a class's Python
-    constructor; a builtin constructor (an exception's) has none."""
+    """List the parameter names of a function or of a class's constructor.
+
+    The function may be a property's getter or a static or class method. A class
+    gives its Python constructor's names, and a builtin constructor (an exception's)
+    has none.
+    """
     if isinstance(value, property):
         value = value.fget
     elif isinstance(value, staticmethod | classmethod):
@@ -41,12 +46,15 @@ def _parameters(value: object) -> list[str]:
 
 
 def _public_names() -> set[tuple[str, str]]:
+    """Collect `(owner, name)` for every public name the contract covers."""
     names: set[tuple[str, str]] = set()
     for path, value in public_objects("better_robot").items():
         owner, _, name = path.rpartition(".")
         names.add((owner, name))
         names.update((path, parameter) for parameter in _parameters(value))
         if inspect.isclass(value):
+            # The annotated fields of the class and its bases, and the members and
+            # method parameters of the bases defined in better_robot.
             for klass in value.__mro__[:-1]:
                 names.update(
                     (path, field)

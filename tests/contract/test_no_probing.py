@@ -1,6 +1,9 @@
-"""No probing in ``src`` (principles 4.2): no ``getattr(x, "literal", ...)``, no
-``hasattr`` and no ``except AttributeError``; a typed adapter reads attributes directly and fails loudly. Another object's ``_`` attribute is ruff's
-``SLF001``, which ``tests/contract/test_ruff_ratchets.py`` checks."""
+"""No probing in `src` (principles 4.2).
+
+No `getattr(x, "literal", ...)`, no `hasattr` and no `except AttributeError`: a typed
+adapter reads attributes directly and fails loudly. Another object's `_` attribute is
+ruff's `SLF001`, which `tests/contract/test_ruff_ratchets.py` checks.
+"""
 
 from __future__ import annotations
 
@@ -12,12 +15,20 @@ SRC = REPO / "src" / "better_robot"
 
 
 def _probes(file: Path) -> set[str]:
-    """``path::symbol`` of every literal-name ``getattr``, ``hasattr`` and ``except AttributeError`` in ``file``."""
+    """Find every probe in one source file.
+
+    A probe is a literal-name `getattr`, a `hasattr` or an `except AttributeError`.
+
+    Returns:
+        The `path::symbol` of each probe in `file`.
+    """
     found: set[str] = set()
 
     def visit(node: ast.AST, owner: str) -> None:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             owner = node.name
+
+        # A call of hasattr, or of getattr with a literal attribute name.
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
@@ -31,6 +42,8 @@ def _probes(file: Path) -> set[str]:
             )
         ):
             found.add(f"{file.relative_to(REPO).as_posix()}::{owner}")
+
+        # An except clause that catches AttributeError, alone or in a tuple.
         if isinstance(node, ast.ExceptHandler) and node.type is not None:
             caught = node.type.elts if isinstance(node.type, ast.Tuple) else [node.type]
             if any(
@@ -38,6 +51,7 @@ def _probes(file: Path) -> set[str]:
                 for name in caught
             ):
                 found.add(f"{file.relative_to(REPO).as_posix()}::{owner}")
+
         for child in ast.iter_child_nodes(node):
             visit(child, owner)
 

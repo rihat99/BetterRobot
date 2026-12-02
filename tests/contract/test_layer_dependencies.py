@@ -1,9 +1,11 @@
-"""Imports between the first-level units of ``better_robot`` follow one edge table.
+"""Imports between the units of `better_robot` follow one edge table.
 
-A unit is a first-level subpackage or module; the root ``__init__`` is the unit ``better_robot`` and re-exports
-every other unit. ``ALLOWED`` has one row per other unit, and a unit imports only the units its row lists. Every
-import counts, wherever it sits: module level, inside a function, under ``TYPE_CHECKING``. Imports from outside the
-package are ``tests/contract/test_optional_imports.py``'s job. See ``docs/concepts/architecture.md``.
+A unit is a first-level subpackage or module. The root `__init__` is the unit
+`better_robot` and re-exports every other unit. `ALLOWED` has one row per other unit,
+and a unit imports only the units its row lists. Every import counts, wherever it
+sits: module level, inside a function, under `TYPE_CHECKING`. Imports from outside
+the package are `tests/contract/test_optional_imports.py`'s job. See
+`docs/concepts/architecture.md`.
 """
 
 from __future__ import annotations
@@ -43,18 +45,23 @@ def _forbidden_edges() -> set[str]:
 
 
 def test_edge_table_has_one_row_per_unit() -> None:
-    """A new unit needs its row (a decision record places it); a removed unit loses its row."""
+    """The rows of `ALLOWED` are exactly the units of the package.
+
+    A new unit needs its row (a decision record places it). A removed unit loses its
+    row.
+    """
     units = set(imported_packages(SRC, ROOT)) - {ROOT}
     assert units == ALLOWED.keys(), (
-        f"units without a row: {sorted(units - ALLOWED.keys())}; rows without a unit: {sorted(ALLOWED.keys() - units)}"
+        f"units without a row: {sorted(units - ALLOWED.keys())}; "
+        f"rows without a unit: {sorted(ALLOWED.keys() - units)}"
     )
 
 
 def test_imports_follow_the_edge_table() -> None:
-    """Every import between units is in ``ALLOWED``."""
+    """Every import between units is in `ALLOWED`."""
     forbidden = sorted(_forbidden_edges())
     assert not forbidden, (
-        "imports outside the edge table of tests/contract/test_layer_dependencies.py: move the code to a unit the "
-        "importer may import, or change the table with a decision record:\n  "
-        + "\n  ".join(forbidden)
+        "imports outside the edge table of tests/contract/test_layer_dependencies.py: "
+        "move the code to a unit the importer may import, or change the table with a "
+        "decision record:\n  " + "\n  ".join(forbidden)
     )
