@@ -95,14 +95,6 @@
     "count": 1,
     "reason": "false positive: the same `delta`, a correlation pyright does not track; silencing it takes an assert or a second check that exists only for the checker"
   },
-  "src/better_robot/optim/solvers.py::LBFGS.step reportArgumentType": {
-    "count": 1,
-    "reason": "State.extra is a dict[str, Any] whose 'terms' entry is a dict of tensors; typing extra per key (a TypedDict) is a change of the public State, for the optim owner"
-  },
-  "src/better_robot/optim/solvers.py::LBFGS.step reportPossiblyUnboundVariable": {
-    "count": 4,
-    "reason": "false positive: `lower`/`upper` are bound whenever `bounds` is not None and `trial`/`g_first` once the line search ran (line_search >= 1), a correlation pyright does not track; silencing it takes an assert or a second check that exists only for the checker"
-  },
   "src/better_robot/terms/ik.py::solve_ik reportArgumentType": {
     "count": 1,
     "reason": "solve_ik raises before the restarts when generator is None, which pyright cannot see; the fix types random_start's generator `torch.Generator | None` (it already raises on None), a public annotation change for the terms owner"

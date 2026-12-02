@@ -698,8 +698,6 @@ class LBFGS(Solver):
         bounds = problem.step_bounds(state.x)
         free = _free(g, bounds)
         g = g * free
-        if bounds is not None:
-            lower, upper = bounds
         direction = self._direction(g, s, y, rho) * free  # coordinates held by a bound stay put
         slope = (g * direction).sum(-1)
         uphill = slope >= 0
@@ -708,16 +706,18 @@ class LBFGS(Solver):
         scale = torch.where(first_step, 1.0 / g.abs().sum(-1).clamp_min(1.0), 1.0)
         best_x, best_loss, best_step, best_terms = state.x, state.loss, torch.zeros_like(g), state.extra["terms"]
         found = torch.zeros_like(state.done)
+        g_first = None  # the gradient at the first trial's points, while no later trial has run
         with torch.no_grad():
             for trial in range(self.line_search):
                 step = direction * (scale * 0.5**trial).unsqueeze(-1)
                 if bounds is not None:
-                    step = torch.minimum(torch.maximum(step, lower), upper)
+                    step = torch.minimum(torch.maximum(step, bounds[0]), bounds[1])
                 candidate = problem.retract(state.x, step)
                 if trial == 0:  # usually accepted: its gradient is then the one at the new point
                     loss, g_first, terms = problem.gradient(candidate)
                 else:
                     loss, terms, _ = problem.evaluate(candidate)
+                    g_first = None
                 # Armijo on the step actually taken: a bound may have shortened it, even into a direction whose linear
                 # model rises (slope > 0); the clamp then asks for no increase at all.
                 slope = (g * step).sum(-1).clamp_max(0.0)
@@ -730,10 +730,10 @@ class LBFGS(Solver):
                 found |= ok
                 if self.stop_search and bool((found | state.done).all()):  # bench-ok: later trials change nothing
                     break
-        if trial == 0:  # every problem kept its start point or took the first trial
-            g_new = torch.where(found.unsqueeze(-1), g_first, state.extra["g"])
-        else:
+        if g_first is None:  # a problem may have taken a later trial: evaluate the gradient at the new points
             _, g_new, _ = problem.gradient(best_x)
+        else:  # every problem kept its start point or took the first trial
+            g_new = torch.where(found.unsqueeze(-1), g_first, state.extra["g"])
         change = g_new - state.extra["g"]
         curvature = (best_step * change).sum(-1)
         keep = found & (curvature > 1e-10 * (change * change).sum(-1))
@@ -746,7 +746,7 @@ class LBFGS(Solver):
         gradient_tolerance, _, _ = _tolerances(g.dtype, self.gradient_tolerance, None, None)
         grad_norm = _projected(g_new, problem.step_bounds(best_x)).abs().amax(-1)  # at the new point
         done = state.done | (grad_norm < gradient_tolerance) | (first_step & ~found)
-        extra = {"g": g_new, "s": s_new, "y": y_new, "rho": rho_new, "grad_norm": grad_norm}
+        extra: dict[str, Any] = {"g": g_new, "s": s_new, "y": y_new, "rho": rho_new, "grad_norm": grad_norm}
         extra.update(step_norm=best_step.abs().amax(-1), accepted=found, terms=best_terms)
         return State(x=best_x, loss=best_loss, done=done, solver=type(self), iteration=state.iteration + 1, extra=extra)
 
