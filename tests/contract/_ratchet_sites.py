@@ -1,4 +1,4 @@
-"""The `path::symbol` key of a linter finding, and the check of a counted ratchet.
+"""Key linter findings by `path::symbol`, and check a counted ratchet.
 
 A counted ratchet (`tests/contract/ratchets/*.json`) maps a key to
 `{"count": n, "reason": ...}`: `n` open sites under that key, so a second site inside
@@ -64,7 +64,7 @@ def counts(ratchet: Path) -> dict[str, int]:
 
 
 def compare(ratchet: Path, found: Mapping[str, int]) -> tuple[list[str], list[str]]:
-    """Compare the sites found with what the counted ratchet file `ratchet` allows.
+    """Compare the sites found with the counts that `ratchet` allows.
 
     Args:
         ratchet: The counted ratchet file.
@@ -81,6 +81,7 @@ def compare(ratchet: Path, found: Mapping[str, int]) -> tuple[list[str], list[st
         for key in found
         if found[key] > allowed.get(key, 0)
     ]
+
     under = [
         f"{key}: {found.get(key, 0)} (ratchet {allowed[key]})"
         for key in allowed

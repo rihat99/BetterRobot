@@ -29,6 +29,7 @@ def test_only_the_decided_packages_exist() -> None:
         if not path.name.startswith("_")
         and (path.suffix == ".py" or any(path.glob("*.py")))
     }
+
     listed = {
         name
         for name in better_robot.__all__

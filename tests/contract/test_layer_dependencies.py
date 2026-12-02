@@ -1,4 +1,4 @@
-"""Imports between the first-level units of `better_robot` follow one edge table.
+"""Imports between the units of `better_robot` follow one edge table.
 
 A unit is a first-level subpackage or module. The root `__init__` is the unit
 `better_robot` and re-exports every other unit. `ALLOWED` has one row per other unit,

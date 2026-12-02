@@ -1,4 +1,4 @@
-"""Before 1.0 the version is `0.MINOR.PATCH`, and no deprecated alias stays.
+"""Before 1.0 the version is `0.MINOR.PATCH` and no deprecated alias stays.
 
 C-EXT-6 sets the version form. C-EXT-4 rules out a deprecated alias in this major.
 """

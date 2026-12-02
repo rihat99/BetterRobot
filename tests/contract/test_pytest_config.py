@@ -1,8 +1,9 @@
-"""pytest runs strictly (principle 6.10): every misconfiguration fails and names itself.
+"""pytest runs strictly (principle 6.10).
 
-A mistyped marker, an unknown config key, an xfail that starts passing, an empty
-parameter set and a new warning each fail the run. Each warning filter besides `error`
-names its warning and sits under a comment giving the reason.
+Every misconfiguration fails and names itself. A mistyped marker, an unknown config
+key, an xfail that starts passing, an empty parameter set and a new warning each fail
+the run. Each warning filter besides `error` names its warning and sits under a
+comment giving the reason.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ def test_strict_options_are_set() -> None:
         "--strict-config",
         "--import-mode=importlib",
     } <= set(CONFIG["addopts"])
+
     assert CONFIG["xfail_strict"] is True
     assert CONFIG["empty_parameter_set_mark"] == "fail_at_collect"
     assert CONFIG["testpaths"] == ["tests"]
