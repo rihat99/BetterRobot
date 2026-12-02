@@ -28,10 +28,12 @@ _CPU = torch.device("cpu")
 
 
 def _mimic_ir(*, multiplier: float = -2.0, offset: float = 0.25):
+    """Build a two-joint IR whose target joint mimics the source joint."""
     builder = ModelBuilder("reduced_mimic")
     root = builder.add_body("root", mass=1.0, inertia=torch.eye(3))
     source = builder.add_body("source", mass=1.0, inertia=torch.eye(3))
     target = builder.add_body("target", mass=1.0, inertia=torch.eye(3))
+
     builder.add_joint(
         "source_joint",
         kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
@@ -43,6 +45,7 @@ def _mimic_ir(*, multiplier: float = -2.0, offset: float = 0.25):
         velocity_limit=3.0,
         effort_limit=5.0,
     )
+
     builder.add_joint(
         "target_joint",
         kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
@@ -57,10 +60,12 @@ def _mimic_ir(*, multiplier: float = -2.0, offset: float = 0.25):
         mimic_multiplier=multiplier,
         mimic_offset=offset,
     )
+
     return builder.finalize()
 
 
 def test_reduced_and_full_layouts_and_affine_expansion_are_explicit() -> None:
+    """A mimic target has no reduced coordinate and expands affinely."""
     model = build_model(_mimic_ir(), dtype=torch.float64)
     source = model.joint_id("source_joint")
     target = model.joint_id("target_joint")
@@ -73,6 +78,7 @@ def test_reduced_and_full_layouts_and_affine_expansion_are_explicit() -> None:
     assert model.mimic_source_ids[target] == source
     assert model.mimic_multipliers[target] == -2.0
     assert model.mimic_offsets[target] == 0.25
+
     plan = mimic_plan(model, dtype=torch.float64, device=_CPU)
     torch.testing.assert_close(
         plan.q_expansion, torch.tensor([[1.0], [-2.0]], dtype=torch.float64)
@@ -88,7 +94,9 @@ def test_reduced_and_full_layouts_and_affine_expansion_are_explicit() -> None:
     assert q_full.shape == (1, 2, 2)
     torch.testing.assert_close(q_full[..., 1], -2.0 * q[..., 0] + 0.25)
     torch.testing.assert_close(v_full[..., 1], -2.0 * torch.ones_like(q[..., 0]))
-    q_full.square().sum().backward()
+
+    loss = q_full.square().sum()
+    loss.backward()
     assert q.grad is not None and torch.isfinite(q.grad).all()
 
 
@@ -109,10 +117,12 @@ def test_reduced_and_full_layouts_and_affine_expansion_are_explicit() -> None:
     ),
 )
 def test_every_supported_concrete_scalar_kind_builds_a_reduced_map(factory) -> None:
+    """Every scalar kind, aligned or not, builds a reduced mimic map."""
     builder = ModelBuilder("supported_mimic_kind")
     root = builder.add_body("root")
     source = builder.add_body("source")
     target = builder.add_body("target")
+
     builder.add_joint(
         "source_joint",
         kind=factory(),
@@ -121,6 +131,7 @@ def test_every_supported_concrete_scalar_kind_builds_a_reduced_map(factory) -> N
         lower=-1.0,
         upper=1.0,
     )
+
     builder.add_joint(
         "target_joint",
         kind=factory(),
@@ -132,12 +143,14 @@ def test_every_supported_concrete_scalar_kind_builds_a_reduced_map(factory) -> N
         mimic_multiplier=-0.75,
         mimic_offset=0.1,
     )
+
     model = build_model(builder.finalize(), dtype=torch.float64)
     target_id = model.joint_id("target_joint")
 
     assert model.nq == model.nv == 1
     assert model.nq_full == model.nv_full == 2
     assert model.nqs[target_id] == model.nvs[target_id] == 0
+
     expanded = full_configuration(model, torch.tensor([0.4], dtype=torch.float64))
     torch.testing.assert_close(
         expanded[model.idx_qs_full[target_id]],
@@ -148,11 +161,13 @@ def test_every_supported_concrete_scalar_kind_builds_a_reduced_map(factory) -> N
 def test_mimic_chains_resolve_to_the_public_root_with_composed_multiplier_and_offset() -> (
     None
 ):
+    """A mimic of a mimic resolves to the root with composed parameters."""
     builder = ModelBuilder("chain")
     root = builder.add_body("root")
     a = builder.add_body("a")
     b = builder.add_body("b")
     c = builder.add_body("c")
+
     builder.add_joint(
         "a_joint",
         kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
@@ -161,6 +176,7 @@ def test_mimic_chains_resolve_to_the_public_root_with_composed_multiplier_and_of
         lower=-2.0,
         upper=2.0,
     )
+
     builder.add_joint(
         "b_joint",
         kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
@@ -172,6 +188,7 @@ def test_mimic_chains_resolve_to_the_public_root_with_composed_multiplier_and_of
         mimic_multiplier=-2.0,
         mimic_offset=0.25,
     )
+
     builder.add_joint(
         "c_joint",
         kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
@@ -189,6 +206,7 @@ def test_mimic_chains_resolve_to_the_public_root_with_composed_multiplier_and_of
     assert model.mimic_source_ids[c_joint] == a_joint
     assert model.mimic_multipliers[c_joint] == pytest.approx(-1.0)
     assert model.mimic_offsets[c_joint] == pytest.approx(0.025)
+
     plan = mimic_plan(model, dtype=torch.float64, device=_CPU)
     c_row = model.idx_qs_full[c_joint]
     assert plan.q_expansion[c_row, 0].item() == pytest.approx(-1.0)
@@ -196,10 +214,12 @@ def test_mimic_chains_resolve_to_the_public_root_with_composed_multiplier_and_of
 
 
 def test_cycles_and_unsupported_manifold_mimics_fail_at_build() -> None:
+    """A mimic cycle and a spherical mimic target fail at build."""
     cycle = ModelBuilder("cycle")
     root = cycle.add_body("root")
     a = cycle.add_body("a")
     b = cycle.add_body("b")
+
     cycle.add_joint(
         "a_joint",
         kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
@@ -207,6 +227,7 @@ def test_cycles_and_unsupported_manifold_mimics_fail_at_build() -> None:
         child=a,
         mimic_source="b_joint",
     )
+
     cycle.add_joint(
         "b_joint",
         kind=JointRevolute(axis=(0.0, 0.0, 1.0)),
@@ -214,6 +235,7 @@ def test_cycles_and_unsupported_manifold_mimics_fail_at_build() -> None:
         child=b,
         mimic_source="a_joint",
     )
+
     with pytest.raises(ModelError, match="cycle"):
         build_model(cycle.finalize())
 
@@ -225,11 +247,13 @@ def test_cycles_and_unsupported_manifold_mimics_fail_at_build() -> None:
         ir.joints[target_index],
         joint=JointSpherical(),
     )
+
     with pytest.raises(ModelError, match="scalar Euclidean"):
         build_model(ir)
 
 
 def test_zero_multiplier_is_constant_only_when_offset_satisfies_target_limits() -> None:
+    """A zero multiplier gives a constant, but an offset out of limits raises."""
     model = build_model(_mimic_ir(multiplier=0.0, offset=0.3))
     q_full = full_configuration(model, torch.tensor([0.8]))
     torch.testing.assert_close(q_full, torch.tensor([0.8, 0.3]))
@@ -250,19 +274,25 @@ def test_zero_multiplier_is_constant_only_when_offset_satisfies_target_limits() 
 def test_a_missing_velocity_or_effort_limit_is_no_limit_in_the_mimic_reduction(
     source, target, velocity, effort
 ):
-    """A stored 0.0 means no limit: a target without one leaves the source's, and a source without one takes the
-    target's divided by the multiplier |-2| (velocity); an effort sum with an unlimited side stays unlimited."""
+    """A missing velocity or effort limit stays no limit through the reduction.
+
+    A stored 0.0 means no limit. A target without one leaves the source's, and a source
+    without one takes the target's velocity limit divided by the multiplier |-2|. An
+    effort sum with an unlimited side stays unlimited.
+    """
     ir = _mimic_ir()
     for index, (velocity_limit, effort_limit) in enumerate((source, target)):
         ir.joints[index] = dataclasses.replace(
             ir.joints[index], velocity_limit=velocity_limit, effort_limit=effort_limit
         )
+
     model = build_model(ir, dtype=torch.float64)
     assert model.velocity_limit.tolist() == [velocity]
     assert model.effort_limit.tolist() == [effort]
 
 
 def test_identity_models_take_the_zero_copy_fast_path() -> None:
+    """Without mimics, the full configuration and tangent are the input itself."""
     ir = _mimic_ir()
     ir.joints = [dataclasses.replace(joint, mimic_source=None) for joint in ir.joints]
     model = build_model(ir)
@@ -272,10 +302,13 @@ def test_identity_models_take_the_zero_copy_fast_path() -> None:
 
 
 def test_public_manifold_permutation_and_plans_skip_mimic_targets() -> None:
+    """Manifold operations, the permutation and the plans skip mimic targets."""
     model = build_model(_mimic_ir(), dtype=torch.float64)
     q = torch.tensor([0.1], dtype=torch.float64)
     v = torch.tensor([-0.2], dtype=torch.float64)
-    torch.testing.assert_close(difference(model, q, integrate(model, q, v)), v)
+
+    q_next = integrate(model, q, v)
+    torch.testing.assert_close(difference(model, q, q_next), v)
     assert model.random_configuration(
         generator=torch.Generator().manual_seed(0)
     ).shape == (model.nq,)
