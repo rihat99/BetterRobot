@@ -101,6 +101,8 @@ class SkinnedMeshLayer(Layer):
             so3.inverse(torch.from_numpy(self.bind_poses[bones, 3:])),
             torch.from_numpy(self.vertices[rows] - self.bind_poses[bones, :3]),
         ).numpy()
+
+        # The box of each bone that carries a vertex, in the bone's bind frame.
         low = np.full((n_bones, 3), np.inf, np.float32)
         high = np.full((n_bones, 3), -np.inf, np.float32)
         np.minimum.at(low, bones, local)
