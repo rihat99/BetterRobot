@@ -1,16 +1,20 @@
 """Dead repository citations in tracked text (principle 7.8).
 
-A citation is a relative path with at least one directory and a file extension (``src/better_robot/io/__init__.py``,
-``docs/figures/architecture.svg``), optionally followed by ``::symbol``. It resolves from the repository root, except
-that a Markdown link target resolves from the page that holds it and a path in ``mkdocs.yml`` from ``docs/``, as the
-renderers read them. It is dead when the resolved path is not tracked, or when the file is not Python or does not
-define ``symbol`` along its full dotted path (``Class.method``). A line number after a path is always dead: it
-drifts with every edit above it.
+A citation is a relative path with at least one directory and a file extension,
+optionally followed by `::symbol`. Examples are `src/better_robot/io/__init__.py` and
+`docs/figures/architecture.svg`. It resolves from the repository root, as the renderers
+read it, with two exceptions: a Markdown link target resolves from the page that holds
+it, and a path in `mkdocs.yml` resolves from `docs/`.
 
-Not citations: a path inside a URL or an absolute path, one after ``$VAR/`` or ``package@1/``, one that starts with
-``./`` or ``../``, one without a directory (``README.md``), and one under another repository's name
-(``BetterHuman/tests/...``), which that repository checks. Files under ``tests/contract/ratchets/`` are not read: a
-citations ratchet lists dead citations by design.
+A citation is dead when the resolved path is not tracked, or when the file is not
+Python or does not define `symbol` along its full dotted path (`Class.method`). A line
+number after a path is always dead, because it drifts with every edit above it.
+
+These are not citations: a path inside a URL, an absolute path, one after `$VAR/` or
+`package@1/`, one that starts with `./` or `../`, one without a directory
+(`README.md`), and one under another repository's name (`BetterHuman/tests/...`),
+which that repository checks. Files under `tests/contract/ratchets/` are not read,
+because a citations ratchet lists dead citations by design.
 """
 
 from __future__ import annotations
@@ -33,9 +37,15 @@ _RATCHETS = "tests/contract/ratchets/"
 
 
 def dead_citations(repo_root: Path) -> list[str]:
-    """Sorted ``"<file>: <citation>"`` entries for every dead citation in the git-tracked text files of ``repo_root``.
+    """List every dead citation in the git-tracked text files of a repository.
 
-    Files under ``tests/contract/ratchets/`` are skipped.
+    Files under `tests/contract/ratchets/` are skipped.
+
+    Args:
+        repo_root: The root of the git repository.
+
+    Returns:
+        Sorted `"<file>: <citation>"` entries.
     """
     listing = subprocess.run(
         ["git", "ls-files", "-z"],
@@ -45,32 +55,44 @@ def dead_citations(repo_root: Path) -> list[str]:
         check=True,
     )
     tracked = set(filter(None, listing.stdout.split("\0")))
+
     dead: set[str] = set()
     for page in tracked:
         if not page.endswith(_TEXT_SUFFIXES) or page.startswith(_RATCHETS):
             continue
         text = (repo_root / page).read_text()
         for match in _CITED.finditer(text):
-            path, symbol = match[1], match[2]
+            path = match[1]
+            symbol = match[2]
             if path.split("/", 1)[0] in _REPOSITORIES:
                 continue
+
+            # Resolve the path as the renderer of the page reads it.
             if text.endswith("](", 0, match.start()):
-                path = posixpath.normpath(posixpath.join(posixpath.dirname(page), path))
+                joined = posixpath.join(posixpath.dirname(page), path)
+                path = posixpath.normpath(joined)
             elif page == "mkdocs.yml":
                 path = f"docs/{path}"
+
             if path not in tracked or (
                 symbol and not _defines(repo_root / path, symbol)
             ):
                 dead.add(f"{page}: {match[0]}")
+
+        # A line number after a path is dead wherever it points.
         dead.update(f"{page}: {match[0]}" for match in _LINE_CITED.finditer(text))
     return sorted(dead)
 
 
 def _defines(path: Path, symbol: str) -> bool:
-    """Whether the Python file at ``path`` defines ``symbol``, each dotted part inside the one before it."""
+    """Tell whether the Python file at `path` defines the dotted `symbol`.
+
+    Each dotted part must be defined inside the one before it.
+    """
     if path.suffix != ".py":
         return False
     body = ast.parse(path.read_text(), filename=str(path)).body
+
     for part in symbol.split("."):
         names = _names(body)
         if part not in names:
@@ -80,10 +102,11 @@ def _defines(path: Path, symbol: str) -> bool:
 
 
 def _names(body: list[ast.stmt]) -> dict[str, list[ast.stmt]]:
-    """Names a block defines by ``def``, ``class`` or assignment, each with the block its own names live in.
+    """Map each name a block defines to the block its own names live in.
 
-    Blocks under ``if``, ``try`` and ``with`` count as the enclosing block, so a definition under
-    ``if TYPE_CHECKING:`` or in a ``try``/``except ImportError`` pair resolves.
+    The names are those bound by `def`, `class` or assignment. Blocks under `if`, `try`
+    and `with` count as the enclosing block, so a definition under `if TYPE_CHECKING:`
+    or in a `try`/`except ImportError` pair resolves.
     """
     names: dict[str, list[ast.stmt]] = {}
     for node in body:
